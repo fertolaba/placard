@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -28,6 +28,7 @@ const CIRCLE_COLORS: ThemeColorMap = { backgroundColor: 'seasonCircle', borderCo
 const CIRCLE_ACTIVE_COLORS: ThemeColorMap = { backgroundColor: 'seasonActive', borderColor: 'seasonActive' };
 const LABEL_COLORS: ThemeColorMap = { color: 'seasonLabel' };
 const LABEL_ACTIVE_COLORS: ThemeColorMap = { color: 'activeText' };
+const CHIP_LABEL_ACTIVE_COLORS: ThemeColorMap = { color: 'seasonActiveIcon' }; // va sobre el relleno activo
 
 interface OptionProps {
   option: (typeof OPTIONS)[number];
@@ -68,32 +69,60 @@ function SeasonOption({ option, selected, onPress }: OptionProps) {
   );
 }
 
+/** Versión chica (ícono + nombre en un chip) para la barra que aparece al subir. */
+function SeasonChip({ option, selected, onPress }: OptionProps) {
+  const { theme } = useSeasonTheme();
+  const chipColors = useThemeColors(selected ? CIRCLE_ACTIVE_COLORS : CIRCLE_COLORS);
+  const labelColors = useThemeColors(selected ? CHIP_LABEL_ACTIVE_COLORS : LABEL_COLORS);
+  return (
+    <PressableScale
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={option.value === 'todas' ? 'Mostrar todas las épocas' : `Filtrar por ${option.label}`}
+      accessibilityState={{ selected }}
+      hitSlop={{ top: 6, bottom: 6 }}
+      style={[styles.chip, chipColors]}
+    >
+      <Ionicons name={option.icon} size={15} color={selected ? theme.seasonActiveIcon : theme.seasonIcon} />
+      <Animated.Text style={[styles.chipLabel, selected && styles.labelSelected, labelColors]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+        {option.label}
+      </Animated.Text>
+    </PressableScale>
+  );
+}
+
 interface Props {
   value: SeasonSelection;
   onChange: (value: SeasonSelection) => void;
+  compact?: boolean; // chips en una sola fila, para la barra que aparece al subir
 }
 
 /** Fila de íconos para filtrar el placard por época del año. Tocar la elegida otra vez la quita. */
-export function SeasonFilter({ value, onChange }: Props) {
+export function SeasonFilter({ value, onChange, compact = false }: Props) {
+  const Option = compact ? SeasonChip : SeasonOption;
+  const options = OPTIONS.map((option) => {
+    const selected = option.value === value;
+    return (
+      <Option
+        key={option.value}
+        option={option}
+        selected={selected}
+        onPress={() => onChange(selected && option.value !== 'todas' ? 'todas' : option.value)}
+      />
+    );
+  });
+  if (!compact) return <View style={styles.row}>{options}</View>;
+  // En pantallas angostas los chips siguen deslizando de costado, sin cortarse.
   return (
-    <View style={styles.row}>
-      {OPTIONS.map((option) => {
-        const selected = option.value === value;
-        return (
-          <SeasonOption
-            key={option.value}
-            option={option}
-            selected={selected}
-            onPress={() => onChange(selected && option.value !== 'todas' ? 'todas' : option.value)}
-          />
-        );
-      })}
-    </View>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chipRow}>
+      {options}
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', justifyContent: 'space-around', paddingHorizontal: 20, paddingBottom: 14 },
+  // box-none: entre los círculos el dedo llega a la grilla de atrás, así se puede scrollear desde el encabezado.
+  row: { flexDirection: 'row', justifyContent: 'space-around', paddingHorizontal: 20, paddingBottom: 14, pointerEvents: 'box-none' },
   item: { alignItems: 'center', gap: 6 },
   circle: {
     width: 56,
@@ -105,4 +134,18 @@ const styles = StyleSheet.create({
   },
   label: { fontSize: 12, fontWeight: '500' },
   labelSelected: { fontWeight: '600' },
+  chipScroll: { flexGrow: 0 },
+  chipRow: { flexGrow: 1, gap: 6, paddingHorizontal: 20 },
+  chip: {
+    flexGrow: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    height: 30,
+    paddingHorizontal: 10,
+    borderRadius: 15,
+    borderWidth: 1,
+  },
+  chipLabel: { fontSize: 12, fontWeight: '500' },
 });
