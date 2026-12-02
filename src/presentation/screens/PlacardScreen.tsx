@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -12,6 +13,7 @@ import { SeasonFilter } from '../components/SeasonFilter';
 import { StateMessage } from '../components/StateMessage';
 import { SwipeableContent } from '../components/SwipeableContent';
 import { HeaderActions } from '../components/HeaderActions';
+import { PressableScale } from '../components/PressableScale';
 import { useGarments, type CategoryFilterValue } from '../hooks/useGarments';
 import { SeasonScene } from '../scenes/SeasonScene';
 import { SEASON_UI } from '../seasonUi';
@@ -23,6 +25,11 @@ const SIDE_PADDING = 20;
 const GAP = 12;
 const HEADER_TOP = 56;
 const SEASONS_TOP = 188; // la franja entre el contador y los círculos deja ver el paisaje de la escena
+// En un iPhone chico (375×667) el encabezado se achica en proporción para que se vean más prendas.
+const COMPACT_MAX_HEIGHT = 700;
+const COMPACT_HEADER_TOP = 44;
+const COMPACT_SEASONS_TOP = 150;
+const ADD_BUTTON_SIZE = 44;
 const ENTRANCE_MS = 800; // lo que tarda en aparecer la primera tanda de tarjetas
 
 // Hacia dónde hay que deslizar para pasar a la siguiente categoría (Todo → Arriba → … → Calzado).
@@ -38,11 +45,15 @@ const keyOf = (item: GridItem) => (item === ADD_ITEM ? ADD_ITEM : item.id);
 const SCREEN_COLORS: ThemeColorMap = { backgroundColor: 'background' };
 const TITLE_COLORS: ThemeColorMap = { color: 'text' };
 const SUBTITLE_COLORS: ThemeColorMap = { color: 'headerMuted' };
+const ADD_BUTTON_COLORS: ThemeColorMap = { backgroundColor: 'headerButtonBackground', borderColor: 'headerButtonBorder' };
 
 export function PlacardScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const compact = height < COMPACT_MAX_HEIGHT;
+  const headerTop = compact ? COMPACT_HEADER_TOP : HEADER_TOP;
+  const seasonsTop = compact ? COMPACT_SEASONS_TOP : SEASONS_TOP;
   const listRef = useRef<FlatList<GridItem>>(null);
   const sex = useAuth().user?.sex ?? null;
   const categoryOptions = categoryFilterOptions(sex);
@@ -54,6 +65,7 @@ export function PlacardScreen() {
   const screenColors = useThemeColors(SCREEN_COLORS);
   const titleColors = useThemeColors(TITLE_COLORS);
   const subtitleColors = useThemeColors(SUBTITLE_COLORS);
+  const addButtonColors = useThemeColors(ADD_BUTTON_COLORS);
 
   const reducedMotion = useReducedMotion();
   const entranceDone = useSharedValue(reducedMotion);
@@ -111,14 +123,26 @@ export function PlacardScreen() {
           : `${count} · ${SEASON_UI[season].label}`;
 
   return (
-    <Animated.View style={[styles.container, { paddingTop: Math.max(HEADER_TOP, insets.top) }, screenColors]}>
-      <SeasonScene width={contentWidth} scrollY={scrollY} />
-      <View style={styles.header}>
+    <Animated.View style={[styles.container, { paddingTop: Math.max(headerTop, insets.top) }, screenColors]}>
+      {/* Encabezado compacto: la escena sube lo mismo que los círculos, así el paisaje sigue asomando entre los dos. */}
+      <SeasonScene width={contentWidth} scrollY={scrollY} offsetY={SEASONS_TOP - seasonsTop} />
+      <View style={[styles.header, { minHeight: seasonsTop - headerTop }]}>
         <View style={styles.titleRow}>
-          <Animated.Text style={[styles.title, titleColors]} accessibilityRole="header">
+          <Animated.Text style={[styles.title, titleColors]} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
             Mi Pilchapp
           </Animated.Text>
-          <HeaderActions />
+          <View style={styles.headerButtons}>
+            <PressableScale
+              onPress={openAddGarment}
+              accessibilityRole="button"
+              accessibilityLabel="Agregar prenda"
+              accessibilityHint="Abre la cámara o la galería para subir una prenda"
+              style={[styles.addButton, addButtonColors]}
+            >
+              <Ionicons name="add" size={26} color={theme.addButton} />
+            </PressableScale>
+            <HeaderActions />
+          </View>
         </View>
         <Animated.Text style={[styles.subtitle, subtitleColors]}>{subtitle}</Animated.Text>
       </View>
@@ -167,9 +191,18 @@ export function PlacardScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center' },
-  header: { paddingHorizontal: SIDE_PADDING, minHeight: SEASONS_TOP - HEADER_TOP },
-  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  title: { fontSize: 34, fontWeight: '700' },
+  header: { paddingHorizontal: SIDE_PADDING }, // minHeight: hasta los círculos de estación, según el alto
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  title: { flexShrink: 1, fontSize: 34, fontWeight: '700' },
+  headerButtons: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  addButton: {
+    width: ADD_BUTTON_SIZE,
+    height: ADD_BUTTON_SIZE,
+    borderRadius: ADD_BUTTON_SIZE / 2,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   subtitle: { fontSize: 15 },
   loader: { marginTop: 40 },
   column: { gap: GAP },

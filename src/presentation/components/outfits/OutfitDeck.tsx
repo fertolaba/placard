@@ -1,7 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, type Ref } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useBottomTabBarHeight } from 'expo-router/js-tabs';
+import { memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
+import { StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
   Extrapolation,
@@ -35,6 +37,18 @@ const STACK_PEEK = (VISIBLE_CARDS - 1) * Y_STEP; // lo que asoman por debajo las
 const SCALE_STEP = 0.06;
 const PANEL_PADDING = 22; // margen del fondo redondeado alrededor de las cartas
 const PANEL_GAP = 12; // aire entre el fondo del mazo y lo que tiene arriba (rótulo) y abajo (botones)
+const PANEL_RADIUS = 38;
+const MAIN_BUTTON = 72; // el corazón, el más alto de la fila de botones
+const HELP_MARGIN = 10;
+const HELP_LINE = 18;
+// La ayuda deja libre la columna del botón luna/sol flotante (right 16 + 48 de ancho + aire).
+const HELP_SIDE = 68;
+// Escala del mazo según el alto de la pantalla: el mazo más alto (con calzado) + botones + ayuda entran arriba de la tab bar.
+const TALLEST_PANEL = PANEL_PADDING * 2 + CARD_HEIGHT + SHOE_EXTRA + STACK_PEEK; // 474
+const BELOW_PANEL = PANEL_GAP + MAIN_BUTTON + HELP_MARGIN + HELP_LINE; // 112
+const TAB_BAR_CLEARANCE = 8;
+const MIN_SCALE = 0.72; // con letra muy grande no se achica más: la pantalla scrollea
+const DECK_TOP_ESTIMATE = 8 + 74 + 18; // padding + encabezado + fila "Por color", hasta que se mide de verdad
 const MAX_ROTATION = 18;
 const SWIPE_DISTANCE = 110;
 const SWIPE_VELOCITY = 800;
@@ -74,13 +88,13 @@ const CardPhoto = memo(function CardPhoto({
   );
 });
 
-/** Cuadro ancho del calzado: la foto entera (contain) o, sin foto, la silueta punteada de calzado. */
+/** Cuadro ancho del calzado: la foto llena el cuadro (cover) como las de arriba y abajo, o, sin foto, la silueta punteada. */
 const ShoePhoto = memo(function ShoePhoto({ garment }: { garment: Garment }) {
   const backgroundColor = garment.imageUri ? 'transparent' : garment.colorHex;
   return (
     <View style={[styles.shoe, { backgroundColor }]}>
       {garment.imageUri ? (
-        <Image source={{ uri: garment.imageUri }} style={StyleSheet.absoluteFill} contentFit="contain" recyclingKey={garment.id} />
+        <Image source={{ uri: garment.imageUri }} style={StyleSheet.absoluteFill} contentFit="cover" recyclingKey={garment.id} />
       ) : (
         <Silhouette zone="pies" color={null} size={1.4} dashColor={readableOn(garment.colorHex)} />
       )}
@@ -151,10 +165,11 @@ interface SlotProps {
   reducedMotion: boolean;
   onDecide: (outfit: Outfit, decision: DeckDecision) => void;
   onGone: () => void;
+  scale: number; // el stage se dibuja escalado: el arrastre se pasa a la escala de la carta para que siga al dedo
   ref?: Ref<SlotHandle>;
 }
 
-const DeckSlot = memo(function DeckSlot({ outfit, position, reducedMotion, onDecide, onGone, ref }: SlotProps) {
+const DeckSlot = memo(function DeckSlot({ outfit, position, reducedMotion, onDecide, onGone, scale, ref }: SlotProps) {
   const translateX = useSharedValue(0);
   const animatedPosition = useSharedValue(position);
   const leaving = useSharedValue(false);
@@ -192,7 +207,7 @@ const DeckSlot = memo(function DeckSlot({ outfit, position, reducedMotion, onDec
     activeOffsetX: [-12, 12],
     failOffsetY: [-12, 12],
     onUpdate: (event) => {
-      if (!leaving.get()) translateX.set(event.translationX);
+      if (!leaving.get()) translateX.set(event.translationX / scale);
     },
     onDeactivate: (event) => {
       if (leaving.get()) return;
@@ -219,10 +234,10 @@ const DeckSlot = memo(function DeckSlot({ outfit, position, reducedMotion, onDec
     };
   });
   const saveStampStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(translateX.get(), [0, SWIPE_DISTANCE], [0, 1], Extrapolation.CLAMP),
+    opacity: interpolate(translateX.get(), [0, SWIPE_DISTANCE / scale], [0, 1], Extrapolation.CLAMP),
   }));
   const skipStampStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(translateX.get(), [-SWIPE_DISTANCE, 0], [1, 0], Extrapolation.CLAMP),
+    opacity: interpolate(translateX.get(), [-SWIPE_DISTANCE / scale, 0], [1, 0], Extrapolation.CLAMP),
   }));
 
   const isTop = position === 0;
@@ -264,6 +279,18 @@ export function OutfitDeck({ outfits, index, savedCount, onDecide, onAdvance, on
   const top = visible[0];
   const panelGradient = useMemo(() => (top ? deckGradient(top).bg1 : null), [top]);
 
+  // En pantallas bajas (375×667) la carta se achica entera, con sus fotos, el calzado y las cartas que asoman,
+  // para que mazo, botones y ayuda se vean sin scrollear. En un iPhone grande queda en 1.
+  const { height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const tabBarHeight = useBottomTabBarHeight(); // ya incluye el área segura de abajo
+  const [measuredTop, setMeasuredTop] = useState<number | null>(null);
+  // El mazo está en el contenido del scroll, que arranca en el borde de arriba de la pantalla: su y es la del window.
+  const onDeckLayout = useCallback((event: LayoutChangeEvent) => setMeasuredTop(event.nativeEvent.layout.y), []);
+  const deckTop = measuredTop ?? insets.top + DECK_TOP_ESTIMATE;
+  const available = windowHeight - tabBarHeight - TAB_BAR_CLEARANCE - BELOW_PANEL - (deckTop + PANEL_GAP);
+  const scale = Math.max(MIN_SCALE, Math.min(1, Math.floor((available / TALLEST_PANEL) * 100) / 100));
+
   if (!top || !panelGradient) {
     return (
       <Animated.View style={[styles.empty, { borderColor: tokens.line }, transition]}>
@@ -287,29 +314,34 @@ export function OutfitDeck({ outfits, index, savedCount, onDecide, onAdvance, on
   }
 
   return (
-    <View style={styles.deck}>
+    <View style={styles.deck} onLayout={onDeckLayout}>
       {/* El fondo del mazo va en flujo y envuelve a las cartas: su alto incluye lo que asoman las de atrás,
           así nunca invade el encabezado ni los botones, sin importar cuántas líneas tenga el rótulo. */}
       <Animated.View
         style={[
           styles.panel,
+          { padding: PANEL_PADDING * scale, borderRadius: PANEL_RADIUS * scale },
           { backgroundColor: hexToRgba(panelGradient, scheme === 'dark' ? 0.28 : 0.2) },
           reducedMotion ? null : styles.panelTransition,
         ]}
       >
-        <View style={[styles.stage, { height: cardHeight(top) + STACK_PEEK }]}>
-          {/* Las cartas conservan su key al avanzar: así suben de posición animadas, sin volver a montarse. */}
-          {visible.map((outfit, position) => (
-            <DeckSlot
-              key={outfit.id}
-              ref={position === 0 ? topRef : undefined}
-              outfit={outfit}
-              position={position}
-              reducedMotion={reducedMotion}
-              onDecide={onDecide}
-              onGone={onAdvance}
-            />
-          ))}
+        {/* El marco ocupa el tamaño ya escalado; adentro el stage mantiene las medidas de diseño y se escala desde arriba. */}
+        <View style={{ width: CARD_WIDTH * scale, height: (cardHeight(top) + STACK_PEEK) * scale }}>
+          <View style={[styles.stage, { height: cardHeight(top) + STACK_PEEK }, scale < 1 && { transform: [{ scale }] }]}>
+            {/* Las cartas conservan su key al avanzar: así suben de posición animadas, sin volver a montarse. */}
+            {visible.map((outfit, position) => (
+              <DeckSlot
+                key={outfit.id}
+                ref={position === 0 ? topRef : undefined}
+                outfit={outfit}
+                position={position}
+                reducedMotion={reducedMotion}
+                onDecide={onDecide}
+                onGone={onAdvance}
+                scale={scale}
+              />
+            ))}
+          </View>
         </View>
       </Animated.View>
 
@@ -324,7 +356,7 @@ export function OutfitDeck({ outfits, index, savedCount, onDecide, onAdvance, on
           onPress={() => topRef.current?.fly(-1)}
         />
         <RoundButton
-          size={72}
+          size={MAIN_BUTTON}
           icon="heart"
           color={tokens.onPrimary}
           label="Guardar outfit"
@@ -343,6 +375,10 @@ export function OutfitDeck({ outfits, index, savedCount, onDecide, onAdvance, on
       </View>
       <Animated.Text
         style={[styles.help, { color: tokens.sub }, transition]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.85}
+        maxFontSizeMultiplier={1.2}
         accessibilityLabel="Deslizá a la derecha para guardar, a la izquierda para otra idea"
       >
         Deslizá → para guardar, ← para otra idea
@@ -381,8 +417,8 @@ const RoundButton = memo(function RoundButton({ size, icon, color, label, backgr
 const styles = StyleSheet.create({
   deck: { alignItems: 'center' },
   // Las cartas de atrás solo asoman hacia abajo (translateY positivo, origen abajo): no dibujan nada por encima del stage.
-  panel: { marginTop: PANEL_GAP, padding: PANEL_PADDING, borderRadius: 38 },
-  stage: { width: CARD_WIDTH }, // alto: la carta de arriba + lo que asoman las de atrás
+  panel: { marginTop: PANEL_GAP }, // padding y radio van escalados con el mazo
+  stage: { width: CARD_WIDTH, transformOrigin: 'left top' }, // alto: la carta de arriba + lo que asoman las de atrás
   panelTransition: { transitionProperty: 'backgroundColor', transitionDuration: 300 },
   card: {
     position: 'absolute',
@@ -455,7 +491,7 @@ const styles = StyleSheet.create({
   skipStampLabel: { color: PAPER.skipStamp },
   actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 18, marginTop: PANEL_GAP },
   round: { alignItems: 'center', justifyContent: 'center' },
-  help: { fontSize: 13, textAlign: 'center', marginTop: 12, paddingHorizontal: 20 },
+  help: { fontSize: 13, lineHeight: HELP_LINE, textAlign: 'center', marginTop: HELP_MARGIN, paddingHorizontal: HELP_SIDE, alignSelf: 'stretch' },
   empty: {
     marginHorizontal: 20,
     marginTop: 16,

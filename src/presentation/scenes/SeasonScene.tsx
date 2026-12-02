@@ -26,10 +26,11 @@ function sceneName(season: SeasonSelection, scheme: SeasonScheme): string | null
 interface Props {
   width: number;
   scrollY: SharedValue<number>;
+  offsetY?: number; // cuánto sube la escena cuando el encabezado es compacto (iPhone chico)
 }
 
 /** Escena decorativa detrás del contenido: sube con el scroll y se funde al cambiar de estación o de modo. */
-export function SeasonScene({ width, scrollY }: Props) {
+export function SeasonScene({ width, scrollY, offsetY = 0 }: Props) {
   const { season } = useSeasonTheme();
   const { scheme } = useTheme();
   const reducedMotion = useReducedMotion();
@@ -60,7 +61,7 @@ export function SeasonScene({ width, scrollY }: Props) {
   if (!shown) return null;
 
   return (
-    <Animated.View style={[styles.frame, style]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <Animated.View style={[styles.frame, offsetY ? { top: -offsetY } : null, style]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <SceneLayers scene={SCENE_DATA[shown]} width={width} height={SCENE_HEIGHT} active={active} />
     </Animated.View>
   );

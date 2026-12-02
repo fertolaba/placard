@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { usePreventRemove } from 'expo-router';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -424,389 +425,418 @@ export function GarmentForm({
     (color?.hex ?? null) !== (initial?.colorHex ?? null) ||
     !sameHexes(secondaryColors, initial?.secondaryColors ?? []);
 
-  const handleCancel = async () => {
-    if (isDirty && !submitting) {
-      const confirmed = await confirmDestructive(
-        initial ? '¿Descartar los cambios?' : '¿Descartar la prenda?',
-        'Se pierde lo que cargaste.',
-        'Descartar',
-      );
-      if (!confirmed) return;
-    }
-    onCancel();
+  // Una sola pregunta para cualquier forma de salir con cambios: "Cancelar" o bajar el modal con el gesto.
+  // Mientras se guarda o se borra (submitting) no se bloquea: al terminar bien, la pantalla se cierra sola.
+  usePreventRemove(isDirty && !submitting, ({ repeat }) => {
+    void confirmDestructive(
+      initial ? '¿Descartar los cambios?' : '¿Descartar la prenda?',
+      'Se pierde lo que cargaste.',
+      'Descartar',
+    ).then((confirmed) => {
+      if (confirmed) repeat();
+    });
+  });
+
+  const submit = () => {
+    if (!canSave || !color) return;
+    onSubmit({ name, category, seasons, corte: shownCorte, calzadoTipo: shownCalzadoTipo, estampado, formalidad, sporty, classic, color, secondaryColors: shownSecondary, newPhotoUri: photoToSave });
   };
+  const saveHint = !canSave && !submitting ? `Para guardar, falta: ${missing.join(', ')}.` : undefined;
 
   return (
-    <ScrollView
-      style={styles.scroll}
-      contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top, 12) }]}
-      keyboardShouldPersistTaps="handled"
-      automaticallyAdjustKeyboardInsets
-    >
-      <View style={styles.topBar}>
-        <Pressable onPress={handleCancel} accessibilityRole="button" hitSlop={8} style={styles.sideSlot}>
-          <Text style={styles.cancel}>Cancelar</Text>
-        </Pressable>
-        <Text style={styles.topTitle} accessibilityRole="header">
-          {title}
-        </Text>
-        <View style={styles.sideSlot} />
-      </View>
-
-      <View style={styles.photoBox}>
-        {showingCutout ? <CheckerboardBackground /> : null}
-        {shownPhoto ? (
-          <Image source={{ uri: shownPhoto }} style={styles.photo} resizeMode="cover" accessibilityLabel="Foto de la prenda" />
-        ) : (
-          <>
-            <Ionicons name="shirt-outline" size={44} color={colors.textMuted} />
-            <Text style={styles.photoHint}>Sacá una foto de la prenda</Text>
-            <Text style={styles.photoSubHint}>Recortala ajustada a la prenda · es opcional</Text>
-          </>
-        )}
-      </View>
-      {removal.removing ? (
-        <View style={styles.removal}>
-          <View style={styles.analyzing} accessibilityLiveRegion="polite">
-            <ActivityIndicator size="small" color={colors.link} />
-            <Text style={styles.analyzingText}>
-              {removal.slow ? 'Quitando el fondo… puede tardar unos segundos' : 'Quitando el fondo…'}
+    <View style={styles.screen}>
+      {/* La barra queda fija arriba: "Guardar" se ve siempre, sin bajar hasta el final del formulario. */}
+      <View style={[styles.topBarFrame, { paddingTop: Math.max(insets.top, 12) }]}>
+        <View style={styles.topBar}>
+          <Pressable onPress={onCancel} accessibilityRole="button" hitSlop={8} style={styles.sideSlot}>
+            <Text style={styles.cancel}>Cancelar</Text>
+          </Pressable>
+          <Text style={styles.topTitle} accessibilityRole="header" numberOfLines={1}>
+            {title}
+          </Text>
+          <Pressable
+            onPress={submit}
+            disabled={!canSave}
+            accessibilityRole="button"
+            accessibilityLabel={submitting ? busyLabel : submitLabel}
+            accessibilityHint={saveHint}
+            accessibilityState={{ disabled: !canSave, busy: submitting }}
+            hitSlop={8}
+            style={[styles.sideSlot, styles.sideSlotEnd]}
+          >
+            <Text style={[styles.topSave, !canSave && styles.topSaveDisabled]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+              {submitting ? busyLabel : 'Guardar'}
             </Text>
-          </View>
-          <Pressable onPress={removal.dismiss} accessibilityRole="button" hitSlop={8} style={styles.suggestionButton}>
-            <Text style={styles.suggestionAction}>Usar la original</Text>
           </Pressable>
         </View>
-      ) : null}
-      {removal.review ? (
-        <View style={styles.removal}>
-          <SegmentedControl options={PHOTO_CHOICES} value={removal.review.selected} onChange={removal.select} />
-          <View style={styles.choiceButtons}>
-            <Pressable
-              onPress={removal.dismiss}
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.photoButton, pressed && styles.photoButtonPressed]}
-            >
-              <Text style={styles.photoButtonLabel}>Usar la original</Text>
-            </Pressable>
-            <Pressable
-              onPress={chooseCutout}
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.photoButton, pressed && styles.photoButtonPressed]}
-            >
-              <Text style={styles.photoButtonLabel}>Usar sin fondo</Text>
+      </View>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+      >
+
+        <View style={styles.photoBox}>
+          {showingCutout ? <CheckerboardBackground /> : null}
+          {shownPhoto ? (
+            <Image source={{ uri: shownPhoto }} style={styles.photo} resizeMode="cover" accessibilityLabel="Foto de la prenda" />
+          ) : (
+            <>
+              <Ionicons name="shirt-outline" size={44} color={colors.textMuted} />
+              <Text style={styles.photoHint}>Sacá una foto de la prenda</Text>
+              <Text style={styles.photoSubHint}>Recortala ajustada a la prenda · es opcional</Text>
+            </>
+          )}
+        </View>
+        {removal.removing ? (
+          <View style={styles.removal}>
+            <View style={styles.analyzing} accessibilityLiveRegion="polite">
+              <ActivityIndicator size="small" color={colors.link} />
+              <Text style={styles.analyzingText}>
+                {removal.slow ? 'Quitando el fondo… puede tardar unos segundos' : 'Quitando el fondo…'}
+              </Text>
+            </View>
+            <Pressable onPress={removal.dismiss} accessibilityRole="button" hitSlop={8} style={styles.suggestionButton}>
+              <Text style={styles.suggestionAction}>Usar la original</Text>
             </Pressable>
           </View>
-        </View>
-      ) : null}
-      {removal.notice ? (
-        <Text style={styles.removalNotice} accessibilityLiveRegion="polite">
-          {removal.notice}
-        </Text>
-      ) : null}
-      {initial?.imageUri && removal.available && newPhotoUri === null && !removal.removing && !removal.review ? (
-        <Pressable
-          onPress={() => removal.start(initial.imageUri!)}
-          accessibilityRole="button"
-          style={({ pressed }) => [styles.removeBackground, pressed && styles.photoButtonPressed]}
-        >
-          <Ionicons name="cut-outline" size={20} color={colors.link} />
-          <Text style={styles.photoButtonLabel}>Quitar fondo</Text>
-        </Pressable>
-      ) : null}
-      {initial?.imageUri && newPhotoUri === null ? (
-        <Pressable
-          onPress={reanalyze}
-          disabled={analyzing}
-          accessibilityRole="button"
-          accessibilityHint="Completa con la foto actual los datos que la prenda todavía no tiene"
-          style={({ pressed }) => [styles.removeBackground, (pressed || analyzing) && styles.photoButtonPressed]}
-        >
-          <Ionicons name="sparkles-outline" size={20} color={colors.link} />
-          <Text style={styles.photoButtonLabel}>Volver a analizar con IA</Text>
-        </Pressable>
-      ) : null}
-      {reanalysisNotice && !analyzing ? (
-        <Text style={styles.removalNotice} accessibilityLiveRegion="polite">
-          {reanalysisNotice}
-        </Text>
-      ) : null}
-      {initial && newPhotoUri !== null && !removal.review ? (
-        <Text style={styles.removalNotice}>La foto nueva se guarda al tocar “{submitLabel}”.</Text>
-      ) : null}
-      <View style={styles.photoActions}>
-        <Pressable
-          onPress={() => choosePhoto('camera')}
-          accessibilityRole="button"
-          style={({ pressed }) => [styles.photoButton, pressed && styles.photoButtonPressed]}
-        >
-          <Ionicons name="camera-outline" size={20} color={colors.link} />
-          <Text style={styles.photoButtonLabel}>Cámara</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => choosePhoto('library')}
-          accessibilityRole="button"
-          style={({ pressed }) => [styles.photoButton, pressed && styles.photoButtonPressed]}
-        >
-          <Ionicons name="images-outline" size={20} color={colors.link} />
-          <Text style={styles.photoButtonLabel}>Galería</Text>
-        </Pressable>
-      </View>
-
-      {analyzing ? (
-        <View style={styles.analyzing} accessibilityLiveRegion="polite">
-          <ActivityIndicator size="small" color={colors.link} />
-          <Text style={styles.analyzingText}>{analyzingLabel(retrying)}</Text>
-        </View>
-      ) : null}
-      {analysisProblem && !analyzing ? (
-        <View style={styles.analysisProblem} accessibilityLiveRegion="polite">
-          <Text style={styles.analysisProblemText}>{analysisProblem.message}</Text>
+        ) : null}
+        {removal.review ? (
+          <View style={styles.removal}>
+            <SegmentedControl options={PHOTO_CHOICES} value={removal.review.selected} onChange={removal.select} />
+            <View style={styles.choiceButtons}>
+              <Pressable
+                onPress={removal.dismiss}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.photoButton, pressed && styles.photoButtonPressed]}
+              >
+                <Text style={styles.photoButtonLabel}>Usar la original</Text>
+              </Pressable>
+              <Pressable
+                onPress={chooseCutout}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.photoButton, pressed && styles.photoButtonPressed]}
+              >
+                <Text style={styles.photoButtonLabel}>Usar sin fondo</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+        {removal.notice ? (
+          <Text style={styles.removalNotice} accessibilityLiveRegion="polite">
+            {removal.notice}
+          </Text>
+        ) : null}
+        {initial?.imageUri && removal.available && newPhotoUri === null && !removal.removing && !removal.review ? (
           <Pressable
-            onPress={retryAnalysis}
+            onPress={() => removal.start(initial.imageUri!)}
             accessibilityRole="button"
-            accessibilityHint="Vuelve a mandar la foto a la IA; lo que ya cargaste se mantiene"
             style={({ pressed }) => [styles.removeBackground, pressed && styles.photoButtonPressed]}
           >
-            <Ionicons name="refresh-outline" size={20} color={colors.link} />
-            <Text style={styles.photoButtonLabel}>{analysisProblem.actionLabel}</Text>
+            <Ionicons name="cut-outline" size={20} color={colors.link} />
+            <Text style={styles.photoButtonLabel}>Quitar fondo</Text>
+          </Pressable>
+        ) : null}
+        {initial?.imageUri && newPhotoUri === null ? (
+          <Pressable
+            onPress={reanalyze}
+            disabled={analyzing}
+            accessibilityRole="button"
+            accessibilityHint="Completa con la foto actual los datos que la prenda todavía no tiene"
+            style={({ pressed }) => [styles.removeBackground, (pressed || analyzing) && styles.photoButtonPressed]}
+          >
+            <Ionicons name="sparkles-outline" size={20} color={colors.link} />
+            <Text style={styles.photoButtonLabel}>Volver a analizar con IA</Text>
+          </Pressable>
+        ) : null}
+        {reanalysisNotice && !analyzing ? (
+          <Text style={styles.removalNotice} accessibilityLiveRegion="polite">
+            {reanalysisNotice}
+          </Text>
+        ) : null}
+        {initial && newPhotoUri !== null && !removal.review ? (
+          <Text style={styles.removalNotice}>La foto nueva se guarda al tocar “{submitLabel}”.</Text>
+        ) : null}
+        <View style={styles.photoActions}>
+          <Pressable
+            onPress={() => choosePhoto('camera')}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.photoButton, pressed && styles.photoButtonPressed]}
+          >
+            <Ionicons name="camera-outline" size={20} color={colors.link} />
+            <Text style={styles.photoButtonLabel}>Cámara</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => choosePhoto('library')}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.photoButton, pressed && styles.photoButtonPressed]}
+          >
+            <Ionicons name="images-outline" size={20} color={colors.link} />
+            <Text style={styles.photoButtonLabel}>Galería</Text>
           </Pressable>
         </View>
-      ) : null}
 
-      <FormGroup>
-        <TextRow label="Nombre" value={name} onChangeText={setName} maxLength={40} placeholder="Ej: Remera negra" />
-      </FormGroup>
-
-      <Text style={styles.groupLabel} accessibilityRole="header">
-        Categoría
-      </Text>
-      <View style={styles.section}>
-        <SegmentedControl options={categoryOptions} value={category} onChange={chooseCategory} />
-        {!analyzing && detectedType && detectedType.category === category ? (
-          <Text style={styles.detectHint}>Detectado de la foto: {detectedType.type}</Text>
+        {analyzing ? (
+          <View style={styles.analyzing} accessibilityLiveRegion="polite">
+            <ActivityIndicator size="small" color={colors.link} />
+            <Text style={styles.analyzingText}>{analyzingLabel(retrying)}</Text>
+          </View>
         ) : null}
-        {!analyzing && detectedType && detectedType.category !== category && isAllowedCategory(detectedType.category) ? (
-          <View style={styles.suggestion}>
-            <Text style={styles.suggestionText}>
-              Parece ser: {detectedType.type} ({CATEGORY_LABELS[detectedType.category]})
-            </Text>
-            <Pressable onPress={() => chooseCategory(detectedType.category)} accessibilityRole="button" hitSlop={8} style={styles.suggestionButton}>
-              <Text style={styles.suggestionAction}>Usar</Text>
+        {analysisProblem && !analyzing ? (
+          <View style={styles.analysisProblem} accessibilityLiveRegion="polite">
+            <Text style={styles.analysisProblemText}>{analysisProblem.message}</Text>
+            <Pressable
+              onPress={retryAnalysis}
+              accessibilityRole="button"
+              accessibilityHint="Vuelve a mandar la foto a la IA; lo que ya cargaste se mantiene"
+              style={({ pressed }) => [styles.removeBackground, pressed && styles.photoButtonPressed]}
+            >
+              <Ionicons name="refresh-outline" size={20} color={colors.link} />
+              <Text style={styles.photoButtonLabel}>{analysisProblem.actionLabel}</Text>
             </Pressable>
           </View>
         ) : null}
-      </View>
 
-      <Text style={styles.groupLabel} accessibilityRole="header">
-        Clima
-      </Text>
-      <View style={styles.section}>
-        <SeasonPicker value={seasons} onChange={chooseSeasons} />
-        {!analyzing && detectedType?.seasons && sameSeasons(detectedType.seasons, seasons) ? (
-          <Text style={styles.detectHint}>Deducido de la foto: {seasonsSource(detectedType)}</Text>
-        ) : null}
-        {!analyzing && detectedType?.seasons && !sameSeasons(detectedType.seasons, seasons) ? (
-          <View style={styles.suggestion}>
-            <Text style={styles.suggestionText}>
-              Por la foto ({seasonsSource(detectedType)}): {seasonsLabel(detectedType.seasons)}
-            </Text>
-            <Pressable onPress={() => chooseSeasons(detectedType.seasons!)} accessibilityRole="button" hitSlop={8} style={styles.suggestionButton}>
-              <Text style={styles.suggestionAction}>Usar</Text>
-            </Pressable>
-          </View>
-        ) : null}
-        <Text style={styles.seasonHint}>Elegí todas las épocas en las que la usarías.</Text>
-      </View>
+        <FormGroup>
+          <TextRow label="Nombre" value={name} onChangeText={setName} maxLength={40} placeholder="Ej: Remera negra" />
+        </FormGroup>
 
-      {cutOptions.length > 0 ? (
-        <>
-          <Text style={styles.groupLabel} accessibilityRole="header">
-            Corte
-          </Text>
-          <View style={styles.section}>
-            <CutPicker options={cutOptions} value={shownCorte} onChange={chooseCorte} />
-            {!analyzing && detectedCut && detectedCut === shownCorte ? (
-              <Text style={styles.detectHint}>Deducido de la silueta en la foto</Text>
-            ) : null}
-            {!analyzing && detectedCut && detectedCut !== shownCorte ? (
-              <View style={styles.suggestion}>
-                <Text style={styles.suggestionText}>Por la silueta de la foto: {detectedCut}</Text>
-                <Pressable onPress={() => chooseCorte(detectedCut)} accessibilityRole="button" hitSlop={8} style={styles.suggestionButton}>
-                  <Text style={styles.suggestionAction}>Usar</Text>
-                </Pressable>
-              </View>
-            ) : null}
-            <Text style={styles.seasonHint}>Opcional.</Text>
-          </View>
-        </>
-      ) : null}
-
-      {isCalzado ? (
-        <>
-          <Text style={styles.groupLabel} accessibilityRole="header">
-            Tipo de calzado
-          </Text>
-          <View style={styles.section}>
-            <CutPicker
-              options={CALZADO_TIPOS}
-              value={shownCalzadoTipo}
-              onChange={chooseCalzadoTipo}
-              labelFor={(option) => CALZADO_TIPO_LABELS[option]}
-            />
-            {!analyzing && detectedCalzadoTipo && detectedCalzadoTipo === shownCalzadoTipo ? (
-              <Text style={styles.detectHint}>Detectado de la foto</Text>
-            ) : null}
-            {!analyzing && detectedCalzadoTipo && detectedCalzadoTipo !== shownCalzadoTipo ? (
-              <View style={styles.suggestion}>
-                <Text style={styles.suggestionText}>Por la foto: {CALZADO_TIPO_LABELS[detectedCalzadoTipo]}</Text>
-                <Pressable onPress={() => chooseCalzadoTipo(detectedCalzadoTipo)} accessibilityRole="button" hitSlop={8} style={styles.suggestionButton}>
-                  <Text style={styles.suggestionAction}>Usar</Text>
-                </Pressable>
-              </View>
-            ) : null}
-            <Text style={styles.seasonHint}>Opcional. Decide en qué estilos entra: un mocasín va como Baja y clásica.</Text>
-          </View>
-        </>
-      ) : null}
-
-      <Text style={styles.groupLabel} accessibilityRole="header">
-        Estampado
-      </Text>
-      <View style={styles.section}>
-        <CutPicker
-          options={ESTAMPADOS}
-          value={estampado}
-          onChange={chooseEstampado}
-          labelFor={(option) => ESTAMPADO_LABELS[option]}
-        />
-        {!analyzing && detectedEstampado && detectedEstampado === estampado ? (
-          <Text style={styles.detectHint}>Detectado de la foto</Text>
-        ) : null}
-        {!analyzing && detectedEstampado && detectedEstampado !== estampado ? (
-          <View style={styles.suggestion}>
-            <Text style={styles.suggestionText}>Por la foto: {ESTAMPADO_LABELS[detectedEstampado]}</Text>
-            <Pressable onPress={() => chooseEstampado(detectedEstampado)} accessibilityRole="button" hitSlop={8} style={styles.suggestionButton}>
-              <Text style={styles.suggestionAction}>Usar</Text>
-            </Pressable>
-          </View>
-        ) : null}
-        <Text style={styles.seasonHint}>Opcional. Los referentes de estilo liso no proponen prendas con estampa grande.</Text>
-      </View>
-
-      <Text style={styles.groupLabel} accessibilityRole="header">
-        Formalidad
-      </Text>
-      <View style={styles.section}>
-        <CutPicker
-          options={FORMALIDADES}
-          value={formalidad}
-          onChange={chooseFormalidad}
-          labelFor={(option) => FORMALIDAD_LABELS[option]}
-        />
-        {!analyzing && detectedFormalidad && detectedFormalidad === formalidad ? (
-          <Text style={styles.detectHint}>Detectada de la foto</Text>
-        ) : null}
-        {!analyzing && detectedFormalidad && detectedFormalidad !== formalidad ? (
-          <View style={styles.suggestion}>
-            <Text style={styles.suggestionText}>Por la foto: {FORMALIDAD_LABELS[detectedFormalidad]}</Text>
-            <Pressable onPress={() => chooseFormalidad(detectedFormalidad)} accessibilityRole="button" hitSlop={8} style={styles.suggestionButton}>
-              <Text style={styles.suggestionAction}>Usar</Text>
-            </Pressable>
-          </View>
-        ) : null}
-        <Text style={styles.seasonHint}>Opcional. Una prenda clásica y una deportiva nunca se proponen juntas.</Text>
-      </View>
-
-      <Text style={styles.groupLabel} accessibilityRole="header">
-        Color
-      </Text>
-      <View style={styles.colorCard}>
-        <ColorPicker options={colorOptions} selectedHexes={color ? [color.hex] : []} onSelect={setColor} />
-        <Text style={styles.colorName}>{color ? `Color: ${color.name}` : 'Elegí el color de la prenda'}</Text>
-        {!detecting && detected && color?.hex === detected.hex ? (
-          <Text style={styles.detectHint}>Color detectado de la foto</Text>
-        ) : null}
-        {!detecting && detected && color?.hex !== detected.hex ? (
-          <View style={styles.suggestion}>
-            <View style={[styles.suggestionDot, { backgroundColor: detected.hex }]} />
-            <Text style={styles.suggestionText}>Detectamos {detected.name} en la foto</Text>
-            <Pressable onPress={() => setColor(detected)} accessibilityRole="button" hitSlop={8} style={styles.suggestionButton}>
-              <Text style={styles.suggestionAction}>Usar</Text>
-            </Pressable>
-          </View>
-        ) : null}
-      </View>
-
-      <Text style={styles.groupLabel} accessibilityRole="header">
-        Colores secundarios
-      </Text>
-      <View style={styles.colorCard}>
-        <ColorPicker options={secondaryOptions} selectedHexes={shownSecondary.map((item) => item.hex)} onSelect={toggleSecondary} />
-        <Text style={styles.colorName}>
-          {shownSecondary.length > 0
-            ? `Detalles: ${shownSecondary.map((item) => item.name).join(', ')}`
-            : `Opcional: los colores de rayas, estampas, logos o costuras (hasta ${MAX_SECONDARY_COLORS}).`}
+        <Text style={styles.groupLabel} accessibilityRole="header">
+          Categoría
         </Text>
-        {!analyzing && detectedSecondary.length > 0 && sameSecondary ? (
-          <Text style={styles.detectHint}>Detectados en la foto</Text>
-        ) : null}
-        {!analyzing && detectedSecondary.length > 0 && !sameSecondary ? (
-          <View style={styles.suggestion}>
-            {detectedSecondary.map((item) => (
-              <View key={item.hex} style={[styles.suggestionDot, { backgroundColor: item.hex }]} />
-            ))}
-            <Text style={styles.suggestionText}>En la foto: {detectedSecondary.map((item) => item.name).join(', ')}</Text>
-            <Pressable onPress={() => chooseSecondary(detectedSecondary)} accessibilityRole="button" hitSlop={8} style={styles.suggestionButton}>
-              <Text style={styles.suggestionAction}>Usar</Text>
-            </Pressable>
-          </View>
-        ) : null}
-      </View>
+        <View style={styles.section}>
+          <SegmentedControl options={categoryOptions} value={category} onChange={chooseCategory} />
+          {!analyzing && detectedType && detectedType.category === category ? (
+            <Text style={styles.detectHint}>Detectado de la foto: {detectedType.type}</Text>
+          ) : null}
+          {!analyzing && detectedType && detectedType.category !== category && isAllowedCategory(detectedType.category) ? (
+            <View style={styles.suggestion}>
+              <Text style={styles.suggestionText}>
+                Parece ser: {detectedType.type} ({CATEGORY_LABELS[detectedType.category]})
+              </Text>
+              <Pressable onPress={() => chooseCategory(detectedType.category)} accessibilityRole="button" hitSlop={8} style={styles.suggestionButton}>
+                <Text style={styles.suggestionAction}>Usar</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
 
-      <FormGroup
-        footer={
-          !analyzing && detectedType && detectedType.sporty === sporty
-            ? `Detectado de la foto. ${SPORTY_HELP}`
-            : SPORTY_HELP
-        }
-      >
-        <SwitchRow
-          label="Prenda clásica"
-          subtitle={classicFromAi ? 'Detectada automáticamente' : 'Se usa en Old Money; no se mezcla con Streetwear'}
-          value={classic}
-          onValueChange={chooseClassic}
-        />
-        <SwitchRow label="Camiseta de fútbol" value={sporty} onValueChange={chooseSporty} />
-      </FormGroup>
-
-      {shownError ? (
-        <Text style={styles.error} accessibilityRole="alert">
-          {shownError}
+        <Text style={styles.groupLabel} accessibilityRole="header">
+          Clima
         </Text>
-      ) : null}
-      <Pressable
-        onPress={() => color && onSubmit({ name, category, seasons, corte: shownCorte, calzadoTipo: shownCalzadoTipo, estampado, formalidad, sporty, classic, color, secondaryColors: shownSecondary, newPhotoUri: photoToSave })}
-        disabled={!canSave}
-        accessibilityRole="button"
-        style={[styles.save, !canSave && styles.saveDisabled]}
-      >
-        <Text style={styles.saveLabel}>{submitting ? busyLabel : submitLabel}</Text>
-      </Pressable>
-      {!canSave && !submitting ? <Text style={styles.saveHint}>Para guardar, falta: {missing.join(', ')}.</Text> : null}
+        <View style={styles.section}>
+          <SeasonPicker value={seasons} onChange={chooseSeasons} />
+          {!analyzing && detectedType?.seasons && sameSeasons(detectedType.seasons, seasons) ? (
+            <Text style={styles.detectHint}>Deducido de la foto: {seasonsSource(detectedType)}</Text>
+          ) : null}
+          {!analyzing && detectedType?.seasons && !sameSeasons(detectedType.seasons, seasons) ? (
+            <View style={styles.suggestion}>
+              <Text style={styles.suggestionText}>
+                Por la foto ({seasonsSource(detectedType)}): {seasonsLabel(detectedType.seasons)}
+              </Text>
+              <Pressable onPress={() => chooseSeasons(detectedType.seasons!)} accessibilityRole="button" hitSlop={8} style={styles.suggestionButton}>
+                <Text style={styles.suggestionAction}>Usar</Text>
+              </Pressable>
+            </View>
+          ) : null}
+          <Text style={styles.seasonHint}>Elegí todas las épocas en las que la usarías.</Text>
+        </View>
 
-      {children}
-    </ScrollView>
+        {cutOptions.length > 0 ? (
+          <>
+            <Text style={styles.groupLabel} accessibilityRole="header">
+              Corte
+            </Text>
+            <View style={styles.section}>
+              <CutPicker options={cutOptions} value={shownCorte} onChange={chooseCorte} />
+              {!analyzing && detectedCut && detectedCut === shownCorte ? (
+                <Text style={styles.detectHint}>Deducido de la silueta en la foto</Text>
+              ) : null}
+              {!analyzing && detectedCut && detectedCut !== shownCorte ? (
+                <View style={styles.suggestion}>
+                  <Text style={styles.suggestionText}>Por la silueta de la foto: {detectedCut}</Text>
+                  <Pressable onPress={() => chooseCorte(detectedCut)} accessibilityRole="button" hitSlop={8} style={styles.suggestionButton}>
+                    <Text style={styles.suggestionAction}>Usar</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              <Text style={styles.seasonHint}>Opcional.</Text>
+            </View>
+          </>
+        ) : null}
+
+        {isCalzado ? (
+          <>
+            <Text style={styles.groupLabel} accessibilityRole="header">
+              Tipo de calzado
+            </Text>
+            <View style={styles.section}>
+              <CutPicker
+                options={CALZADO_TIPOS}
+                value={shownCalzadoTipo}
+                onChange={chooseCalzadoTipo}
+                labelFor={(option) => CALZADO_TIPO_LABELS[option]}
+              />
+              {!analyzing && detectedCalzadoTipo && detectedCalzadoTipo === shownCalzadoTipo ? (
+                <Text style={styles.detectHint}>Detectado de la foto</Text>
+              ) : null}
+              {!analyzing && detectedCalzadoTipo && detectedCalzadoTipo !== shownCalzadoTipo ? (
+                <View style={styles.suggestion}>
+                  <Text style={styles.suggestionText}>Por la foto: {CALZADO_TIPO_LABELS[detectedCalzadoTipo]}</Text>
+                  <Pressable onPress={() => chooseCalzadoTipo(detectedCalzadoTipo)} accessibilityRole="button" hitSlop={8} style={styles.suggestionButton}>
+                    <Text style={styles.suggestionAction}>Usar</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              <Text style={styles.seasonHint}>Opcional. Decide en qué estilos entra: un mocasín va como Baja y clásica.</Text>
+            </View>
+          </>
+        ) : null}
+
+        <Text style={styles.groupLabel} accessibilityRole="header">
+          Estampado
+        </Text>
+        <View style={styles.section}>
+          <CutPicker
+            options={ESTAMPADOS}
+            value={estampado}
+            onChange={chooseEstampado}
+            labelFor={(option) => ESTAMPADO_LABELS[option]}
+          />
+          {!analyzing && detectedEstampado && detectedEstampado === estampado ? (
+            <Text style={styles.detectHint}>Detectado de la foto</Text>
+          ) : null}
+          {!analyzing && detectedEstampado && detectedEstampado !== estampado ? (
+            <View style={styles.suggestion}>
+              <Text style={styles.suggestionText}>Por la foto: {ESTAMPADO_LABELS[detectedEstampado]}</Text>
+              <Pressable onPress={() => chooseEstampado(detectedEstampado)} accessibilityRole="button" hitSlop={8} style={styles.suggestionButton}>
+                <Text style={styles.suggestionAction}>Usar</Text>
+              </Pressable>
+            </View>
+          ) : null}
+          <Text style={styles.seasonHint}>Opcional. Los referentes de estilo liso no proponen prendas con estampa grande.</Text>
+        </View>
+
+        <Text style={styles.groupLabel} accessibilityRole="header">
+          Formalidad
+        </Text>
+        <View style={styles.section}>
+          <CutPicker
+            options={FORMALIDADES}
+            value={formalidad}
+            onChange={chooseFormalidad}
+            labelFor={(option) => FORMALIDAD_LABELS[option]}
+          />
+          {!analyzing && detectedFormalidad && detectedFormalidad === formalidad ? (
+            <Text style={styles.detectHint}>Detectada de la foto</Text>
+          ) : null}
+          {!analyzing && detectedFormalidad && detectedFormalidad !== formalidad ? (
+            <View style={styles.suggestion}>
+              <Text style={styles.suggestionText}>Por la foto: {FORMALIDAD_LABELS[detectedFormalidad]}</Text>
+              <Pressable onPress={() => chooseFormalidad(detectedFormalidad)} accessibilityRole="button" hitSlop={8} style={styles.suggestionButton}>
+                <Text style={styles.suggestionAction}>Usar</Text>
+              </Pressable>
+            </View>
+          ) : null}
+          <Text style={styles.seasonHint}>Opcional. Una prenda clásica y una deportiva nunca se proponen juntas.</Text>
+        </View>
+
+        <Text style={styles.groupLabel} accessibilityRole="header">
+          Color
+        </Text>
+        <View style={styles.colorCard}>
+          <ColorPicker options={colorOptions} selectedHexes={color ? [color.hex] : []} onSelect={setColor} />
+          <Text style={styles.colorName}>{color ? `Color: ${color.name}` : 'Elegí el color de la prenda'}</Text>
+          {!detecting && detected && color?.hex === detected.hex ? (
+            <Text style={styles.detectHint}>Color detectado de la foto</Text>
+          ) : null}
+          {!detecting && detected && color?.hex !== detected.hex ? (
+            <View style={styles.suggestion}>
+              <View style={[styles.suggestionDot, { backgroundColor: detected.hex }]} />
+              <Text style={styles.suggestionText}>Detectamos {detected.name} en la foto</Text>
+              <Pressable onPress={() => setColor(detected)} accessibilityRole="button" hitSlop={8} style={styles.suggestionButton}>
+                <Text style={styles.suggestionAction}>Usar</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+
+        <Text style={styles.groupLabel} accessibilityRole="header">
+          Colores secundarios
+        </Text>
+        <View style={styles.colorCard}>
+          <ColorPicker options={secondaryOptions} selectedHexes={shownSecondary.map((item) => item.hex)} onSelect={toggleSecondary} />
+          <Text style={styles.colorName}>
+            {shownSecondary.length > 0
+              ? `Detalles: ${shownSecondary.map((item) => item.name).join(', ')}`
+              : `Opcional: los colores de rayas, estampas, logos o costuras (hasta ${MAX_SECONDARY_COLORS}).`}
+          </Text>
+          {!analyzing && detectedSecondary.length > 0 && sameSecondary ? (
+            <Text style={styles.detectHint}>Detectados en la foto</Text>
+          ) : null}
+          {!analyzing && detectedSecondary.length > 0 && !sameSecondary ? (
+            <View style={styles.suggestion}>
+              {detectedSecondary.map((item) => (
+                <View key={item.hex} style={[styles.suggestionDot, { backgroundColor: item.hex }]} />
+              ))}
+              <Text style={styles.suggestionText}>En la foto: {detectedSecondary.map((item) => item.name).join(', ')}</Text>
+              <Pressable onPress={() => chooseSecondary(detectedSecondary)} accessibilityRole="button" hitSlop={8} style={styles.suggestionButton}>
+                <Text style={styles.suggestionAction}>Usar</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+
+        <FormGroup
+          footer={
+            !analyzing && detectedType && detectedType.sporty === sporty
+              ? `Detectado de la foto. ${SPORTY_HELP}`
+              : SPORTY_HELP
+          }
+        >
+          <SwitchRow
+            label="Prenda clásica"
+            subtitle={classicFromAi ? 'Detectada automáticamente' : 'Se usa en Old Money; no se mezcla con Streetwear'}
+            value={classic}
+            onValueChange={chooseClassic}
+          />
+          <SwitchRow label="Camiseta de fútbol" value={sporty} onValueChange={chooseSporty} />
+        </FormGroup>
+
+        {shownError ? (
+          <Text style={styles.error} accessibilityRole="alert">
+            {shownError}
+          </Text>
+        ) : null}
+        <Pressable
+          onPress={submit}
+          disabled={!canSave}
+          accessibilityRole="button"
+          style={[styles.save, !canSave && styles.saveDisabled]}
+        >
+          <Text style={styles.saveLabel}>{submitting ? busyLabel : submitLabel}</Text>
+        </Pressable>
+        {saveHint ? <Text style={styles.saveHint}>{saveHint}</Text> : null}
+
+        {children}
+      </ScrollView>
+    </View>
   );
 }
 
 const useStyles = makeStyles((colors) => ({
+  screen: { flex: 1, backgroundColor: colors.background },
   scroll: { flex: 1, backgroundColor: colors.background },
   content: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 40 },
-  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 },
+  topBarFrame: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center', paddingHorizontal: 20 },
+  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 44 },
   sideSlot: { minWidth: 80, minHeight: 44, justifyContent: 'center' },
+  sideSlotEnd: { alignItems: 'flex-end' },
   cancel: { fontSize: 17, color: colors.link },
-  topTitle: { fontSize: 17, fontWeight: '600', color: colors.text },
+  topTitle: { flexShrink: 1, fontSize: 17, fontWeight: '600', color: colors.text },
+  topSave: { fontSize: 17, fontWeight: '600', color: colors.link },
+  topSaveDisabled: { opacity: 0.4 },
   photoBox: {
     aspectRatio: 1,
     width: '100%',

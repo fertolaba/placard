@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import Animated from 'react-native-reanimated';
+import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Outfit } from '../../domain/entities/Outfit';
 import type { SavedOutfit } from '../../domain/entities/SavedOutfit';
@@ -21,6 +21,7 @@ import { useGarments } from '../hooks/useGarments';
 import { useReferente } from '../hooks/useReferente';
 import { useOutfitSuggestions } from '../hooks/useOutfitSuggestions';
 import { useStyleMatches } from '../hooks/useStyleMatches';
+import { ALREADY_SAVED_MESSAGE, SAVE_ERROR_MESSAGE, saveDeckDecision } from '../outfits/deckSave';
 import { useOutfitsTheme } from '../outfits/outfitsTheme';
 import { styleCoverage } from '../outfits/styleVariants';
 import { toggleSavedOutfit, useSavedOutfits } from '../state/savedOutfits';
@@ -28,13 +29,15 @@ import { toggleSavedOutfit, useSavedOutfits } from '../state/savedOutfits';
 const MAX_CONTENT_WIDTH = 480;
 const DECK_SIZE = 30; // el estado vacío invita a sumar prendas: el mazo no se puede cortar mucho antes de agotar las ideas
 
+const NOTICE_MS = 4000;
+
 const saveHaptic = () => {
   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined); // sin vibración, se guarda igual
 };
 
 export function OutfitsScreen() {
   const insets = useSafeAreaInsets();
-  const { tokens, transition } = useOutfitsTheme();
+  const { tokens, transition, reducedMotion } = useOutfitsTheme();
   const { outfits, status, reload } = useOutfitSuggestions(DECK_SIZE);
   const saved = useSavedOutfits();
   const savedIds = useMemo(() => new Set(saved.map((outfit) => outfit.id)), [saved]);
@@ -101,13 +104,24 @@ export function OutfitsScreen() {
   }, [requestedStyleId, router]);
 
 
+  // Aviso corto abajo: si una escritura falla (el error real queda en la consola) o si la idea ya estaba guardada.
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  const reportSave = useCallback((ok: boolean) => {
+    if (!ok) setNotice(SAVE_ERROR_MESSAGE);
+  }, []);
+
   const decide = useCallback(
     (outfit: Outfit, decision: DeckDecision) => {
-      if (decision !== 'save') return;
-      saveHaptic();
-      if (!savedIds.has(outfit.id)) {
-        toggleSavedOutfit({ id: outfit.id, garmentIds: outfit.garments.map((garment) => garment.id), styleId: null, title: outfit.title });
-      }
+      if (decision === 'save') saveHaptic();
+      void saveDeckDecision(outfit, decision, (id) => savedIds.has(id), toggleSavedOutfit).then((result) => {
+        if (result === 'failed') setNotice(SAVE_ERROR_MESSAGE);
+        if (result === 'already') setNotice(ALREADY_SAVED_MESSAGE);
+      });
     },
     [savedIds],
   );
@@ -117,9 +131,9 @@ export function OutfitsScreen() {
   const toggleVariant = useCallback(
     (outfit: SavedOutfit) => {
       if (!savedIds.has(outfit.id)) saveHaptic();
-      toggleSavedOutfit(outfit);
+      void toggleSavedOutfit(outfit).then(reportSave);
     },
-    [savedIds],
+    [savedIds, reportSave],
   );
 
   const ideaNumber = Math.min(deckIndex + 1, outfits.length);
@@ -231,6 +245,17 @@ export function OutfitsScreen() {
             </View>
           )}
         </ScrollView>
+        {notice ? (
+          <Animated.View
+            entering={reducedMotion ? undefined : FadeInDown.duration(200)}
+            exiting={reducedMotion ? undefined : FadeOutDown.duration(200)}
+            style={[styles.toast, { backgroundColor: tokens.text }]}
+            accessibilityLiveRegion="polite"
+            accessibilityRole="alert"
+          >
+            <Animated.Text style={[styles.toastText, { color: tokens.body }]}>{notice}</Animated.Text>
+          </Animated.View>
+        ) : null}
       </Animated.View>
       <OutfitExplanationModal outfit={explained} onClose={() => setExplained(null)} />
     </GestureHandlerRootView>
@@ -255,4 +280,18 @@ const styles = StyleSheet.create({
   sectionHeader: { paddingHorizontal: 20, paddingTop: 22, paddingBottom: 6, gap: 4 },
   sectionTitle: { fontSize: 22, fontWeight: '700' },
   sectionSubtitle: { fontSize: 15 },
+  // Arriba del botón flotante día/noche, como el aviso de Guardados.
+  toast: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    bottom: 72,
+    minHeight: 52,
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    justifyContent: 'center',
+    boxShadow: '0px 8px 20px rgba(0,0,0,0.25)',
+  },
+  toastText: { fontSize: 15, fontWeight: '600' },
 });

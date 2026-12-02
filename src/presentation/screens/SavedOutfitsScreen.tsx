@@ -74,7 +74,7 @@ export function SavedOutfitsScreen() {
       animateReflow();
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
       setRemoved({ outfit: view.saved, index: saved.findIndex((item) => item.id === view.saved.id) });
-      toggleSavedOutfit(view.saved);
+      void toggleSavedOutfit(view.saved);
     },
     [saved, animateReflow],
   );
@@ -82,7 +82,7 @@ export function SavedOutfitsScreen() {
   const undo = useCallback(() => {
     if (!removed) return;
     animateReflow();
-    restoreSavedOutfit(removed.outfit, removed.index);
+    void restoreSavedOutfit(removed.outfit, removed.index);
     setRemoved(null);
   }, [removed, animateReflow]);
 

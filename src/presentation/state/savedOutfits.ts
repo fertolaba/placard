@@ -21,7 +21,37 @@ function load(): void {
     .then((list) => {
       if (requested === generation && pending === 0) publish(list);
     })
-    .catch(() => undefined);
+    .catch((error: unknown) => {
+      console.error('[savedOutfits] No se pudieron leer los outfits guardados', error);
+    });
+}
+
+/**
+ * Al terminar una escritura: si es la última pendiente, se muestra lo que quedó guardado.
+ * Si falló (o la cuenta cambió mientras tanto), se vuelve a leer lo que quedó guardado.
+ */
+function settle(requested: number, list: readonly SavedOutfit[] | null): void {
+  pending -= 1;
+  if (pending !== 0) return;
+  if (list && requested === generation) publish(list);
+  else if (listeners.size > 0) load();
+}
+
+function write(requested: number, run: () => Promise<SavedOutfit[]>): Promise<boolean> {
+  pending += 1;
+  const result = queue.then(run).then(
+    (list) => {
+      settle(requested, list);
+      return true;
+    },
+    (error: unknown) => {
+      console.error('[savedOutfits] No se pudo guardar el cambio en los outfits guardados', error);
+      settle(requested, null); // vuelve a lo que quedó guardado
+      return false;
+    },
+  );
+  queue = result;
+  return result;
 }
 
 function subscribe(listener: () => void): () => void {
@@ -37,42 +67,31 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** Se ve al instante y se escribe atrás; si falla la escritura, se vuelve a lo que quedó guardado. */
-export function toggleSavedOutfit(outfit: SavedOutfit): void {
+/**
+ * Se ve al instante y se escribe atrás; si falla la escritura, se vuelve a lo que quedó guardado.
+ * Devuelve false si no se pudo escribir, para que la pantalla lo avise.
+ */
+export function toggleSavedOutfit(outfit: SavedOutfit): Promise<boolean> {
   const requested = generation;
   publish(saved.some((item) => item.id === outfit.id) ? saved.filter((item) => item.id !== outfit.id) : [outfit, ...saved]);
-
-  pending += 1;
-  queue = queue
-    .then(() => container.toggleSavedOutfit.execute(outfit))
-    .then((list) => {
-      pending -= 1;
-      if (requested === generation && pending === 0) publish(list);
-    })
-    .catch(() => {
-      pending -= 1;
-      load();
-    });
+  return write(requested, () => container.toggleSavedOutfit.execute(outfit));
 }
 
 /** Deshacer: lo repone donde estaba. Si mientras tanto se volvió a guardar desde Outfits, no hace nada. */
-export function restoreSavedOutfit(outfit: SavedOutfit, position: number): void {
-  if (saved.some((item) => item.id === outfit.id)) return;
+export function restoreSavedOutfit(outfit: SavedOutfit, position: number): Promise<boolean> {
+  if (saved.some((item) => item.id === outfit.id)) return Promise.resolve(true);
   const requested = generation;
   publish([...saved.slice(0, position), outfit, ...saved.slice(position)]);
-
-  pending += 1;
-  queue = queue
-    .then(() => container.toggleSavedOutfit.execute(outfit, position))
-    .then((list) => {
-      pending -= 1;
-      if (requested === generation && pending === 0) publish(list);
-    })
-    .catch(() => {
-      pending -= 1;
-      load();
-    });
+  return write(requested, () => container.toggleSavedOutfit.execute(outfit, position));
 }
+
+/** La lista que se está mostrando (para tests y para leerla fuera de React). */
+export function savedOutfitsSnapshot(): readonly SavedOutfit[] {
+  return saved;
+}
+
+/** Para tests: suscribe sin React. */
+export const subscribeSavedOutfits = subscribe;
 
 export function useSavedOutfits(): readonly SavedOutfit[] {
   return useSyncExternalStore(

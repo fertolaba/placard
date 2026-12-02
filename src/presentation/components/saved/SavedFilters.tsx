@@ -1,11 +1,12 @@
 import { memo, useEffect } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import type { SavedFilter } from '../../outfits/savedOutfitView';
 import { useOutfitsTheme } from '../../outfits/outfitsTheme';
 
-const SPRING = { damping: 14, stiffness: 180 };
+// Arranca rápido y frena suave sin pasarse del destino (antes era un spring sub-amortiguado que rebotaba).
+const GROW_TIMING = { duration: 250, easing: Easing.out(Easing.cubic) };
 const SELECTED_SHADOW = '0px 8px 18px rgba(200,67,43,0.35)';
 
 const FILTERS: { value: SavedFilter; label: string; icon: string }[] = [
@@ -29,7 +30,7 @@ const FilterBlock = memo(function FilterBlock({ value, label, icon, count, selec
 
   useEffect(() => {
     const target = selected ? 1 : 0;
-    progress.set(reducedMotion ? target : withSpring(target, SPRING));
+    progress.set(reducedMotion ? target : withTiming(target, GROW_TIMING));
   }, [selected, reducedMotion, progress]);
 
   const growStyle = useAnimatedStyle(() => ({
