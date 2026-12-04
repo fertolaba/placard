@@ -5,8 +5,6 @@ import { scoreOutfit } from '../../domain/services/colorHarmony';
 import { echoBonus, explainOutfit } from '../../domain/services/outfitExplanation';
 import { STYLE_REFERENCES } from '../../domain/services/styleCatalog';
 import { rateOutfit, type OutfitRating } from '../../domain/usecases/SuggestOutfits';
-import { deckGradient } from './deckAppearance';
-import { STYLE_GRADIENTS } from './styleGradients';
 import type { StyleVariant } from './styleVariants';
 
 export type SavedFilter = 'todos' | 'color' | 'estilo';
@@ -15,7 +13,6 @@ export interface SavedOutfitView {
   saved: SavedOutfit;
   garments: Garment[];
   variant: StyleVariant;
-  gradient: { from: string; to: string };
   title: string;
   origin: string; // "Por color" o el nombre del estilo
   /** Calificación con las reglas actuales (coherencia y paleta); null si al look le falta arriba o abajo. */
@@ -40,8 +37,6 @@ export function savedOutfitView(saved: SavedOutfit, wardrobe: ReadonlyMap<string
   const shoe = inZone('pies');
   const rating = top && bottom ? rateOutfit(top, bottom, shoe) : null;
 
-  const styleColors = saved.styleId ? STYLE_GRADIENTS[saved.styleId] : null;
-  const fallback = deckGradient({ garments });
   const styleName = STYLE_REFERENCES.find((reference) => reference.id === saved.styleId)?.name;
   return {
     saved,
@@ -55,7 +50,6 @@ export function savedOutfitView(saved: SavedOutfit, wardrobe: ReadonlyMap<string
       // Sin arriba o abajo no hay coherencia que medir: queda solo el color, como antes.
       matchPercent: rating?.matchPercent ?? Math.min(100, scoreOutfit(garments.map((item) => item.colorHex)) + echoBonus(garments)),
     },
-    gradient: styleColors ? { from: styleColors.c1, to: styleColors.c2 } : { from: fallback.bg1, to: fallback.bg2 },
     // Si solo queda el calzado, no hay arriba ni abajo para nombrar el look.
     title: saved.title ?? ([top, bottom].flatMap((item) => (item ? [item.name] : [])).join(' + ') || garments[0].name),
     origin: styleName ?? 'Por color',

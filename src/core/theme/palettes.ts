@@ -22,6 +22,10 @@ export interface ThemeTokens {
   avatarBorder: string;
   danger: string;
   switchOff: string;
+  // Fondos lisos detrás de la ropa: reemplazan a los degradés por look o por estilo.
+  photoSurface: string; // zona de fotos de la carta del mazo y de las tarjetas de estilo: cálida, apenas distinta de card
+  photoCell: string; // cada celda del collage de Guardados: el fondo claro de las tarjetas de Pilchapp (card de día)
+  photoCellDash: string; // punteado de la silueta de una prenda sin foto sobre photoCell
 }
 
 export const NIGHT_TOKENS: ThemeTokens = {
@@ -44,6 +48,9 @@ export const NIGHT_TOKENS: ThemeTokens = {
   avatarBorder: '#F0CFA3',
   danger: '#F2705F',
   switchOff: '#4A352B',
+  photoSurface: '#382820', // apenas más clara que card
+  photoCell: '#FFFFFF', // claro también de noche: la foto se ve como en Pilchapp de día
+  photoCellDash: '#7A6455',
 };
 
 export const DAY_TOKENS: ThemeTokens = {
@@ -66,6 +73,9 @@ export const DAY_TOKENS: ThemeTokens = {
   avatarBorder: '#C8432B',
   danger: '#B3261E',
   switchOff: '#D9C6B2',
+  photoSurface: '#F7EDE1', // card ya es blanco: un crema apenas más cálido, para que la zona de fotos se distinga
+  photoCell: '#FFFFFF', // = card
+  photoCellDash: '#7A6455', // = sub2
 };
 
 /** Los tokens más los nombres que ya usaban las pantallas, todos derivados de los tokens. */

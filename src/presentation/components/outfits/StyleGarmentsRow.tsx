@@ -3,7 +3,7 @@ import { memo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { BodyZone, Garment } from '../../../domain/entities/Garment';
 import type { StyleId } from '../../../domain/entities/StyleReference';
-import { STYLE_DASH_COLORS } from '../../outfits/styleGradients';
+import { useOutfitsTheme } from '../../outfits/outfitsTheme';
 import { Silhouette, zoneDimensions } from './GarmentSilhouettes';
 
 /** El recorte es el único camino que guarda un PNG a propósito: lo demás se trata como foto con fondo. */
@@ -23,13 +23,7 @@ export const ZoneGarment = memo(function ZoneGarment({ zone, garment, size, styl
   const uri = garment?.imageUri ?? null;
 
   if (!garment || uri === null || uri === failedUri) return (
-      <Silhouette
-        zone={zone}
-        color={null}
-        size={size}
-        styleId={styleId}
-        dashColor={dashColor ?? (styleId ? STYLE_DASH_COLORS[styleId] : undefined)}
-      />
+      <Silhouette zone={zone} color={null} size={size} styleId={styleId} dashColor={dashColor} />
     );
 
   const dimensions = zoneDimensions(zone, size);
@@ -57,8 +51,13 @@ interface Props {
   styleId?: StyleId | null; // el estilo en el que se muestra el look; sin él, siluetas genéricas
 }
 
-/** Fotos de las prendas de un look, apoyadas sobre la misma línea que las siluetas a las que reemplazan. */
+/**
+ * Fotos de las prendas de un look, apoyadas sobre la misma línea que las siluetas a las que reemplazan.
+ * Va sobre la superficie lisa de fotos del tema: el punteado de las faltantes es el mismo de los bordes punteados (sub2).
+ */
 export const StyleGarmentsRow = memo(function StyleGarmentsRow({ garments, size = 1, styleId }: Props) {
+  const { tokens } = useOutfitsTheme();
+  const dashColor = tokens.sub2;
   return (
     <View
       style={[styles.row, { gap: 6 * size }]}
@@ -66,9 +65,9 @@ export const StyleGarmentsRow = memo(function StyleGarmentsRow({ garments, size 
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <ZoneGarment zone="torso" garment={garments.torso} size={size} styleId={styleId} />
-      <ZoneGarment zone="piernas" garment={garments.piernas} size={size} styleId={styleId} />
-      <ZoneGarment zone="pies" garment={garments.pies} size={size} styleId={styleId} />
+      <ZoneGarment zone="torso" garment={garments.torso} size={size} styleId={styleId} dashColor={dashColor} />
+      <ZoneGarment zone="piernas" garment={garments.piernas} size={size} styleId={styleId} dashColor={dashColor} />
+      <ZoneGarment zone="pies" garment={garments.pies} size={size} styleId={styleId} dashColor={dashColor} />
     </View>
   );
 });

@@ -10,13 +10,14 @@
 export const REVEAL_AFTER = 16;
 /** Aire debajo de los filtros de la barra compacta: así su segmentado coincide con el del encabezado completo. */
 export const BAR_BOTTOM_PAD = 8;
-/** Tramo (en pt) en el que la barra se funde con el encabezado completo cuando éste vuelve a entrar. */
-export const BAR_FADE = 40;
+/** Margen para errores de redondeo del scroll. */
+const EPSILON = 0.5;
 
 export interface QuickReturnState {
   hide: number;
   upTravel: number; // lo que se lleva subido desde el último movimiento hacia abajo
   revealing: boolean; // ya se pidió mostrar la barra: no se vuelve a lanzar la animación en cada evento
+  dissolving: boolean; // la barra se está fundiendo con el encabezado completo
 }
 
 export interface QuickReturnScroll {
@@ -28,16 +29,29 @@ export interface QuickReturnScroll {
 }
 
 export interface QuickReturnStep {
-  /** null = no tocar; número = fijar ya (sigue al dedo); 'reveal' = animar hasta mostrarla entera. */
-  hide: number | 'reveal' | null;
+  /**
+   * null = no tocar; número = fijar ya (sigue al dedo); 'reveal' = animar hasta mostrarla entera;
+   * 'dissolve' = fundirla (el encabezado completo vuelve a asomar debajo de ella).
+   */
+  hide: number | 'reveal' | 'dissolve' | null;
   upTravel: number;
   revealing: boolean;
 }
 
-/** Dónde tiene que quedar el encabezado completo para que su segmentado quede justo debajo del de la barra. */
+/** Dónde queda el encabezado completo cuando su segmentado está justo detrás del de la barra. */
 function alignAt(barHeight: number): number {
   'worklet';
   return barHeight - BAR_BOTTOM_PAD;
+}
+
+/**
+ * Scroll en el que la grilla empieza justo debajo de la barra compacta. Ahí el encabezado completo queda entero
+ * detrás de la barra, con los segmentados alineados. La primera fila queda a (aire de arriba de la grilla −
+ * BAR_BOTTOM_PAD) pt de la barra.
+ */
+export function gridStartOffset(headerHeight: number, barHeight: number): number {
+  'worklet';
+  return Math.max(0, headerHeight - alignAt(barHeight));
 }
 
 export function quickReturnStep(state: QuickReturnState, scroll: QuickReturnScroll): QuickReturnStep {
@@ -45,9 +59,11 @@ export function quickReturnStep(state: QuickReturnState, scroll: QuickReturnScro
   const unchanged: QuickReturnStep = { hide: null, upTravel: state.upTravel, revealing: state.revealing };
   if (scroll.barHeight <= 0) return unchanged;
 
-  // El encabezado completo ya ocupa el lugar de la barra: la barra queda escondida, lista para la próxima subida.
-  if (scroll.headerBottom >= alignAt(scroll.barHeight)) {
-    return { hide: state.hide === 1 ? null : 1, upTravel: 0, revealing: false };
+  // El encabezado completo asoma debajo de la barra: la barra se va (fundiéndose si estaba a la vista).
+  if (scroll.headerBottom > alignAt(scroll.barHeight) + EPSILON) {
+    if (state.dissolving) return { hide: null, upTravel: 0, revealing: false };
+    if (state.hide < 1) return { hide: 'dissolve', upTravel: 0, revealing: false };
+    return { hide: null, upTravel: 0, revealing: false };
   }
   // Rebote de iOS arriba o abajo de todo: no es un gesto del usuario.
   if (scroll.y <= 0 || scroll.y >= scroll.maxY) return unchanged;
@@ -71,21 +87,17 @@ export function snapTarget(hide: number): 0 | 1 | null {
   return hide < 0.5 ? 0 : 1;
 }
 
-/** Posición y opacidad de la barra compacta. */
-export function barVisuals(hide: number, headerBottom: number, barHeight: number): { translateY: number; opacity: number } {
+/** Desplazamiento vertical de la barra compacta. */
+export function barOffset(hide: number, barHeight: number): number {
   'worklet';
-  if (barHeight <= 0) return { translateY: -1000, opacity: 0 }; // todavía sin medir: fuera de la pantalla
-  const end = alignAt(barHeight);
-  const fade = Math.min(1, Math.max(0, (headerBottom - (end - BAR_FADE)) / BAR_FADE));
-  const effective = fade >= 1 ? 1 : Math.min(1, Math.max(0, hide));
-  return { translateY: -barHeight * effective, opacity: 1 - fade };
+  if (barHeight <= 0) return -1000; // todavía sin medir: fuera de la pantalla
+  return -barHeight * Math.min(1, Math.max(0, hide));
 }
 
 /** La barra está (aunque sea en parte) a la vista. */
-export function barIsShown(hide: number, headerBottom: number, barHeight: number): boolean {
+export function barIsShown(hide: number, opacity: number, barHeight: number): boolean {
   'worklet';
-  const { translateY, opacity } = barVisuals(hide, headerBottom, barHeight);
-  return opacity > 0 && translateY > -barHeight;
+  return barHeight > 0 && hide < 1 && opacity > 0;
 }
 
 /** Fondo detrás del reloj y la Dynamic Island: aparece cuando el encabezado completo ya se fue por arriba. */
@@ -99,4 +111,10 @@ export function statusBackdropOpacity(headerBottom: number, topInset: number): n
 export function headerOffset(y: number, headerHeight: number): number {
   'worklet';
   return -Math.min(Math.max(y, 0), headerHeight);
+}
+
+/** El scroll recibido es el que se pidió por código (reposicionar al filtrar), no un gesto del usuario. */
+export function isProgrammaticScroll(y: number, target: number | null): boolean {
+  'worklet';
+  return target !== null && Math.abs(y - target) < 1;
 }

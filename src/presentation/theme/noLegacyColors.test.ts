@@ -55,11 +55,27 @@ const PAIRS: readonly [keyof Palette, keyof Palette][] = [
   ['danger', 'background'],
 ];
 
+// [trazo, fondo] que no son texto: para gráficos alcanza 3:1
+const GRAPHIC_PAIRS: readonly [keyof Palette, keyof Palette][] = [
+  ['sub2', 'photoSurface'], // punteado de las prendas faltantes en las tarjetas de estilo y de variantes
+  ['photoCellDash', 'photoCell'], // punteado de las prendas sin foto en el collage de Guardados
+];
+
 describe.each([
   ['noche', darkPalette],
   ['día', lightPalette],
 ])('paleta %s', (_, palette) => {
   it.each(PAIRS)('%s se lee sobre %s', (foreground, background) => {
     expect(contrastRatio(palette[foreground], palette[background])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(GRAPHIC_PAIRS)('%s se ve sobre %s', (foreground, background) => {
+    expect(contrastRatio(palette[foreground], palette[background])).toBeGreaterThanOrEqual(3);
+  });
+
+  it('la zona de fotos es lisa y sobria: se distingue de la tarjeta, pero apenas', () => {
+    const ratio = contrastRatio(palette.photoSurface, palette.card);
+    expect(ratio).toBeGreaterThan(1.05);
+    expect(ratio).toBeLessThan(1.5);
   });
 });

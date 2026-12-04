@@ -18,11 +18,10 @@ import { readableOn } from '../../../core/utils/color';
 import { CATEGORY_ZONE, type Garment } from '../../../domain/entities/Garment';
 import type { Outfit } from '../../../domain/entities/Outfit';
 import { paletteDots } from '../../../domain/services/outfitPalette';
-import { deckGradient, hexToRgba, paletteLabel } from '../../outfits/deckAppearance';
+import { paletteLabel } from '../../outfits/deckAppearance';
 import { PAPER, useOutfitsTheme } from '../../outfits/outfitsTheme';
 import { PressableScale } from '../PressableScale';
 import { Silhouette } from './GarmentSilhouettes';
-import { GradientFill } from './GradientFill';
 
 const MAX_PALETTE_DOTS = 5; // tres prendas y hasta dos acentos de sus detalles
 
@@ -30,7 +29,22 @@ export type DeckDecision = 'save' | 'skip';
 
 const CARD_WIDTH = 310;
 const CARD_HEIGHT = 372;
-const SHOE_EXTRA = 30; // con calzado, la zona del degradé pasa de 232 a 262
+const FACE_TOP = 232; // zona de fotos sin calzado; la zona crema de abajo completa CARD_HEIGHT
+const SHOE_EXTRA = 30; // con calzado, la zona de fotos pasa de 232 a 262
+// Cuadros de las fotos: el color del look ya no lo da un fondo, así que la ropa ocupa más de la zona de fotos.
+const PHOTO_WIDTH = 132; // antes 124×168
+const PHOTO_HEIGHT = 180;
+const PHOTO_SIDE = 14; // con la inclinación de ±4°, quedan ~8 de aire al borde y ~6 entre las dos fotos
+const PHOTO_TOP = (FACE_TOP - PHOTO_HEIGHT - 4) / 2; // centradas: la de la derecha baja 4
+const COMPACT_WIDTH = 132; // con calzado debajo; antes 116×140
+const COMPACT_HEIGHT = 144;
+const COMPACT_TOP = 12;
+// Antes 160×68. Más ancho y un poco más alto: de una foto cuadrada se sigue viendo ~40% del alto, como antes (~42%).
+const SHOE_WIDTH = 190;
+const SHOE_HEIGHT = 76;
+const SHOE_TOP = 176;
+const PLUS_SIZE = 32;
+const PLUS_SHOE_SIZE = 26;
 const VISIBLE_CARDS = 3;
 const Y_STEP = 14;
 const STACK_PEEK = (VISIBLE_CARDS - 1) * Y_STEP; // lo que asoman por debajo las cartas de atrás
@@ -103,14 +117,16 @@ const ShoePhoto = memo(function ShoePhoto({ garment }: { garment: Garment }) {
 });
 
 const CardFace = memo(function CardFace({ outfit }: { outfit: Outfit }) {
-  const { bg1, bg2 } = deckGradient(outfit);
+  const { tokens, transition } = useOutfitsTheme();
   const shoe = shoeOf(outfit);
   const [first, second] = outfit.garments.filter((garment) => garment !== shoe);
   const compact = shoe !== null;
   return (
     <View style={styles.face}>
-      <View style={[styles.faceTop, compact && styles.faceTopWithShoe]}>
-        <GradientFill from={bg1} to={bg2} />
+      {/* Fondo liso del tema: el color del look se cuenta solo con los puntos de paleta. */}
+      <Animated.View
+        style={[styles.faceTop, compact && styles.faceTopWithShoe, { backgroundColor: tokens.photoSurface }, transition]}
+      >
         {first ? <CardPhoto garment={first} side="left" compact={compact} /> : null}
         {second ? <CardPhoto garment={second} side="right" compact={compact} /> : null}
         <View style={[styles.plus, compact && styles.plusCompact]}>
@@ -124,7 +140,7 @@ const CardFace = memo(function CardFace({ outfit }: { outfit: Outfit }) {
             </View>
           </>
         ) : null}
-      </View>
+      </Animated.View>
       <View style={styles.faceBottom}>
         <View style={styles.titleRow}>
           <Text style={styles.title} numberOfLines={2} maxFontSizeMultiplier={1.2}>
@@ -273,11 +289,10 @@ interface Props {
 }
 
 export function OutfitDeck({ outfits, index, savedCount, onDecide, onAdvance, onExplain, onRestart }: Props) {
-  const { tokens, scheme, transition, reducedMotion } = useOutfitsTheme();
+  const { tokens, transition, reducedMotion } = useOutfitsTheme();
   const topRef = useRef<SlotHandle>(null);
   const visible = useMemo(() => outfits.slice(index, index + VISIBLE_CARDS), [outfits, index]);
   const top = visible[0];
-  const panelGradient = useMemo(() => (top ? deckGradient(top).bg1 : null), [top]);
 
   // En pantallas bajas (375×667) la carta se achica entera, con sus fotos, el calzado y las cartas que asoman,
   // para que mazo, botones y ayuda se vean sin scrollear. En un iPhone grande queda en 1.
@@ -291,7 +306,7 @@ export function OutfitDeck({ outfits, index, savedCount, onDecide, onAdvance, on
   const available = windowHeight - tabBarHeight - TAB_BAR_CLEARANCE - BELOW_PANEL - (deckTop + PANEL_GAP);
   const scale = Math.max(MIN_SCALE, Math.min(1, Math.floor((available / TALLEST_PANEL) * 100) / 100));
 
-  if (!top || !panelGradient) {
+  if (!top) {
     return (
       <Animated.View style={[styles.empty, { borderColor: tokens.line }, transition]}>
         <Ionicons name="checkmark-circle-outline" size={36} color={tokens.accent} />
@@ -316,13 +331,14 @@ export function OutfitDeck({ outfits, index, savedCount, onDecide, onAdvance, on
   return (
     <View style={styles.deck} onLayout={onDeckLayout}>
       {/* El fondo del mazo va en flujo y envuelve a las cartas: su alto incluye lo que asoman las de atrás,
-          así nunca invade el encabezado ni los botones, sin importar cuántas líneas tenga el rótulo. */}
+          así nunca invade el encabezado ni los botones, sin importar cuántas líneas tenga el rótulo.
+          Es liso, del color de tarjeta del tema: ya no se tiñe con el color de cada look. */}
       <Animated.View
         style={[
           styles.panel,
           { padding: PANEL_PADDING * scale, borderRadius: PANEL_RADIUS * scale },
-          { backgroundColor: hexToRgba(panelGradient, scheme === 'dark' ? 0.28 : 0.2) },
-          reducedMotion ? null : styles.panelTransition,
+          { backgroundColor: tokens.card },
+          transition,
         ]}
       >
         {/* El marco ocupa el tamaño ya escalado; adentro el stage mantiene las medidas de diseño y se escala desde arriba. */}
@@ -419,7 +435,6 @@ const styles = StyleSheet.create({
   // Las cartas de atrás solo asoman hacia abajo (translateY positivo, origen abajo): no dibujan nada por encima del stage.
   panel: { marginTop: PANEL_GAP }, // padding y radio van escalados con el mazo
   stage: { width: CARD_WIDTH, transformOrigin: 'left top' }, // alto: la carta de arriba + lo que asoman las de atrás
-  panelTransition: { transitionProperty: 'backgroundColor', transitionDuration: 300 },
   card: {
     position: 'absolute',
     top: 0,
@@ -431,29 +446,29 @@ const styles = StyleSheet.create({
     transformOrigin: 'center bottom', // las cartas de abajo asoman por debajo: alto de la carta + STACK_PEEK = el contenedor
   },
   face: { flex: 1, borderRadius: 28, overflow: 'hidden' },
-  faceTop: { height: 232 },
-  faceTopWithShoe: { height: 232 + SHOE_EXTRA },
+  faceTop: { height: FACE_TOP },
+  faceTopWithShoe: { height: FACE_TOP + SHOE_EXTRA },
   photo: {
     position: 'absolute',
-    width: 124,
-    height: 168,
+    width: PHOTO_WIDTH,
+    height: PHOTO_HEIGHT,
     borderRadius: 18,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     boxShadow: '0px 6px 14px rgba(0,0,0,0.2)',
   },
-  photoLeft: { left: 22, top: 30, transform: [{ rotate: '-4deg' }] },
-  photoRight: { right: 22, top: 34, transform: [{ rotate: '4deg' }] },
-  photoCompact: { width: 116, height: 140 },
-  photoLeftCompact: { left: 24, top: 16, transform: [{ rotate: '-4deg' }] },
-  photoRightCompact: { right: 24, top: 20, transform: [{ rotate: '4deg' }] },
+  photoLeft: { left: PHOTO_SIDE, top: PHOTO_TOP, transform: [{ rotate: '-4deg' }] },
+  photoRight: { right: PHOTO_SIDE, top: PHOTO_TOP + 4, transform: [{ rotate: '4deg' }] },
+  photoCompact: { width: COMPACT_WIDTH, height: COMPACT_HEIGHT },
+  photoLeftCompact: { left: PHOTO_SIDE, top: COMPACT_TOP, transform: [{ rotate: '-4deg' }] },
+  photoRightCompact: { right: PHOTO_SIDE, top: COMPACT_TOP + 4, transform: [{ rotate: '4deg' }] },
   shoe: {
     position: 'absolute',
-    left: (CARD_WIDTH - 160) / 2,
-    top: 176,
-    width: 160,
-    height: 68,
+    left: (CARD_WIDTH - SHOE_WIDTH) / 2,
+    top: SHOE_TOP,
+    width: SHOE_WIDTH,
+    height: SHOE_HEIGHT,
     borderRadius: 16,
     overflow: 'hidden',
     alignItems: 'center',
@@ -461,19 +476,26 @@ const styles = StyleSheet.create({
     boxShadow: '0px 6px 14px rgba(0,0,0,0.2)',
     transform: [{ rotate: '-2deg' }],
   },
+  // Cada "+" queda centrado entre las dos fotos (y el del calzado, sobre el borde de arriba de su cuadro).
   plus: {
     position: 'absolute',
-    left: CARD_WIDTH / 2 - 16,
-    top: 100,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    left: (CARD_WIDTH - PLUS_SIZE) / 2,
+    top: PHOTO_TOP + (PHOTO_HEIGHT + 4 - PLUS_SIZE) / 2,
+    width: PLUS_SIZE,
+    height: PLUS_SIZE,
+    borderRadius: PLUS_SIZE / 2,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  plusCompact: { top: 72 },
-  plusShoe: { left: CARD_WIDTH / 2 - 13, top: 176 - 13, width: 26, height: 26, borderRadius: 13 },
+  plusCompact: { top: COMPACT_TOP + (COMPACT_HEIGHT + 4 - PLUS_SIZE) / 2 },
+  plusShoe: {
+    left: (CARD_WIDTH - PLUS_SHOE_SIZE) / 2,
+    top: SHOE_TOP - PLUS_SHOE_SIZE / 2,
+    width: PLUS_SHOE_SIZE,
+    height: PLUS_SHOE_SIZE,
+    borderRadius: PLUS_SHOE_SIZE / 2,
+  },
   faceBottom: { height: 140, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: PAPER.background, gap: 3 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { flex: 1, fontSize: 22, lineHeight: 25, fontWeight: '700', color: PAPER.text },

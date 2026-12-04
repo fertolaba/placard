@@ -1,17 +1,18 @@
 import { Ionicons } from '@expo/vector-icons';
-import { memo, useMemo } from 'react';
+import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { PAPER, useOutfitsTheme } from '../../outfits/outfitsTheme';
 import type { SavedOutfitView } from '../../outfits/savedOutfitView';
-import { GradientFill } from '../outfits/GradientFill';
-import { StyleGarmentsRow } from '../outfits/StyleGarmentsRow';
+import { SavedOutfitCollage } from './SavedOutfitCollage';
 
 const ENTERING = FadeInDown.duration(350).withInitialValues({ opacity: 0, transform: [{ translateY: 12 }] });
 /** Cuando exista compartir en historias, pasar a true para mostrar el botón. */
 const SHARE_READY: boolean = false;
 const SHARE_ICON = 'M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6';
+const CARD_RADIUS = 22;
+const CARD_BORDER = 1;
 
 interface Props {
   view: SavedOutfitView;
@@ -22,24 +23,24 @@ interface Props {
 
 export const SavedOutfitCard = memo(function SavedOutfitCard({ view, width, onRemove, onOpen }: Props) {
   const { tokens, transition, reducedMotion } = useOutfitsTheme();
-  const { variant, gradient, title, origin, conflict } = view;
+  const { variant, title, origin, conflict } = view;
   const matchLabel = variant.complete ? `${variant.matchPercent}% match` : 'Incompleto';
   // Un look guardado antes de una regla nueva que ahora la rompe: se avisa, pero no se borra.
   const statusLabel = conflict ? `${matchLabel}. Ya no combina` : matchLabel;
-  const garments = useMemo(() => ({ torso: variant.top, piernas: variant.bottom, pies: variant.shoe }), [variant]);
 
   return (
     <Animated.View entering={reducedMotion ? undefined : ENTERING} style={{ width }}>
       <Animated.View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.cardBorder }, transition]}>
         {/* Lo lee el lector de pantalla desde la zona táctil de abajo: un toque que envolviera a los botones los escondería. */}
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <View style={styles.top}>
-            <GradientFill from={gradient.from} to={gradient.to} />
-            <View style={styles.circle} />
-            <View style={styles.silhouettes}>
-              <StyleGarmentsRow garments={garments} size={0.68} styleId={view.saved.styleId} />
-            </View>
-          </View>
+          {/* Las fotos son las protagonistas: sin degradé ni tinte por look, sobre el color liso de la carta. */}
+          <SavedOutfitCollage
+            top={variant.top}
+            bottom={variant.bottom}
+            shoe={variant.shoe}
+            styleId={view.saved.styleId}
+            cornerRadius={CARD_RADIUS - CARD_BORDER}
+          />
           <View style={styles.bottom}>
             <Animated.Text style={[styles.origin, { color: tokens.accent }, transition]} numberOfLines={1}>
               {origin.toUpperCase()}
@@ -95,18 +96,7 @@ export const SavedOutfitCard = memo(function SavedOutfitCard({ view, width, onRe
 });
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 22, borderWidth: 1, overflow: 'hidden' },
-  top: { height: 132, overflow: 'hidden' },
-  circle: {
-    position: 'absolute',
-    top: -26,
-    left: -22,
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    backgroundColor: 'rgba(255,255,255,0.13)',
-  },
-  silhouettes: { position: 'absolute', bottom: 12, left: 0, right: 0 },
+  card: { borderRadius: CARD_RADIUS, borderWidth: CARD_BORDER, overflow: 'hidden' },
   heart: {
     position: 'absolute',
     top: 8,

@@ -6,9 +6,7 @@ import Animated from 'react-native-reanimated';
 import type { SavedOutfit } from '../../../domain/entities/SavedOutfit';
 import type { StyleId } from '../../../domain/entities/StyleReference';
 import { PAPER, useOutfitsTheme } from '../../outfits/outfitsTheme';
-import { STYLE_GRADIENTS } from '../../outfits/styleGradients';
 import { buildStyleVariants, type StyleCoverage, type StyleVariant } from '../../outfits/styleVariants';
-import { GradientFill } from './GradientFill';
 import { StyleGarmentsRow } from './StyleGarmentsRow';
 
 const CARD_WIDTH = 152;
@@ -23,20 +21,20 @@ function variantTitle({ top, bottom }: StyleVariant): string {
 
 interface CardProps {
   variant: StyleVariant;
-  gradient: { from: string; to: string };
   styleId: StyleId;
   width: DimensionValue;
   saved: boolean;
   onToggleSave: (variant: StyleVariant) => void;
 }
 
-export const VariantCard = memo(function VariantCard({ variant, gradient, styleId, width, saved, onToggleSave }: CardProps) {
+export const VariantCard = memo(function VariantCard({ variant, styleId, width, saved, onToggleSave }: CardProps) {
+  const { tokens, transition } = useOutfitsTheme();
   const title = variantTitle(variant);
   const garments = useMemo(() => ({ torso: variant.top, piernas: variant.bottom, pies: variant.shoe }), [variant]);
   return (
     <View style={[styles.card, { width }]}>
-      <View style={styles.cardTop}>
-        <GradientFill from={gradient.from} to={gradient.to} />
+      {/* La misma superficie lisa que la zona de fotos del mazo. */}
+      <Animated.View style={[styles.cardTop, { backgroundColor: tokens.photoSurface }, transition]}>
         <View style={styles.cardSilhouettes}>
           <StyleGarmentsRow garments={garments} size={0.56} styleId={styleId} />
         </View>
@@ -50,7 +48,7 @@ export const VariantCard = memo(function VariantCard({ variant, gradient, styleI
         >
           <Ionicons name={saved ? 'heart' : 'heart-outline'} size={20} color={PAPER.heart} />
         </Pressable>
-      </View>
+      </Animated.View>
       <View style={styles.cardBottom}>
         <Text style={[styles.match, variant.complete ? styles.matchComplete : styles.matchIncomplete]}>
           {variant.complete ? `${variant.matchPercent}% match` : 'Incompleto'}
@@ -79,7 +77,6 @@ export function StyleVariantsSection({ coverage, savedIds, onToggleSave }: Props
   const [expanded, setExpanded] = useState(false);
   const variants = useMemo(() => buildStyleVariants(coverage), [coverage]);
   const styleId = coverage.reference.id;
-  const gradient = useMemo(() => ({ from: STYLE_GRADIENTS[styleId].c1, to: STYLE_GRADIENTS[styleId].c2 }), [styleId]);
   const toggle = useCallback(
     ({ id, top, bottom, shoe }: StyleVariant) =>
       onToggleSave({ id, styleId, garmentIds: [top, bottom, shoe].flatMap((item) => (item ? [item.id] : [])) }),
@@ -93,9 +90,9 @@ export function StyleVariantsSection({ coverage, savedIds, onToggleSave }: Props
 
   const renderItem = useCallback(
     ({ item }: { item: StyleVariant }) => (
-      <VariantCard variant={item} gradient={gradient} styleId={styleId} width={CARD_WIDTH} saved={savedIds.has(item.id)} onToggleSave={toggle} />
+      <VariantCard variant={item} styleId={styleId} width={CARD_WIDTH} saved={savedIds.has(item.id)} onToggleSave={toggle} />
     ),
-    [gradient, styleId, savedIds, toggle],
+    [styleId, savedIds, toggle],
   );
 
   return (
@@ -124,7 +121,6 @@ export function StyleVariantsSection({ coverage, savedIds, onToggleSave }: Props
             <VariantCard
               key={variant.id}
               variant={variant}
-              gradient={gradient}
               styleId={styleId}
               width={GRID_CARD_WIDTH}
               saved={savedIds.has(variant.id)}

@@ -1,10 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, FlatList, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Garment } from '../../domain/entities/Garment';
+import type { SeasonSelection } from '../../domain/entities/Season';
 import { useAuth } from '../auth/AuthProvider';
 import { AddGarmentCard } from '../components/AddGarmentCard';
 import { CategoryFilter, categoryFilterOptions } from '../components/CategoryFilter';
@@ -14,7 +15,8 @@ import { StateMessage } from '../components/StateMessage';
 import { SwipeableContent } from '../components/SwipeableContent';
 import { HeaderActions } from '../components/HeaderActions';
 import { PressableScale } from '../components/PressableScale';
-import { useGarments, type CategoryFilterValue } from '../hooks/useGarments';
+import { garmentsFilterKey, useGarments, type CategoryFilterValue } from '../hooks/useGarments';
+import { useGridTransition } from '../hooks/useGridTransition';
 import { useQuickReturnHeader } from '../hooks/useQuickReturnHeader';
 import { SeasonScene } from '../scenes/SeasonScene';
 import { SEASON_UI } from '../seasonUi';
@@ -34,6 +36,7 @@ const COMPACT_SEASONS_TOP = 150;
 const ADD_BUTTON_SIZE = 44;
 const ENTRANCE_MS = 800; // lo que tarda en aparecer la primera tanda de tarjetas
 const BAR_TOP_PAD = 8; // aire entre el área segura y los chips de la barra compacta
+const SCROLL_TOLERANCE = 0.5; // pt: redondeos del scroll
 
 // Hacia dónde hay que deslizar para pasar a la siguiente categoría (Todo → Arriba → … → Calzado).
 // false = dedo hacia la IZQUIERDA (como pasar páginas). true = dedo hacia la DERECHA.
@@ -44,6 +47,7 @@ const ADD_ITEM = 'add' as const;
 type GridItem = Garment | typeof ADD_ITEM;
 
 const keyOf = (item: GridItem) => (item === ADD_ITEM ? ADD_ITEM : item.id);
+const UNFILTERED_KEY = garmentsFilterKey('todo', 'todas');
 
 const SCREEN_COLORS: ThemeColorMap = { backgroundColor: 'background' };
 const TITLE_COLORS: ThemeColorMap = { color: 'text' };
@@ -64,7 +68,7 @@ export function PlacardScreen() {
   const categoryOrder = categoryOptions.map((option) => option.value);
   const [category, setCategory] = useState<CategoryFilterValue>('todo');
   const { season, setSeason, theme } = useSeasonTheme();
-  const { garments, status, reload } = useGarments(category, season);
+  const live = useGarments(category, season);
 
   const screenColors = useThemeColors(SCREEN_COLORS);
   const titleColors = useThemeColors(TITLE_COLORS);
@@ -77,25 +81,61 @@ export function PlacardScreen() {
 
   // El scroll se lee en el hilo nativo: mueve la escena, el encabezado y la barra compacta sin renderizar esta pantalla.
   const quick = useQuickReturnHeader(insets.top, reducedMotion);
-  const { scrollY, reset: resetHeader, headerHeight } = quick;
+  const { scrollY, reset: resetHeader, headerHeight, gridStart, showBar, markProgrammaticScroll, currentScroll } = quick;
 
   const contentWidth = Math.min(width, MAX_CONTENT_WIDTH);
   const cardWidth = (contentWidth - SIDE_PADDING * 2 - GAP) / 2;
 
-  const filtering = category !== 'todo' || season !== 'todas';
+  // Al filtrar, mientras la grilla está invisible: si se estaba más abajo del inicio de la grilla, se vuelve a ese
+  // inicio (la primera fila justo debajo de la barra compacta). Si se estaba más arriba, la vista no se mueve.
+  const repositionAfterFilter = useCallback(() => {
+    const y = currentScroll();
+    if (y < gridStart - SCROLL_TOLERANCE) return;
+    showBar();
+    if (Math.abs(y - gridStart) <= SCROLL_TOLERANCE) return; // ya está en el inicio: solo el fundido
+    markProgrammaticScroll(gridStart);
+    listRef.current?.scrollToOffset({ offset: gridStart, animated: false });
+  }, [currentScroll, gridStart, showBar, markProgrammaticScroll]);
+
+  const filter = useMemo(() => ({ category, season }), [category, season]);
+  const grid = useGridTransition(filter, garmentsFilterKey(category, season), live, reducedMotion, repositionAfterFilter);
+  const { garments, status } = grid.shown;
+  const filtering = grid.shown.key !== UNFILTERED_KEY; // de la grilla que se ve, no del filtro que está entrando
+
+  // Después del primer filtro la grilla deja lugar para llegar siempre a su inicio: con una lista más corta
+  // el scroll no se acomoda solo (y el encabezado no salta).
+  const [keepRoom, setKeepRoom] = useState(false);
+  const [listHeight, setListHeight] = useState(0);
+  const onListLayout = useCallback((event: LayoutChangeEvent) => setListHeight(event.nativeEvent.layout.height), []);
+
+  const prepareFilterChange = () => {
+    setKeepRoom(true);
+    if (currentScroll() >= gridStart - SCROLL_TOLERANCE) showBar(); // desde la barra o deslizando en el medio de la lista
+    grid.fadeOut();
+  };
+  const chooseCategory = (next: CategoryFilterValue) => {
+    if (next === category) return; // tocar el filtro activo no hace nada
+    prepareFilterChange();
+    setCategory(next);
+  };
+  const chooseSeason = (next: SeasonSelection) => {
+    if (next === season) return;
+    prepareFilterChange();
+    setSeason(next);
+  };
   const clearFilters = () => {
+    if (category === 'todo' && season === 'todas') return;
+    prepareFilterChange();
     setCategory('todo');
     setSeason('todas');
   };
   const openAddGarment = useCallback(() => router.push('/add-garment'), [router]);
   const openGarment = useCallback((id: string) => router.push({ pathname: '/garment/[id]', params: { id } }), [router]);
 
-  // Al cambiar de categoría o de clima (desde el encabezado o desde la barra compacta), la lista vuelve al principio
-  // y se ve el encabezado completo con el filtro aplicado.
+  // Sin grilla (cargando o con error) se ve el encabezado completo: no llega ningún evento de scroll.
   useEffect(() => {
-    listRef.current?.scrollToOffset({ offset: 0, animated: false });
-    resetHeader(); // si la lista no está (sin resultados), no llega ningún evento de scroll
-  }, [category, season, resetHeader]);
+    if (status !== 'ready') resetHeader();
+  }, [status, resetHeader]);
 
   // Solo la primera tanda entra animada: después, al filtrar o scrollear, las tarjetas aparecen directo.
   useEffect(() => {
@@ -104,7 +144,11 @@ export function PlacardScreen() {
     return () => clearTimeout(timer);
   }, [status, entranceDone]);
 
-  const data = useMemo<GridItem[]>(() => [...garments, ADD_ITEM], [garments]);
+  // Sin resultados con filtros, la grilla queda vacía y muestra el aviso. Sin filtros siempre está la tarjeta de agregar.
+  const data = useMemo<GridItem[]>(
+    () => (filtering && garments.length === 0 ? [] : [...garments, ADD_ITEM]),
+    [filtering, garments],
+  );
   const renderItem = useCallback(
     ({ item, index }: { item: GridItem; index: number }) =>
       item === ADD_ITEM ? (
@@ -115,18 +159,26 @@ export function PlacardScreen() {
     [cardWidth, entranceDone, garments.length, openAddGarment, openGarment],
   );
   // La grilla arranca debajo del encabezado completo, con el mismo aire que antes.
-  const gridStyle = useMemo(() => [styles.grid, { paddingTop: headerHeight + SIDE_PADDING }], [headerHeight]);
+  const gridStyle = useMemo(
+    () => [
+      styles.grid,
+      { paddingTop: headerHeight + SIDE_PADDING },
+      keepRoom && listHeight > 0 ? { minHeight: listHeight + gridStart } : null,
+    ],
+    [headerHeight, keepRoom, listHeight, gridStart],
+  );
 
   const count = `${garments.length} ${garments.length === 1 ? 'prenda' : 'prendas'}`;
   const emptyCloset = garments.length === 0 && !filtering;
+  const shownSeason = grid.shown.filter.season;
   const subtitle =
     status !== 'ready'
       ? ' '
       : emptyCloset
         ? 'Cargá tus prendas y te armamos outfits'
-        : season === 'todas'
+        : shownSeason === 'todas'
           ? count
-          : `${count} · ${SEASON_UI[season].label}`;
+          : `${count} · ${SEASON_UI[shownSeason].label}`;
 
   return (
     <Animated.View style={[styles.container, screenColors]}>
@@ -134,10 +186,7 @@ export function PlacardScreen() {
       <SeasonScene width={contentWidth} scrollY={scrollY} offsetY={SEASONS_TOP - seasonsTop} />
 
       {/* La grilla ocupa toda la pantalla: el encabezado va encima y se desplaza junto con ella. */}
-      <SwipeableContent
-        index={categoryOrder.indexOf(category)}
-        onSwipe={(direction) => setCategory((current) => neighbor(categoryOrder, current, direction, SWIPE_RIGHT_GOES_NEXT))}
-      >
+      <SwipeableContent onSwipe={(direction) => chooseCategory(neighbor(categoryOrder, category, direction, SWIPE_RIGHT_GOES_NEXT))}>
         <View style={{ paddingTop: headerHeight }}>
           {status === 'loading' && <ActivityIndicator color={theme.textMuted} style={styles.loader} />}
           {status === 'error' && (
@@ -145,33 +194,35 @@ export function PlacardScreen() {
               title="No pudimos cargar tus prendas"
               detail="Revisá tu conexión a internet y probá de nuevo."
               actionLabel="Reintentar"
-              onAction={reload}
-            />
-          )}
-          {status === 'ready' && garments.length === 0 && filtering && (
-            <StateMessage
-              title="No hay prendas con esos filtros"
-              detail="Probá con otra época o categoría, o marcá más épocas en tus prendas."
-              actionLabel="Ver todo"
-              onAction={clearFilters}
+              onAction={live.reload}
             />
           )}
         </View>
-        {/* Sin filtros la grilla se muestra aunque esté vacía, para que siempre esté la tarjeta de agregar. */}
-        {status === 'ready' && headerHeight > 0 && (garments.length > 0 || !filtering) && (
-          <Animated.FlatList<GridItem>
-            ref={listRef}
-            onScroll={quick.onScroll}
-            scrollEventThrottle={16}
-            scrollIndicatorInsets={{ top: insets.top }}
-            style={StyleSheet.absoluteFill}
-            data={data}
-            keyExtractor={keyOf}
-            numColumns={2}
-            columnWrapperStyle={styles.column}
-            contentContainerStyle={gridStyle}
-            renderItem={renderItem}
-          />
+        {status === 'ready' && headerHeight > 0 && (
+          <Animated.View style={[StyleSheet.absoluteFill, grid.style]}>
+            <Animated.FlatList<GridItem>
+              ref={listRef}
+              onScroll={quick.onScroll}
+              onLayout={onListLayout}
+              scrollEventThrottle={16}
+              scrollIndicatorInsets={{ top: insets.top }}
+              style={styles.list}
+              data={data}
+              keyExtractor={keyOf}
+              numColumns={2}
+              columnWrapperStyle={styles.column}
+              contentContainerStyle={gridStyle}
+              renderItem={renderItem}
+              ListEmptyComponent={
+                <StateMessage
+                  title="No hay prendas con esos filtros"
+                  detail="Probá con otra época o categoría, o marcá más épocas en tus prendas."
+                  actionLabel="Ver todo"
+                  onAction={clearFilters}
+                />
+              }
+            />
+          </Animated.View>
         )}
       </SwipeableContent>
 
@@ -200,8 +251,8 @@ export function PlacardScreen() {
           </View>
           <Animated.Text style={[styles.subtitle, subtitleColors]}>{subtitle}</Animated.Text>
         </View>
-        <SeasonFilter value={season} onChange={setSeason} />
-        <CategoryFilter options={categoryOptions} value={category} onChange={setCategory} />
+        <SeasonFilter value={season} onChange={chooseSeason} />
+        <CategoryFilter options={categoryOptions} value={category} onChange={chooseCategory} />
       </Animated.View>
 
       {/* Fondo detrás del reloj y la Dynamic Island cuando el encabezado ya se fue: las prendas no se mezclan con la hora. */}
@@ -214,8 +265,8 @@ export function PlacardScreen() {
         accessibilityElementsHidden={!quick.barShown}
         importantForAccessibility={quick.barShown ? 'auto' : 'no-hide-descendants'}
       >
-        <SeasonFilter value={season} onChange={setSeason} compact />
-        <CategoryFilter options={categoryOptions} value={category} onChange={setCategory} />
+        <SeasonFilter value={season} onChange={chooseSeason} compact />
+        <CategoryFilter options={categoryOptions} value={category} onChange={chooseCategory} />
       </Animated.View>
     </Animated.View>
   );
@@ -248,6 +299,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   loader: { marginTop: 40 },
+  list: { flex: 1 },
   column: { gap: GAP },
   grid: { gap: GAP, padding: SIDE_PADDING, paddingBottom: SIDE_PADDING + 72 }, // 72: lugar para el botón flotante
 });

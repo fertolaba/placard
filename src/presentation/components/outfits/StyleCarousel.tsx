@@ -3,9 +3,7 @@ import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import type { StyleId } from '../../../domain/entities/StyleReference';
 import { useOutfitsTheme } from '../../outfits/outfitsTheme';
-import { STYLE_GRADIENTS } from '../../outfits/styleGradients';
 import { zoneGarments, type StyleCoverage } from '../../outfits/styleVariants';
-import { GradientFill } from './GradientFill';
 import { StyleGarmentsRow } from './StyleGarmentsRow';
 
 const CARD_WIDTH = 236;
@@ -28,7 +26,6 @@ interface CardProps {
 const StyleCard = memo(function StyleCard({ coverage, selected, onSelect }: CardProps) {
   const { tokens, transition, reducedMotion } = useOutfitsTheme();
   const { reference, garments, coveredCount } = coverage;
-  const { c1, c2 } = STYLE_GRADIENTS[reference.id];
   const count = `Tenés ${garments.length} ${garments.length === 1 ? 'prenda' : 'prendas'} · ${coveredCount} de 3 tipos`;
   const shownGarments = useMemo(() => zoneGarments(coverage), [coverage]);
 
@@ -43,13 +40,12 @@ const StyleCard = memo(function StyleCard({ coverage, selected, onSelect }: Card
         accessibilityLabel={`${reference.name}, ${styleBadge(coverage)}. ${count}`}
       >
         <Animated.View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.cardBorder }, transition]}>
-          <View style={styles.top}>
-            <GradientFill from={c1} to={c2} />
-            <View style={styles.circle} />
+          {/* Fondo liso del tema detrás de la ropa: el estilo lo dicen su nombre y sus prendas, no un degradé. */}
+          <Animated.View style={[styles.top, { backgroundColor: tokens.photoSurface }, transition]}>
             <View style={styles.silhouettes}>
               <StyleGarmentsRow garments={shownGarments} styleId={reference.id} />
             </View>
-          </View>
+          </Animated.View>
           <View style={styles.bottom}>
             <View style={styles.nameRow}>
               <Animated.Text style={[styles.name, { color: tokens.text }, transition]} numberOfLines={1}>
@@ -120,15 +116,6 @@ const styles = StyleSheet.create({
   card: { borderRadius: 26, borderWidth: 1, overflow: 'hidden' },
   ring: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, borderRadius: 26, borderWidth: 2 },
   top: { height: 156, overflow: 'hidden' },
-  circle: {
-    position: 'absolute',
-    top: -28,
-    left: -24,
-    width: 124,
-    height: 124,
-    borderRadius: 62,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-  },
   silhouettes: { position: 'absolute', bottom: 16, left: 0, right: 0 },
   bottom: { padding: 14, gap: 6 },
   nameRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },

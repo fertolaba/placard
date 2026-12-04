@@ -97,7 +97,7 @@ interface Props {
   compact?: boolean; // chips en una sola fila, para la barra que aparece al subir
 }
 
-/** Fila de íconos para filtrar el placard por época del año. Tocar la elegida otra vez la quita. */
+/** Fila de íconos para filtrar el placard por época del año. Tocar la que ya está elegida no hace nada ("Todas" la quita). */
 export function SeasonFilter({ value, onChange, compact = false }: Props) {
   const Option = compact ? SeasonChip : SeasonOption;
   const options = OPTIONS.map((option) => {
@@ -107,7 +107,9 @@ export function SeasonFilter({ value, onChange, compact = false }: Props) {
         key={option.value}
         option={option}
         selected={selected}
-        onPress={() => onChange(selected && option.value !== 'todas' ? 'todas' : option.value)}
+        onPress={() => {
+          if (!selected) onChange(option.value);
+        }}
       />
     );
   });

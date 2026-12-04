@@ -24,10 +24,11 @@ const wardrobe = new Map(
 );
 
 describe('savedOutfitView', () => {
-  it('ubica cada prenda por zona y usa el degradé del estilo', () => {
+  it('ubica cada prenda por zona, sin colores de fondo propios del look', () => {
     const view = savedOutfitView({ id: 'x', garmentIds: ['t', 'p', 'z'], styleId: 'y2k' }, wardrobe);
     expect(view?.variant).toMatchObject({ complete: true, top: { id: 't' }, bottom: { id: 'p' }, shoe: { id: 'z' } });
-    expect(view?.gradient.from).toBe('#E88FC0');
+    // La carta usa fondos lisos del tema: la vista ya no arma un degradé por estilo ni por color.
+    expect(view).not.toHaveProperty('gradient');
   });
 
   it('marca incompleto un look sin calzado', () => {
