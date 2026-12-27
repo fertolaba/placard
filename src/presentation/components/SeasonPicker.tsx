@@ -30,10 +30,13 @@ export function SeasonPicker({ value, onChange }: Props) {
             accessibilityRole="button"
             accessibilityLabel={ui.label}
             accessibilityState={{ selected }}
+            aria-pressed={selected} // react-native-web no lee accessibilityState
             style={[styles.chip, selected && styles.chipSelected]}
           >
             <Ionicons name={ui.icon} size={24} color={selected ? colors.link : colors.textMuted} />
-            <Text style={[styles.label, selected && styles.labelSelected]}>{ui.label}</Text>
+            <Text style={[styles.label, selected && styles.labelSelected]} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3}>
+              {ui.label}
+            </Text>
             {selected ? (
               <View style={styles.badge}>
                 <Ionicons name="checkmark" size={11} color={colors.onPrimary} />

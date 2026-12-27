@@ -1,4 +1,4 @@
-import type { Garment } from '../entities/Garment';
+import type { Estampado, Garment } from '../entities/Garment';
 import type { StyleReference, StyleSlot } from '../entities/StyleReference';
 import { matchesTone } from './tone';
 
@@ -15,8 +15,16 @@ export function garmentFitsSlot(reference: StyleReference, slot: StyleSlot, garm
   if (reference.excludesClassic && garment.classic) return false;
   if (slot.cuts && garment.corte !== undefined && !slot.cuts.includes(garment.corte)) return false;
   if (slot.calzadoTipos && garment.calzadoTipo !== undefined && !slot.calzadoTipos.includes(garment.calzadoTipo)) return false;
-  if (garment.estampado !== undefined && reference.estampados?.[garment.estampado] === 'excluye') return false;
+  if (garment.estampado !== undefined && excludesEstampado(reference, garment.estampado)) return false;
   if (reference.maxSecondaryColors !== undefined && garment.secondaryColors.length > reference.maxSecondaryColors) return false;
   if (slot.requiresSporty) return garment.sporty;
   return reference.allowsSporty === true || !garment.sporty;
 }
+
+/** Si un estilo no usa ninguna prenda con ese estampado. */
+export const excludesEstampado = (reference: StyleReference, estampado: Estampado): boolean =>
+  reference.estampados?.[estampado] === 'excluye';
+
+/** Si una prenda entra en un estilo: alcanza con que cubra alguna de sus piezas. */
+export const garmentFitsStyle = (reference: StyleReference, garment: Garment): boolean =>
+  reference.slots.some((slot) => garmentFitsSlot(reference, slot, garment));

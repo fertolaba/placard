@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Image, StyleSheet, View } from 'react-native';
+import { Image } from 'expo-image';
+import { StyleSheet, View } from 'react-native';
 import { readableOn } from '../../core/utils/color';
 import type { Garment, GarmentCategory } from '../../domain/entities/Garment';
 import { makeStyles } from '../theme/makeStyles';
@@ -18,17 +19,19 @@ interface Props {
   iconSize?: number;
 }
 
-/** Foto de la prenda; si no tiene, un bloque de su color con el ícono de su categoría. */
+/** Foto de la prenda, siempre entera; si no tiene, un bloque de su color con el ícono de su categoría. */
 export function GarmentSwatch({ garment, height, iconSize = 40 }: Props) {
   const styles = useStyles();
   return (
-    // Con foto no se pinta fondo: detrás de un recorte transparente tiene que verse el color de la tarjeta.
-    <View style={[styles.swatch, { backgroundColor: garment.imageUri ? 'transparent' : garment.colorHex, height }]}>
+    // Con foto, el fondo claro de tarjeta llena lo que sobra del cuadro (y se ve detrás de un recorte transparente).
+    <View style={[styles.swatch, garment.imageUri ? styles.photoSwatch : { backgroundColor: garment.colorHex }, { height }]}>
       {garment.imageUri ? (
         <Image
-          source={{ uri: garment.imageUri }}
+          // En la nube la dirección firmada cambia a diario: con la referencia, la caché sigue sirviendo.
+          source={{ uri: garment.imageUri, cacheKey: garment.photoRef ?? garment.id }}
           style={StyleSheet.absoluteFill}
-          resizeMode="cover"
+          contentFit="contain"
+          recyclingKey={garment.id}
           accessibilityLabel={garment.name}
         />
       ) : (
@@ -47,4 +50,5 @@ const useStyles = makeStyles((colors) => ({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.swatchBorder,
   },
+  photoSwatch: { backgroundColor: colors.photoCell },
 }));

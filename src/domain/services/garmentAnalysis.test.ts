@@ -98,3 +98,29 @@ describe('parseGarmentAnalysis: estampado', () => {
     expect(parseGarmentAnalysis(analysis('Campera', false))?.estampado).toBeNull();
   });
 });
+
+describe('parseGarmentAnalysis: diseño del calzado', () => {
+  const estampadoOf = (estampado: string, color_dominante: string, colores_secundarios: string[], categoria = 'calzado') =>
+    parseGarmentAnalysis(analysis('Zapatilla', false, { categoria, estampado, color_dominante, colores_secundarios }))?.estampado;
+
+  it('la Dunk verde oliva y violeta da "grafico" aunque el modelo diga "logo"', () => {
+    expect(estampadoOf('logo', 'Verde oliva', ['Violeta'])).toBe('grafico');
+    expect(estampadoOf('logo', 'Violeta', ['Verde oliva', 'Blanco'])).toBe('grafico');
+    expect(estampadoOf('grafico', 'Verde oliva', ['Violeta'])).toBe('grafico');
+  });
+
+  it('una Samba o una Dunk en blanco y negro sigue siendo "logo"', () => {
+    expect(estampadoOf('logo', 'Blanco', ['Negro'])).toBe('logo');
+    expect(estampadoOf('logo', 'Negro', ['Blanco', 'Marrón'])).toBe('logo');
+  });
+
+  it('un color fuerte solo en los detalles, o sin otro color, no la cambia', () => {
+    expect(estampadoOf('logo', 'Blanco', ['Rojo'])).toBe('logo');
+    expect(estampadoOf('logo', 'Rojo', [])).toBe('logo');
+    expect(estampadoOf('liso', 'Rojo', ['Blanco'])).toBe('liso');
+  });
+
+  it('en la ropa vale lo que dijo el modelo', () => {
+    expect(estampadoOf('logo', 'Verde oliva', ['Violeta'], 'arriba')).toBe('logo');
+  });
+});

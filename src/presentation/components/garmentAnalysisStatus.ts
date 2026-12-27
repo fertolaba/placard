@@ -1,7 +1,8 @@
 import type { DetectionFailure, DetectionResult } from '../../domain/services/CategoryDetector';
 
-export const ANALYZING_LABEL = 'Analizando prenda…';
-export const ANALYZING_RETRY_LABEL = 'Analizando… (la IA está con mucha demanda, reintentando)';
+export const ANALYZING_TITLE = 'Analizando tu prenda…';
+export const ANALYZING_LABEL = 'Detectando tipo, colores y estilo';
+export const ANALYZING_RETRY_LABEL = 'La IA está con mucha demanda, reintentando…';
 export const RETRY_ANALYSIS_LABEL = 'Reintentar análisis';
 
 const FAILURE_MESSAGES: Record<DetectionFailure, string> = {

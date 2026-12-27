@@ -71,6 +71,11 @@ const PROMPT = `Mirá la foto y decí qué prenda es. Usá nombres comunes en Ar
   - "liso": sin logos ni textos visibles (rayas, cuadros o costuras contrastantes cuentan como liso).
   - "logo": un logo o texto chico (por ejemplo, el swoosh de Nike o un escudo chico en el pecho).
   - "grafico": una estampa, letras o un dibujo grande y protagonista (letras grandes en el pecho o la espalda, un estampado de banda, un personaje).
+  - Si es calzado, usá los mismos valores pero con este significado:
+    - "liso": un solo color o tonos muy parecidos, sin marca visible o casi invisible.
+    - "logo": colores neutros (negro, blanco, gris, beige, marrón) con logo o detalles de marca visibles. Ejemplos: Samba blanca y negra, Dunk blanca y negra.
+    - "grafico": dos o más colores en zonas grandes con al menos uno fuerte (no neutro), o una textura o un material llamativo, o un logo enorme. Ejemplos: Jordan 1 roja, Dunk multicolor.
+    - Si dudás entre "logo" y "grafico" y hay un color fuerte en una zona grande, elegí "grafico".
 - formalidad: elegí uno de estos valores exactos.
   - "clasico": sastrería, pantalón de vestir o sastrero, camisa, chomba, piloto, blazer, mocasines y zapatos de vestir.
   - "casual": remera, jean, buzo liso, sweater, campera urbana, zapatilla urbana.
@@ -101,6 +106,7 @@ const RESPONSE_SCHEMA = {
     },
   },
   required: ['esPrenda', 'tipo', 'categoria', 'manga', 'temporadas', 'corte', 'calzado_tipo', 'es_deportiva', 'es_clasica', 'estampado', 'formalidad', 'color_dominante', 'colores_secundarios'],
+  // El mismo orden que el PROMPT. Los colores van antes que el estampado: en un calzado, el estampado depende de ellos.
   propertyOrdering: [
     'esPrenda',
     'tipo',
@@ -109,12 +115,12 @@ const RESPONSE_SCHEMA = {
     'temporadas',
     'corte',
     'calzado_tipo',
+    'color_dominante',
+    'colores_secundarios',
     'es_deportiva',
     'es_clasica',
     'estampado',
     'formalidad',
-    'color_dominante',
-    'colores_secundarios',
   ],
 };
 
@@ -181,8 +187,21 @@ interface GeminiResponse {
   candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
 }
 
-/** Manda la foto a Gemini y devuelve el texto JSON que respondió el modelo. */
+/** Temperatura 0: la misma foto tiene que dar lo mismo. Google la dio por obsoleta y los modelos nuevos la ignoran. */
+const STEADY = { temperature: 0 };
+
+/** Manda la foto a Gemini y devuelve el texto JSON que respondió el modelo. Si no acepta la temperatura, va sin ella. */
 export async function fetchGeminiAnalysis(image: GeminiImage, options: GeminiOptions): Promise<string> {
+  try {
+    return await requestAnalysis(image, options, STEADY);
+  } catch (error) {
+    if (!(error instanceof GeminiApiError) || error.status !== 400 || !/temperature/i.test(error.message)) throw error;
+    console.warn(`${LOG} ${options.model ?? GEMINI_MODEL} no acepta la temperatura; va sin ella.`);
+    return requestAnalysis(image, options, {});
+  }
+}
+
+async function requestAnalysis(image: GeminiImage, options: GeminiOptions, sampling: { temperature?: number }): Promise<string> {
   if (!options.apiKey) throw new GeminiApiError(0, 'Falta la clave de la API de Gemini.');
 
   const doFetch = options.fetchImpl ?? fetch;
@@ -202,7 +221,7 @@ export async function fetchGeminiAnalysis(image: GeminiImage, options: GeminiOpt
             ],
           },
         ],
-        generationConfig: { responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA },
+        generationConfig: { ...sampling, responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA },
       }),
       signal: controller.signal,
     });

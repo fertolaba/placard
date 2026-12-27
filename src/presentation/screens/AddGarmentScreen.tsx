@@ -1,7 +1,8 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { container } from '../../core/di/container';
-import { GarmentForm, type GarmentFormValues } from '../components/GarmentForm';
+import { GarmentForm } from '../components/garmentForm/GarmentForm';
+import type { GarmentFormValues } from '../garmentForm/garmentDraft';
 import { notifyDataChanged } from '../state/dataVersion';
 
 export function AddGarmentScreen() {

@@ -4,12 +4,11 @@ import { container } from '../../core/di/container';
 import type { DetectionResult } from '../../domain/services/CategoryDetector';
 
 /**
- * Detecta qué prenda es a partir de la foto. Si no hay clave configurada, no hace nada (ni muestra el "analizando").
+ * Detecta qué prenda es a partir de la foto. Si no hay clave configurada (`available` en false), no hace nada.
  * `retrying` queda en true mientras la IA está con mucha demanda y se vuelve a intentar.
  * Los análisis van en fila (uno por vez, con una pausa entre uno y otro): eso lo maneja el caso de uso.
  */
 export function useCategoryDetection() {
-  const [pending, setPending] = useState(0);
   const [retrying, setRetrying] = useState(false);
   const latest = useRef(0);
 
@@ -19,7 +18,6 @@ export function useCategoryDetection() {
       return { status: 'ok', detection: null };
     }
     const id = ++latest.current;
-    setPending((count) => count + 1);
     setRetrying(false);
     try {
       return await container.detectGarmentCategory.execute(photoUri, {
@@ -28,10 +26,9 @@ export function useCategoryDetection() {
         },
       });
     } finally {
-      setPending((count) => count - 1);
       if (id === latest.current) setRetrying(false);
     }
   }, []);
 
-  return { detect, analyzing: pending > 0, retrying };
+  return { detect, retrying, available: env.geminiApiKey !== '' };
 }

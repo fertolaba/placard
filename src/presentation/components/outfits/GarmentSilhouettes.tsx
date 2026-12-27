@@ -2,7 +2,7 @@ import { memo } from 'react';
 import Svg, { Path } from 'react-native-svg';
 import type { BodyZone } from '../../../domain/entities/Garment';
 import type { StyleId } from '../../../domain/entities/StyleReference';
-import { GENERIC_SHAPES, silhouetteBox, silhouetteShape } from '../../outfits/silhouetteShapes';
+import { GENERIC_SHAPES, silhouetteBox, silhouetteShape, type SilhouetteShape } from '../../outfits/silhouetteShapes';
 
 /** Lo que ocupa en pantalla la foto de una zona: el cuadro de la silueta genérica, igual que antes. */
 export function zoneDimensions(zone: BodyZone, size: number): { width: number; height: number } {
@@ -66,6 +66,33 @@ export const Silhouette = memo(function Silhouette({
           ) : null}
         </>
       )}
+    </Svg>
+  );
+});
+
+const OUTLINE_STROKE = 1.6; // en puntos de pantalla
+
+interface ShapeOutlineProps {
+  shape: SilhouetteShape;
+  color: string;
+  width: number;
+  height: number;
+}
+
+/** Una forma en línea continua y sin relleno, con el trazo siempre del mismo grosor y entero dentro de width×height. */
+export const ShapeOutline = memo(function ShapeOutline({ shape, color, width, height }: ShapeOutlineProps) {
+  const view = viewBoxSize(shape.vb);
+  const fit = Math.min((width - OUTLINE_STROKE) / view.width, (height - OUTLINE_STROKE) / view.height);
+  const stroke = OUTLINE_STROKE / fit;
+  // Los contornos llegan al borde de su viewBox: se agranda medio trazo por lado para que no se corten.
+  const viewBox = `${-stroke / 2} ${-stroke / 2} ${view.width + stroke} ${view.height + stroke}`;
+
+  return (
+    <Svg width={width} height={height} viewBox={viewBox} preserveAspectRatio="xMidYMid meet">
+      <Path d={shape.main} fill="none" stroke={color} strokeWidth={stroke} strokeLinejoin="round" />
+      {shape.det ? (
+        <Path d={shape.det} fill="none" stroke={color} strokeWidth={stroke} strokeLinejoin="round" strokeLinecap="round" />
+      ) : null}
     </Svg>
   );
 });

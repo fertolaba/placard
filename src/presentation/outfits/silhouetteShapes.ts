@@ -1,4 +1,4 @@
-import type { BodyZone } from '../../domain/entities/Garment';
+import type { BodyZone, CalzadoTipo } from '../../domain/entities/Garment';
 import type { StyleId } from '../../domain/entities/StyleReference';
 
 export interface SilhouetteShape {
@@ -133,6 +133,21 @@ export const STYLE_SHAPES: Record<StyleId, Record<BodyZone, SilhouetteShape>> = 
       det: '',
     },
   },
+};
+
+/** Una silueta por tipo de calzado, para elegirlo en la ficha. Salvo la gruesa, son las mismas de los estilos. */
+export const CALZADO_SHAPES: Record<CalzadoTipo, SilhouetteShape> = {
+  baja: STYLE_SHAPES.blokecore.pies,
+  // La capellada de la zapatilla baja sobre una suela plataforma; `det` es la línea que las separa.
+  gruesa: {
+    vb: '0 0 140 78.6',
+    w: 64,
+    h: 35.9,
+    main: 'M0.7 31.3L0.6 43.8L0.1 46.0L0.0 70.0L1.6 75.4L6.0 77.6L104.0 78.0L119.0 76.6L131.0 72.6L137.6 66.6L139.8 59.0L139.8 46.1L139.5 43.6L137.3 39.1L135.1 36.5L131.5 34.2L112.2 29.0L103.6 24.8L100.1 24.4L94.9 21.6L92.1 20.9L87.8 18.2L84.6 17.2L82.1 15.4L78.7 15.0L76.1 11.9L73.0 11.7L70.0 8.2L65.1 6.7L54.7 0.0L52.6 0.0L50.4 1.4L46.6 7.1L45.6 11.2L45.9 17.0L42.9 18.7L37.0 20.6L25.8 20.7L20.2 19.5L17.4 17.5L14.3 9.2L12.5 8.1L10.3 8.0L8.8 9.6L5.1 19.6L3.0 21.9Z',
+    det: 'M0.6 43.8L12.0 46.2L32.0 47.4L58.0 46.8L84.0 45.6L106.0 45.8L124.0 45.6L139.5 43.6',
+  },
+  alta: STYLE_SHAPES.streetwear.pies,
+  botita: STYLE_SHAPES.y2k.pies,
 };
 
 /** La silueta de una zona en un estilo; `generic` = la de siempre, que se dibuja con el punteado anterior. */

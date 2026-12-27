@@ -144,7 +144,7 @@ describe('detección de prenda con Gemini saturado', () => {
 
   it('el texto mientras reintenta', () => {
     expect(analyzingLabel(true)).toBe(ANALYZING_RETRY_LABEL);
-    expect(ANALYZING_RETRY_LABEL).toBe('Analizando… (la IA está con mucha demanda, reintentando)');
+    expect(ANALYZING_RETRY_LABEL).toBe('La IA está con mucha demanda, reintentando…');
   });
 
   it('reconoce la saturación por el texto aunque el código sea otro', () => {

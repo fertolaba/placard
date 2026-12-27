@@ -1,7 +1,7 @@
 import { CATEGORY_ZONE, type BodyZone, type Garment } from '../../domain/entities/Garment';
 import type { StyleReference } from '../../domain/entities/StyleReference';
 import { scoreOutfit } from '../../domain/services/colorHarmony';
-import { garmentFitsSlot } from '../../domain/services/garmentFitsSlot';
+import { garmentFitsStyle } from '../../domain/services/garmentFitsSlot';
 import { echoBonus } from '../../domain/services/outfitExplanation';
 import { principalScore, sortByPrincipal } from '../../domain/services/styleAffinity';
 import { STYLE_REFERENCES } from '../../domain/services/styleCatalog';
@@ -36,7 +36,7 @@ export function styleCoverage(
   wardrobe: readonly Garment[],
   references: readonly StyleReference[] = STYLE_REFERENCES,
 ): StyleCoverage {
-  const garments = wardrobe.filter((garment) => reference.slots.some((slot) => garmentFitsSlot(reference, slot, garment)));
+  const garments = wardrobe.filter((garment) => garmentFitsStyle(reference, garment));
   const byZone: Record<BodyZone, Garment[]> = { torso: [], piernas: [], pies: [] };
   for (const garment of sortByPrincipal(garments, reference, references)) byZone[CATEGORY_ZONE[garment.category]].push(garment);
 

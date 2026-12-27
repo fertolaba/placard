@@ -1,8 +1,9 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 import { container } from '../../core/di/container';
-import { GarmentForm, type GarmentFormValues } from '../components/GarmentForm';
+import { GarmentForm } from '../components/garmentForm/GarmentForm';
+import type { GarmentFormValues } from '../garmentForm/garmentDraft';
 import { StateMessage } from '../components/StateMessage';
 import { useGarment } from '../hooks/useGarment';
 import { notifyDataChanged } from '../state/dataVersion';
@@ -117,23 +118,11 @@ export function EditGarmentScreen() {
       error={error}
       onSubmit={onSubmit}
       onCancel={() => router.back()}
-    >
-      <Pressable onPress={onDelete} disabled={submitting} accessibilityRole="button" style={styles.delete}>
-        <Text style={styles.deleteLabel}>Borrar prenda</Text>
-      </Pressable>
-    </GarmentForm>
+      onDelete={() => void onDelete()}
+    />
   );
 }
 
 const useStyles = makeStyles((colors) => ({
   center: { flex: 1, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center' },
-  delete: {
-    height: 50,
-    borderRadius: 14,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 14,
-  },
-  deleteLabel: { fontSize: 17, fontWeight: '600', color: colors.danger },
 }));

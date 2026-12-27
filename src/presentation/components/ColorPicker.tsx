@@ -8,6 +8,7 @@ interface Props {
   onSelect: (color: GarmentColor) => void;
 }
 
+/** Muestras de color en una grilla de seis por fila. */
 export function ColorPicker({ options, selectedHexes, onSelect }: Props) {
   const styles = useStyles();
   return (
@@ -21,9 +22,12 @@ export function ColorPicker({ options, selectedHexes, onSelect }: Props) {
             accessibilityRole="button"
             accessibilityLabel={color.name}
             accessibilityState={{ selected }}
-            style={[styles.ring, selected && styles.ringSelected]}
+            aria-pressed={selected} // react-native-web no lee accessibilityState
+            style={styles.cell}
           >
-            <View style={[styles.dot, { backgroundColor: color.hex }]} />
+            <View style={[styles.ring, selected && styles.ringSelected]}>
+              <View style={[styles.dot, { backgroundColor: color.hex }]} />
+            </View>
           </Pressable>
         );
       })}
@@ -32,7 +36,8 @@ export function ColorPicker({ options, selectedHexes, onSelect }: Props) {
 }
 
 const useStyles = makeStyles((colors) => ({
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 6 },
+  cell: { width: `${100 / 6}%`, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   ring: {
     width: 44,
     height: 44,

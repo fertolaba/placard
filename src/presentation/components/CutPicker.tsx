@@ -23,6 +23,7 @@ export function CutPicker<T extends string>({ options, value, onChange, labelFor
             onPress={() => onChange(selected ? undefined : option)}
             accessibilityRole="button"
             accessibilityState={{ selected }}
+            aria-pressed={selected} // react-native-web no lee accessibilityState
             style={[styles.chip, selected && styles.chipSelected]}
           >
             <Text style={[styles.label, selected && styles.labelSelected]}>{labelFor(option)}</Text>

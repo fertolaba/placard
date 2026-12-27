@@ -1,6 +1,6 @@
-import type { BodyZone } from '../../domain/entities/Garment';
+import { CALZADO_TIPOS, type BodyZone } from '../../domain/entities/Garment';
 import { STYLE_IDS } from '../../domain/entities/StyleReference';
-import { GENERIC_SHAPES, silhouetteBox, silhouetteShape, STYLE_SHAPES } from './silhouetteShapes';
+import { CALZADO_SHAPES, GENERIC_SHAPES, silhouetteBox, silhouetteShape, STYLE_SHAPES } from './silhouetteShapes';
 
 const ZONES: BodyZone[] = ['torso', 'piernas', 'pies'];
 
@@ -31,5 +31,13 @@ describe('silhouetteShape', () => {
         expect(silhouetteBox(STYLE_SHAPES[styleId][zone], zone, 0.56)).toEqual(silhouetteBox(GENERIC_SHAPES[zone], zone, 0.56));
       }
     }
+  });
+});
+
+describe('CALZADO_SHAPES', () => {
+  it('cada tipo de calzado tiene su forma y son todas distintas', () => {
+    const outlines = CALZADO_TIPOS.map((tipo) => CALZADO_SHAPES[tipo].main);
+    for (const outline of outlines) expect(outline).toMatch(/^M.+Z$/);
+    expect(new Set(outlines).size).toBe(CALZADO_TIPOS.length);
   });
 });

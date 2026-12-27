@@ -23,7 +23,7 @@ export function ReferenteGarmentGrid({ match, width }: Props) {
           accessible
           accessibilityLabel={`${prenda.nombre}: tenés ${garment.name}`}
         >
-          {/* Las fotos, con o sin fondo, van como cuadrados iguales con resizeMode="cover" (lo hace GarmentSwatch). */}
+          {/* Las fotos, con o sin fondo, van enteras en cuadros iguales (lo hace GarmentSwatch). */}
           <GarmentSwatch garment={garment} height={side} />
           <Text style={styles.name} numberOfLines={1}>
             {garment.name}

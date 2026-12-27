@@ -69,6 +69,18 @@ function containsAnyWord(type: string, words: readonly string[]): boolean {
   return words.some((word) => wanted.includes(withoutAccents(word)));
 }
 
+/** Los neutros de un calzado, por nombre. No sirve `isNeutral`: por saturación, el verde oliva le parece un gris. */
+const NEUTRAL_SHOE_COLORS = ['Negro', 'Gris oscuro', 'Gris', 'Gris claro', 'Blanco', 'Crudo', 'Beige', 'Camel', 'Marrón'];
+
+/**
+ * Un calzado con "logo" es de colores neutros. Si el modelo dice "logo" pero el color que más ocupa es fuerte y hay
+ * otro más, es "grafico": así la misma zapatilla multicolor no da un valor distinto en cada análisis.
+ */
+function settleShoeEstampado(estampado: Estampado | null, dominant: GarmentColor | null, secondary: readonly GarmentColor[]): Estampado | null {
+  const multicolor = dominant !== null && !NEUTRAL_SHOE_COLORS.includes(dominant.name) && secondary.length > 0;
+  return estampado === 'logo' && multicolor ? 'grafico' : estampado;
+}
+
 const isCategory = (value: unknown): value is GarmentCategory =>
   typeof value === 'string' && (GARMENT_CATEGORIES as readonly string[]).includes(value);
 
@@ -110,7 +122,8 @@ export function parseGarmentAnalysis(raw: unknown): GarmentTypeDetection | null 
     if (secondaryColors.length === MAX_SECONDARY_COLORS) break;
   }
   // Un estampado fuera de la lista (o que no vino) queda en null: la prenda es neutra para los referentes.
-  const estampado = isEstampado(data.estampado) ? data.estampado : null;
+  const fromModelEstampado = isEstampado(data.estampado) ? data.estampado : null;
+  const estampado = category === 'calzado' ? settleShoeEstampado(fromModelEstampado, dominantColor, secondaryColors) : fromModelEstampado;
   const formalidad = isFormalidad(data.formalidad) ? data.formalidad : null; // lo mismo con la formalidad
   return { type, category, sleeve, seasons, cut, calzadoTipo, sporty, classic, estampado, formalidad, dominantColor, secondaryColors };
 }

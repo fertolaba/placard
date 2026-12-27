@@ -1,0 +1,174 @@
+import type { Formalidad } from '../../domain/entities/Formality';
+import {
+  GARMENT_CUTS,
+  MAX_SECONDARY_COLORS,
+  type CalzadoTipo,
+  type Estampado,
+  type GarmentCategory,
+} from '../../domain/entities/Garment';
+import type { Season } from '../../domain/entities/Season';
+import type { GarmentColor } from '../../domain/services/garmentColors';
+
+/** Lo que edita la ficha. null, undefined o una lista vacía = dato sin completar. */
+export interface GarmentDraft {
+  name: string;
+  category: GarmentCategory | null;
+  corte: string | undefined;
+  calzadoTipo: CalzadoTipo | undefined;
+  sporty: boolean; // camiseta de fútbol
+  color: GarmentColor | null;
+  secondaryColors: readonly GarmentColor[];
+  seasons: readonly Season[];
+  formalidad: Formalidad | undefined;
+  classic: boolean; // no se muestra: lo maneja la formalidad (ver chooseFormalidad)
+  estampado: Estampado | undefined;
+}
+
+export type DraftField = keyof GarmentDraft;
+
+export interface GarmentFormInitial {
+  name: string;
+  category: GarmentCategory;
+  colorHex: string;
+  colorName: string;
+  secondaryColors: GarmentColor[];
+  seasons: Season[];
+  corte?: string;
+  calzadoTipo?: CalzadoTipo;
+  estampado?: Estampado;
+  formalidad?: Formalidad;
+  sporty: boolean;
+  classic: boolean;
+  imageUri: string | null;
+}
+
+export interface GarmentFormValues {
+  name: string;
+  category: GarmentCategory;
+  seasons: Season[];
+  corte?: string;
+  calzadoTipo?: CalzadoTipo; // solo calzado
+  estampado?: Estampado;
+  formalidad?: Formalidad;
+  sporty: boolean;
+  classic: boolean;
+  color: GarmentColor;
+  secondaryColors: GarmentColor[];
+  newPhotoUri: string | null; // null = no se eligió una foto nueva
+}
+
+export const EMPTY_DRAFT: GarmentDraft = {
+  name: '',
+  category: null,
+  corte: undefined,
+  calzadoTipo: undefined,
+  sporty: false,
+  color: null,
+  secondaryColors: [],
+  seasons: [],
+  formalidad: undefined,
+  classic: false,
+  estampado: undefined,
+};
+
+export const DRAFT_FIELDS = Object.keys(EMPTY_DRAFT) as DraftField[];
+
+export function draftFrom(initial: GarmentFormInitial): GarmentDraft {
+  return {
+    name: initial.name,
+    category: initial.category,
+    corte: initial.corte,
+    calzadoTipo: initial.calzadoTipo,
+    sporty: initial.sporty,
+    color: { name: initial.colorName, hex: initial.colorHex },
+    secondaryColors: initial.secondaryColors,
+    seasons: initial.seasons,
+    formalidad: initial.formalidad,
+    classic: initial.classic,
+    estampado: initial.estampado,
+  };
+}
+
+/** Cambia la categoría y limpia lo que ya no le corresponde: el corte, el tipo de calzado y la camiseta de fútbol. */
+export function changeCategory(draft: GarmentDraft, category: GarmentCategory): GarmentDraft {
+  if (category === draft.category) return draft;
+  return {
+    ...draft,
+    category,
+    corte: draft.corte !== undefined && GARMENT_CUTS[category].includes(draft.corte) ? draft.corte : undefined,
+    calzadoTipo: category === 'calzado' ? draft.calzadoTipo : undefined,
+    sporty: category === 'arriba' && draft.sporty,
+  };
+}
+
+/** La formalidad que se muestra: una prenda vieja marcada como clásica y sin formalidad guardada es Clásico. */
+export const shownFormalidad = (draft: GarmentDraft): Formalidad | undefined =>
+  draft.formalidad ?? (draft.classic ? 'clasico' : undefined);
+
+/** Elegir la formalidad también decide si la prenda es clásica: ya no hay un interruptor aparte. */
+export const chooseFormalidad = (draft: GarmentDraft, formalidad: Formalidad): GarmentDraft => ({
+  ...draft,
+  formalidad,
+  classic: formalidad === 'clasico',
+});
+
+const without = (colors: readonly GarmentColor[], hex: string) => colors.filter((item) => item.hex !== hex);
+
+/** El principal nunca se repite entre los detalles: si estaba ahí, sale. */
+export const chooseMainColor = (draft: GarmentDraft, color: GarmentColor): GarmentDraft => ({
+  ...draft,
+  color,
+  secondaryColors: without(draft.secondaryColors, color.hex),
+});
+
+/** Agrega o quita un color de detalle; con MAX_SECONDARY_COLORS elegidos no se agregan más. */
+export function toggleSecondaryColor(draft: GarmentDraft, color: GarmentColor): GarmentDraft {
+  const { secondaryColors } = draft;
+  if (secondaryColors.some((item) => item.hex === color.hex)) {
+    return { ...draft, secondaryColors: without(secondaryColors, color.hex) };
+  }
+  if (secondaryColors.length >= MAX_SECONDARY_COLORS || color.hex === draft.color?.hex) return draft;
+  return { ...draft, secondaryColors: [...secondaryColors, color] };
+}
+
+const isColor = (value: unknown): value is GarmentColor => typeof value === 'object' && value !== null && 'hex' in value;
+
+/** Las listas (épocas, detalles) son iguales si tienen lo mismo, en cualquier orden. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item) => b.some((other) => sameValue(item, other)));
+  if (isColor(a) && isColor(b)) return a.hex === b.hex;
+  return a === b;
+}
+
+export const sameFields = (a: GarmentDraft, b: GarmentDraft, fields: readonly DraftField[] = DRAFT_FIELDS): boolean =>
+  fields.every((field) => (field === 'name' ? a.name.trim() === b.name.trim() : sameValue(a[field], b[field])));
+
+/** Los datos obligatorios que faltan, con el nombre que tienen en la pantalla. */
+export function missingFields(draft: GarmentDraft): string[] {
+  return [
+    draft.name.trim() === '' ? 'nombre' : null,
+    draft.color === null ? 'colores' : null,
+    draft.category === null ? 'tipo' : null,
+    draft.seasons.length === 0 ? 'clima' : null,
+  ].filter((item) => item !== null);
+}
+
+/** Lo que se guarda; null si falta un dato obligatorio. */
+export function valuesOf(draft: GarmentDraft, newPhotoUri: string | null): GarmentFormValues | null {
+  const { category, color } = draft;
+  if (category === null || color === null || missingFields(draft).length > 0) return null;
+  return {
+    name: draft.name,
+    category,
+    seasons: [...draft.seasons],
+    corte: draft.corte,
+    calzadoTipo: draft.calzadoTipo,
+    estampado: draft.estampado,
+    formalidad: shownFormalidad(draft),
+    sporty: draft.sporty,
+    classic: draft.classic,
+    color,
+    secondaryColors: [...draft.secondaryColors],
+    newPhotoUri,
+  };
+}

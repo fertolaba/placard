@@ -8,7 +8,7 @@ interface Option<T extends string> {
 
 interface Props<T extends string> {
   options: readonly Option<T>[];
-  value: T;
+  value: T | null; // null = todavía no eligió
   onChange: (value: T) => void;
 }
 
@@ -25,9 +25,12 @@ export function SegmentedControl<T extends string>({ options, value, onChange }:
             onPress={() => onChange(option.value)}
             accessibilityRole="button"
             accessibilityState={{ selected }}
+            aria-pressed={selected} // react-native-web no lee accessibilityState
             style={[styles.segment, selected && styles.segmentSelected]}
           >
-            <Text style={[styles.label, selected && styles.labelSelected]}>{option.label}</Text>
+            <Text style={[styles.label, selected && styles.labelSelected]} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3}>
+              {option.label}
+            </Text>
           </Pressable>
         );
       })}
@@ -37,7 +40,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange }:
 
 const useStyles = makeStyles((colors) => ({
   track: { flexDirection: 'row', backgroundColor: colors.fillMuted, borderRadius: 10, padding: 2 },
-  segment: { flex: 1, minHeight: 40, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  segment: { flex: 1, minHeight: 44, paddingHorizontal: 2, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   segmentSelected: { backgroundColor: colors.primary, boxShadow: '0 1px 3px rgba(0,0,0,0.12)' },
   label: { fontSize: 13, color: colors.text },
   labelSelected: { fontWeight: '600', color: colors.onPrimary },

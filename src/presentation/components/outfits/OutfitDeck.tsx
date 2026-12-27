@@ -57,7 +57,7 @@ const PHOTO_TOP = (FACE_TOP - PHOTO_HEIGHT - 4) / 2; // centradas: la de la dere
 const COMPACT_WIDTH = 132; // con calzado debajo; antes 116×140
 const COMPACT_HEIGHT = 144;
 const COMPACT_TOP = 12;
-// Antes 160×68. Más ancho y un poco más alto: de una foto cuadrada se sigue viendo ~40% del alto, como antes (~42%).
+// Cuadro ancho: una foto cuadrada se ve entera y centrada, con el fondo claro a los costados.
 const SHOE_WIDTH = 190;
 const SHOE_HEIGHT = 76;
 const SHOE_TOP = 176;
@@ -116,8 +116,9 @@ const CardPhoto = memo(function CardPhoto({
   side: 'left' | 'right';
   compact: boolean; // con calzado debajo, las dos fotos van más chicas y más arriba
 }) {
-  // Con foto no se pinta fondo: detrás de un recorte transparente tiene que verse el fondo de la carta.
-  const backgroundColor = garment.imageUri ? 'transparent' : garment.colorHex;
+  const { tokens } = useOutfitsTheme();
+  // La foto va entera (contain): el fondo claro de tarjeta llena lo que sobra del cuadro.
+  const backgroundColor = garment.imageUri ? tokens.photoCell : garment.colorHex;
   const position = compact
     ? side === 'left'
       ? styles.photoLeftCompact
@@ -128,7 +129,7 @@ const CardPhoto = memo(function CardPhoto({
   return (
     <View style={[styles.photo, compact && styles.photoCompact, position, { backgroundColor }]}>
       {garment.imageUri ? (
-        <Image source={{ uri: garment.imageUri }} style={StyleSheet.absoluteFill} contentFit="cover" recyclingKey={garment.id} />
+        <Image source={{ uri: garment.imageUri }} style={StyleSheet.absoluteFill} contentFit="contain" recyclingKey={garment.id} />
       ) : (
         <Ionicons name="shirt-outline" size={44} color="rgba(255,255,255,0.85)" />
       )}
@@ -136,13 +137,14 @@ const CardPhoto = memo(function CardPhoto({
   );
 });
 
-/** Cuadro ancho del calzado: la foto llena el cuadro (cover) como las de arriba y abajo, o, sin foto, la silueta punteada. */
+/** Cuadro ancho del calzado: la foto entera, como las de arriba y abajo, o, sin foto, la silueta punteada. */
 const ShoePhoto = memo(function ShoePhoto({ garment }: { garment: Garment }) {
-  const backgroundColor = garment.imageUri ? 'transparent' : garment.colorHex;
+  const { tokens } = useOutfitsTheme();
+  const backgroundColor = garment.imageUri ? tokens.photoCell : garment.colorHex;
   return (
     <View style={[styles.shoe, { backgroundColor }]}>
       {garment.imageUri ? (
-        <Image source={{ uri: garment.imageUri }} style={StyleSheet.absoluteFill} contentFit="cover" recyclingKey={garment.id} />
+        <Image source={{ uri: garment.imageUri }} style={StyleSheet.absoluteFill} contentFit="contain" recyclingKey={garment.id} />
       ) : (
         <Silhouette zone="pies" color={null} size={1.4} dashColor={readableOn(garment.colorHex)} />
       )}

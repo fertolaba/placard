@@ -40,15 +40,33 @@ export const isCalzadoTipo = (value: unknown): value is CalzadoTipo =>
 
 /**
  * Estampado de la prenda: 'liso' (sin logos ni textos), 'logo' (logo o texto chico, como un swoosh en el pecho) o
- * 'grafico' (estampa, letras o dibujo grande y protagonista).
+ * 'grafico' (estampa, letras o dibujo grande y protagonista). En calzado: un solo color sin marca visible, colores
+ * neutros con la marca a la vista, y colores fuertes en zonas grandes, texturas llamativas o un logo enorme.
  */
 export const ESTAMPADOS = ['liso', 'logo', 'grafico'] as const;
 export type Estampado = (typeof ESTAMPADOS)[number];
-export const ESTAMPADO_LABELS: Record<Estampado, string> = {
-  liso: 'Liso',
-  logo: 'Logo chico',
-  grafico: 'Estampa grande',
+
+/** Cómo se muestra el estampado en la ficha. Los valores guardados son los mismos en todas las categorías. */
+export interface EstampadoTexts {
+  title: string;
+  labels: Record<Estampado, string>;
+  examples: Record<Estampado, string>;
+}
+
+const ROPA_ESTAMPADO_TEXTS: EstampadoTexts = {
+  title: 'Estampado',
+  labels: { liso: 'Liso', logo: 'Logo chico', grafico: 'Estampa grande' },
+  examples: { liso: 'Sin dibujos', logo: 'Marca en el pecho', grafico: 'Letras, dibujos' },
 };
+
+const CALZADO_ESTAMPADO_TEXTS: EstampadoTexts = {
+  title: 'Diseño',
+  labels: { liso: 'Liso', logo: 'Logo discreto', grafico: 'Llamativo' },
+  examples: { liso: 'Un solo color', logo: 'Tonos neutros', grafico: 'Colores fuertes' },
+};
+
+export const estampadoTextsFor = (category: GarmentCategory): EstampadoTexts =>
+  category === 'calzado' ? CALZADO_ESTAMPADO_TEXTS : ROPA_ESTAMPADO_TEXTS;
 
 export const isEstampado = (value: unknown): value is Estampado =>
   typeof value === 'string' && (ESTAMPADOS as readonly string[]).includes(value);
