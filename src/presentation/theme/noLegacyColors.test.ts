@@ -59,6 +59,7 @@ const PAIRS: readonly [keyof Palette, keyof Palette][] = [
 const GRAPHIC_PAIRS: readonly [keyof Palette, keyof Palette][] = [
   ['sub2', 'photoSurface'], // punteado de las prendas faltantes en las tarjetas de estilo y de variantes
   ['photoCellDash', 'photoCell'], // punteado de las prendas sin foto en el collage de Guardados
+  ['primary', 'card'], // borde terracota de la carta del mazo al arrastrar para guardar, sobre el fondo del mazo
 ];
 
 describe.each([

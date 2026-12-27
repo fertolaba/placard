@@ -1,5 +1,5 @@
 // Elimina la cuenta de quien la llama. La clave de servicio vive solo en este servidor: nunca va en la app.
-// Las filas de profiles y garments se borran solas (on delete cascade); las fotos hay que borrarlas a mano.
+// Las filas de profiles, garments y outfit_feedback se borran solas (on delete cascade); las fotos hay que borrarlas a mano.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const BUCKET = 'garment-photos';

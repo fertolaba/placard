@@ -4,8 +4,12 @@ import { hexToHsl, type Hsl } from './colorHarmony';
 import { accentGroups, isFashionNeutral } from './outfitPalette';
 import type { GarmentColor } from './garmentColors';
 
-/** La regla de teoría del color que explica la combinación de los colores dominantes. */
-export type ColorRule = 'neutros' | 'acento' | 'monocromo' | 'analogos' | 'complementarios' | 'triada' | 'contraste';
+/** Las reglas de teoría del color que explican la combinación de los colores dominantes (la "regla de paleta"). */
+export const COLOR_RULES = ['neutros', 'acento', 'monocromo', 'analogos', 'complementarios', 'triada', 'contraste'] as const;
+export type ColorRule = (typeof COLOR_RULES)[number];
+
+export const isColorRule = (value: unknown): value is ColorRule =>
+  typeof value === 'string' && (COLOR_RULES as readonly string[]).includes(value);
 
 /** Un color de los detalles de una prenda que se repite en otra: es lo que "une" el look. */
 export interface DetailEcho {

@@ -8,6 +8,9 @@ import { AsyncStorageSavedOutfitRepository } from '../../data/repositories/Async
 import { AsyncStorageAccountLocalData } from '../../data/storage/AsyncStorageAccountLocalData';
 import { SupabaseAuthRepository } from '../../data/repositories/SupabaseAuthRepository';
 import { SupabaseGarmentRepository } from '../../data/repositories/SupabaseGarmentRepository';
+import { SupabaseOutfitFeedbackRepository } from '../../data/repositories/SupabaseOutfitFeedbackRepository';
+import { DisabledOutfitFeedbackRepository } from '../../data/repositories/DisabledOutfitFeedbackRepository';
+import { newUuid } from '../../data/ids/newUuid';
 import { SupabasePhotoStorage } from '../../data/supabase/SupabasePhotoStorage';
 import { UnconfiguredAuthRepository } from '../../data/repositories/UnconfiguredAuthRepository';
 import { createSupabaseClient } from '../../data/supabase/supabaseClient';
@@ -19,6 +22,7 @@ import { createPhotoStorage } from '../../data/photos/createPhotoStorage';
 import { HttpClient } from '../../data/http/HttpClient';
 import type { AuthRepository, CurrentUserId } from '../../domain/repositories/AuthRepository';
 import type { GarmentRepository } from '../../domain/repositories/GarmentRepository';
+import type { OutfitFeedbackRepository } from '../../domain/repositories/OutfitFeedbackRepository';
 import type { PhotoStorage } from '../../domain/services/PhotoStorage';
 import type { SessionCache } from '../../domain/services/SessionCache';
 import { AddGarment } from '../../domain/usecases/AddGarment';
@@ -48,6 +52,7 @@ import { SignIn } from '../../domain/usecases/SignIn';
 import { SignOut } from '../../domain/usecases/SignOut';
 import { SignUp } from '../../domain/usecases/SignUp';
 import { SuggestOutfits } from '../../domain/usecases/SuggestOutfits';
+import { RecordOutfitFeedback, RemoveOutfitFeedback } from '../../domain/usecases/OutfitFeedbackLog';
 import { createCategoryDetector } from '../../data/ai/createCategoryDetector';
 import { DetectGarmentCategory } from '../../domain/usecases/DetectGarmentCategory';
 import { ToggleReferenteGuardado } from '../../domain/usecases/ToggleReferenteGuardado';
@@ -105,6 +110,18 @@ const savedOutfitRepository = new AsyncStorageSavedOutfitRepository(currentUserI
 const favoriteStylesRepository = new AsyncStorageFavoriteStylesRepository(currentUserId);
 const setProfilePhoto = new SetProfilePhoto(profileRepository, localPhotoStorage);
 
+/**
+ * Los swipes del mazo por color se guardan en Supabase siempre que haya cliente, aunque las prendas estén en otro
+ * lado (por eso los ids de prendas se guardan como texto). Sin Supabase el mazo funciona igual, sin aprender.
+ */
+function createOutfitFeedbackRepository(): OutfitFeedbackRepository {
+  if (!supabase) return new DisabledOutfitFeedbackRepository();
+  const repository = new SupabaseOutfitFeedbackRepository(supabase, currentUserId);
+  sessionCaches.push(repository);
+  return repository;
+}
+const outfitFeedbackRepository = createOutfitFeedbackRepository();
+
 export const container = {
   getGarments: new GetGarments(garmentRepository),
   getGarment: new GetGarment(garmentRepository),
@@ -115,7 +132,10 @@ export const container = {
   detectGarmentColor: new DetectGarmentColor(colorDetector),
   detectGarmentCategory: new DetectGarmentCategory(categoryDetector),
   removeGarmentBackground: new RemoveGarmentBackground(createBackgroundRemover(env.bgRemoverUrl)),
-  suggestOutfits: new SuggestOutfits(garmentRepository),
+  suggestOutfits: new SuggestOutfits(garmentRepository, outfitFeedbackRepository),
+  recordOutfitFeedback: new RecordOutfitFeedback(outfitFeedbackRepository),
+  removeOutfitFeedback: new RemoveOutfitFeedback(outfitFeedbackRepository),
+  newEventId: newUuid,
   getProfile: new GetProfile(profileRepository),
   updateProfile: new UpdateProfile(profileRepository),
   setProfilePhoto,

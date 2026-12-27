@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Outfit } from '../../domain/entities/Outfit';
 import type { SavedOutfit } from '../../domain/entities/SavedOutfit';
@@ -17,13 +17,16 @@ import { StyleDetailCard } from '../components/outfits/StyleDetailCard';
 import { StyleVariantsSection } from '../components/outfits/StyleVariantsSection';
 import { StateMessage } from '../components/StateMessage';
 import { HeaderActions } from '../components/HeaderActions';
+import { Toast } from '../components/Toast';
 import { useGarments } from '../hooks/useGarments';
 import { useReferente } from '../hooks/useReferente';
 import { useOutfitSuggestions } from '../hooks/useOutfitSuggestions';
 import { useStyleMatches } from '../hooks/useStyleMatches';
+import { UNDO_MS, type DeckUndo } from '../outfits/deckFeedback';
 import { ALREADY_SAVED_MESSAGE, SAVE_ERROR_MESSAGE, saveDeckDecision } from '../outfits/deckSave';
 import { useOutfitsTheme } from '../outfits/outfitsTheme';
 import { styleCoverage } from '../outfits/styleVariants';
+import { deckFeedback } from '../state/deckFeedback';
 import { toggleSavedOutfit, useSavedOutfits } from '../state/savedOutfits';
 
 const MAX_CONTENT_WIDTH = 480;
@@ -37,19 +40,22 @@ const saveHaptic = () => {
 
 export function OutfitsScreen() {
   const insets = useSafeAreaInsets();
-  const { tokens, transition, reducedMotion } = useOutfitsTheme();
+  const { tokens, transition } = useOutfitsTheme();
   const { outfits, status, reload } = useOutfitSuggestions(DECK_SIZE);
   const saved = useSavedOutfits();
   const savedIds = useMemo(() => new Set(saved.map((outfit) => outfit.id)), [saved]);
   const [explained, setExplained] = useState<Outfit | null>(null); // el look que muestra "Ver por qué"
 
-  // Si cambian las ideas (por ejemplo, una prenda nueva), el mazo arranca de cero.
+  // Si cambian las ideas (por ejemplo, una prenda nueva), el mazo arranca de cero y ya no hay descarte para deshacer.
+  // Un swipe nunca vuelve a pedir las ideas: lo aprendido se nota en la próxima carga, no en lo que se está mirando.
   const [deckIndex, setDeckIndex] = useState(0);
+  const [undo, setUndo] = useState<DeckUndo | null>(null); // el toast con "Deshacer" del último descarte
   const deckKey = outfits.map((outfit) => outfit.id).join('|');
   const [shownDeckKey, setShownDeckKey] = useState(deckKey);
   if (deckKey !== shownDeckKey) {
     setShownDeckKey(deckKey);
     setDeckIndex(0);
+    setUndo(null);
   }
 
   // Los estilos van aparte de los outfits por color: cada parte carga (o falla) sin afectar a la otra.
@@ -104,29 +110,70 @@ export function OutfitsScreen() {
   }, [requestedStyleId, router]);
 
 
-  // Aviso corto abajo: si una escritura falla (el error real queda en la consola) o si la idea ya estaba guardada.
+  // Los avisos comparten un solo lugar, arriba, y nunca se superponen: abajo taparían los botones del mazo.
+  // - El de "Deshacer" (4 s) tiene prioridad: aparece cuando la carta descartada terminó de salir.
+  // - El aviso de aprendizaje no es un toast aparte: con el tercer descarte de la sesión, el mismo toast de "Deshacer"
+  //   dice "Vamos a mostrarte menos combinaciones así" (una sola vez por sesión).
+  // - El `notice` (un error al guardar, o que la idea ya estaba guardada) espera a que se vaya el de "Deshacer" y
+  //   después dura sus 4 s.
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
-    if (!notice) return;
+    if (!notice || undo) return; // en pausa mientras se ve el de "Deshacer"
     const timer = setTimeout(() => setNotice(null), NOTICE_MS);
     return () => clearTimeout(timer);
-  }, [notice]);
+  }, [notice, undo]);
+  useEffect(() => {
+    if (!undo) return;
+    const timer = setTimeout(() => {
+      deckFeedback.expire(undo.eventId);
+      setUndo(null);
+    }, UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [undo]);
   const reportSave = useCallback((ok: boolean) => {
     if (!ok) setNotice(SAVE_ERROR_MESSAGE);
   }, []);
 
+  // El descarte se registra al soltar la carta, pero su "Deshacer" se muestra recién cuando la carta terminó de salir
+  // (onAdvance): así volver atrás nunca se cruza con el avance de esa misma carta.
+  const pendingUndo = useRef<DeckUndo | null>(null);
   const decide = useCallback(
     (outfit: Outfit, decision: DeckDecision) => {
-      if (decision === 'save') saveHaptic();
+      // La vibración la pone el mazo (OutfitDeck). El swipe se registra en segundo plano y nunca lo frena.
+      pendingUndo.current = deckFeedback.record(
+        outfit,
+        decision,
+        outfits.findIndex((item) => item.id === outfit.id),
+      );
+      setUndo(null); // cualquier decisión nueva cierra el "Deshacer" anterior
       void saveDeckDecision(outfit, decision, (id) => savedIds.has(id), toggleSavedOutfit).then((result) => {
         if (result === 'failed') setNotice(SAVE_ERROR_MESSAGE);
         if (result === 'already') setNotice(ALREADY_SAVED_MESSAGE);
       });
     },
-    [savedIds],
+    [outfits, savedIds],
   );
-  const advance = useCallback(() => setDeckIndex((index) => index + 1), []);
-  const restart = useCallback(() => setDeckIndex(0), []);
+  const advance = useCallback(() => {
+    setDeckIndex((index) => index + 1);
+    const next = pendingUndo.current;
+    pendingUndo.current = null;
+    if (next) setUndo(next);
+  }, []);
+  // "Deshacer": la carta vuelve al centro del mazo (las cartas tienen key = id, así que se vuelve a montar) y el
+  // evento se borra (o no se llega a escribir).
+  const undoDislike = useCallback(() => {
+    if (!undo) return;
+    const restored = deckFeedback.undo(undo.eventId);
+    setUndo(null);
+    if (restored && restored.index >= 0) setDeckIndex(restored.index);
+  }, [undo]);
+  // "Volver a mirar" vuelve a pedir las ideas: ahí se nota lo aprendido en esta sesión.
+  const restart = useCallback(() => {
+    pendingUndo.current = null;
+    setUndo(null);
+    setDeckIndex(0);
+    reload();
+  }, [reload]);
 
   const toggleVariant = useCallback(
     (outfit: SavedOutfit) => {
@@ -245,16 +292,15 @@ export function OutfitsScreen() {
             </View>
           )}
         </ScrollView>
-        {notice ? (
-          <Animated.View
-            entering={reducedMotion ? undefined : FadeInDown.duration(200)}
-            exiting={reducedMotion ? undefined : FadeOutDown.duration(200)}
-            style={[styles.toast, { backgroundColor: tokens.text }]}
-            accessibilityLiveRegion="polite"
-            accessibilityRole="alert"
-          >
-            <Animated.Text style={[styles.toastText, { color: tokens.body }]}>{notice}</Animated.Text>
-          </Animated.View>
+        {undo ? (
+          <Toast
+            key={undo.eventId}
+            placement="top"
+            message={undo.message}
+            action={{ label: 'Deshacer', accessibilityLabel: 'Deshacer: volver a mostrar la idea descartada', onPress: undoDislike }}
+          />
+        ) : notice ? (
+          <Toast key="notice" placement="top" message={notice} />
         ) : null}
       </Animated.View>
       <OutfitExplanationModal outfit={explained} onClose={() => setExplained(null)} />
@@ -280,18 +326,4 @@ const styles = StyleSheet.create({
   sectionHeader: { paddingHorizontal: 20, paddingTop: 22, paddingBottom: 6, gap: 4 },
   sectionTitle: { fontSize: 22, fontWeight: '700' },
   sectionSubtitle: { fontSize: 15 },
-  // Arriba del botón flotante día/noche, como el aviso de Guardados.
-  toast: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
-    bottom: 72,
-    minHeight: 52,
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    justifyContent: 'center',
-    boxShadow: '0px 8px 20px rgba(0,0,0,0.25)',
-  },
-  toastText: { fontSize: 15, fontWeight: '600' },
 });

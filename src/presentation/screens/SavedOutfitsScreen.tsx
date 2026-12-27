@@ -11,8 +11,8 @@ import { OutfitExplanationModal } from '../components/OutfitExplanationModal';
 import { SavedEmptyState } from '../components/saved/SavedEmptyState';
 import { SavedFilters } from '../components/saved/SavedFilters';
 import { SavedOutfitCard } from '../components/saved/SavedOutfitCard';
-import { UndoToast } from '../components/saved/UndoToast';
 import { StateMessage } from '../components/StateMessage';
+import { Toast } from '../components/Toast';
 import { useGarments } from '../hooks/useGarments';
 import { useOutfitsTheme } from '../outfits/outfitsTheme';
 import {
@@ -134,7 +134,12 @@ export function SavedOutfitsScreen() {
         ListEmptyComponent={status === 'ready' ? <SavedEmptyState hasSaved={total > 0} onGoToOutfits={goToOutfits} /> : undefined}
         contentContainerStyle={[styles.content, { paddingTop: insets.top + 8, paddingBottom: (removed ? 84 : 24) + 72 }]} // 72: lugar para el botón flotante
       />
-      {removed ? <UndoToast onUndo={undo} /> : null}
+      {removed ? (
+        <Toast
+          message="Outfit quitado"
+          action={{ label: 'Deshacer', accessibilityLabel: 'Deshacer: volver a guardar el outfit', onPress: undo }}
+        />
+      ) : null}
       <OutfitExplanationModal outfit={explained} onClose={() => setExplained(null)} />
     </Animated.View>
   );

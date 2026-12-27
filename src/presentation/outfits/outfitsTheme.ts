@@ -14,7 +14,6 @@ export const PAPER = {
   matchText: '#1E6B3A',
   matchFill: '#DDF3DF',
   heart: '#C8432B',
-  skipStamp: '#8A3B20',
 } as const;
 
 const COLOR_TRANSITION = {

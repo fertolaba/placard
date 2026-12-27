@@ -6,19 +6,37 @@ import { StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } f
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
-  Extrapolation,
-  interpolate,
+  cancelAnimation,
+  Easing,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
   withTiming,
+  type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import { readableOn } from '../../../core/utils/color';
 import { CATEGORY_ZONE, type Garment } from '../../../domain/entities/Garment';
 import type { Outfit } from '../../../domain/entities/Outfit';
 import { paletteDots } from '../../../domain/services/outfitPalette';
+import { decisionHaptic, thresholdHaptic } from '../../outfits/deckHaptics';
 import { paletteLabel } from '../../outfits/deckAppearance';
+import {
+  EXIT_X,
+  crossedOutward,
+  dragFront,
+  exitDuration,
+  frontMove,
+  indicatorOpacity,
+  releaseDirection,
+  returnVelocity,
+  stackOf,
+  stackOpacity,
+  stackPlacement,
+  thresholdZone,
+  type Direction,
+  type Side,
+} from '../../outfits/deckPhysics';
 import { PAPER, useOutfitsTheme } from '../../outfits/outfitsTheme';
 import { PressableScale } from '../PressableScale';
 import { Silhouette } from './GarmentSilhouettes';
@@ -46,6 +64,9 @@ const SHOE_TOP = 176;
 const PLUS_SIZE = 32;
 const PLUS_SHOE_SIZE = 26;
 const VISIBLE_CARDS = 3;
+// Se monta una carta más, invisible justo detrás de la última: al avanzar aparece con un fundido y, con Deshacer,
+// la última se va con un fundido en vez de desaparecer de golpe.
+const RENDERED_CARDS = VISIBLE_CARDS + 1;
 const Y_STEP = 14;
 const STACK_PEEK = (VISIBLE_CARDS - 1) * Y_STEP; // lo que asoman por debajo las cartas de atrás
 const SCALE_STEP = 0.06;
@@ -63,15 +84,28 @@ const BELOW_PANEL = PANEL_GAP + MAIN_BUTTON + HELP_MARGIN + HELP_LINE; // 112
 const TAB_BAR_CLEARANCE = 8;
 const MIN_SCALE = 0.72; // con letra muy grande no se achica más: la pantalla scrollea
 const DECK_TOP_ESTIMATE = 8 + 74 + 18; // padding + encabezado + fila "Por color", hasta que se mide de verdad
-const MAX_ROTATION = 18;
-const SWIPE_DISTANCE = 110;
-const SWIPE_VELOCITY = 800;
-const EXIT_X = 620;
-const EXIT_MS = 360;
-const ADVANCE_MS = 240;
+const MAX_ROTATION = 18; // la rotación sigue a x también al salir: la carta se va con la inclinación que traía
+// Umbral, velocidades y salida: ver outfits/deckPhysics (todo en unidades de la carta, antes de escalar el stage).
+// Las de atrás suben y se agrandan a su lugar frenando suave, sin pasarse.
+const ADVANCE = { duration: 280, easing: Easing.out(Easing.cubic) };
+// Sale a la velocidad del dedo y frena fuera de la vista (la duración la calcula exitDuration para esta curva).
+const EXIT_EASING = Easing.out(Easing.quad);
+// Vuelta al centro sin pasarse: resorte críticamente amortiguado y, por las dudas, recortado en el destino.
+const RETURN_SPRING = { duration: 320, dampingRatio: 1, overshootClamping: true };
+// Carta restaurada con Deshacer: entra desde el costado por donde salió.
+const ENTER = { duration: 360, easing: Easing.out(Easing.cubic) };
+const EXIT_FALLBACK_MS = 250; // tope: si la salida se interrumpe, la carta avisa igual que se fue
+const STUCK_MS = 600; // si después de avisar sigue montada arriba, vuelve a entrar (ver comeBack)
+// Indicación al arrastrar (medidas de la carta, se escalan con ella).
+const CARD_RADIUS = 28;
+const SAVE_BORDER = 4;
+const HEART_BADGE = 72; // como el botón del corazón
+const HEART_ICON = 34;
+const INDICATOR_MIN_SCALE = 0.7; // el corazón y el chip crecen hasta su tamaño a medida que aparecen
 
 const shoeOf = (outfit: Outfit) => outfit.garments.find((garment) => CATEGORY_ZONE[garment.category] === 'pies') ?? null;
 const cardHeight = (outfit: Outfit) => CARD_HEIGHT + (shoeOf(outfit) ? SHOE_EXTRA : 0);
+const photoZoneHeight = (outfit: Outfit) => FACE_TOP + (shoeOf(outfit) ? SHOE_EXTRA : 0);
 
 const CardPhoto = memo(function CardPhoto({
   garment,
@@ -172,12 +206,20 @@ const CardFace = memo(function CardFace({ outfit }: { outfit: Outfit }) {
 });
 
 interface SlotHandle {
-  fly: (direction: 1 | -1) => void;
+  fly: (direction: Direction) => void;
 }
 
 interface SlotProps {
   outfit: Outfit;
+  cardIndex: number; // lugar de la carta en el mazo completo (index + position)
   position: number; // 0 = la carta de arriba
+  /**
+   * Frente del mazo (compartido por todas las cartas): cada una se dibuja en el lugar `cardIndex − front`.
+   * Lo mueve la carta de arriba al arrastrar y al decidir, y el mazo al cambiar el índice (avanzar, Deshacer).
+   */
+  front: SharedValue<number>;
+  frontTarget: SharedValue<number>; // adónde va (o ya llegó) el frente
+  enterFrom: 0 | Direction; // restaurada con Deshacer: entra desde ese costado
   reducedMotion: boolean;
   onDecide: (outfit: Outfit, decision: DeckDecision) => void;
   onGone: () => void;
@@ -185,93 +227,242 @@ interface SlotProps {
   ref?: Ref<SlotHandle>;
 }
 
-const DeckSlot = memo(function DeckSlot({ outfit, position, reducedMotion, onDecide, onGone, scale, ref }: SlotProps) {
-  const translateX = useSharedValue(0);
-  const animatedPosition = useSharedValue(position);
+const DeckSlot = memo(function DeckSlot({
+  outfit,
+  cardIndex,
+  position,
+  front,
+  frontTarget,
+  enterFrom,
+  reducedMotion,
+  onDecide,
+  onGone,
+  scale,
+  ref,
+}: SlotProps) {
+  const { tokens } = useOutfitsTheme();
+  // Restaurada con Deshacer: arranca afuera, del lado por donde se fue (con movimiento reducido, ya en el centro).
+  const translateX = useSharedValue(reducedMotion ? 0 : enterFrom * EXIT_X);
+  const startX = useSharedValue(0); // dónde estaba la carta al empezar el arrastre (puede agarrarse mientras vuelve)
   const leaving = useSharedValue(false);
+  const zone = useSharedValue<Side>(0); // de qué lado del umbral está el dedo (con histéresis)
+  // Mientras entra una carta restaurada no se muestra la indicación: no es una decisión.
+  const indicate = useSharedValue(reducedMotion || enterFrom === 0);
+  const entered = useRef(false);
+  const gone = useRef(false);
+  const isTopNow = useRef(position === 0);
+  const fallback = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    animatedPosition.set(reducedMotion ? position : withTiming(position, { duration: ADVANCE_MS }));
-  }, [position, reducedMotion, animatedPosition]);
+    if (entered.current) return; // solo al montarse
+    entered.current = true;
+    if (enterFrom === 0 || reducedMotion) return;
+    translateX.set(
+      withTiming(0, ENTER, (finished) => {
+        if (finished) indicate.set(true);
+      }),
+    );
+  }, [enterFrom, reducedMotion, translateX, indicate]);
+
+  const clearFallback = useCallback(() => {
+    if (fallback.current) clearTimeout(fallback.current);
+    fallback.current = null;
+  }, []);
+  useEffect(() => clearFallback, [clearFallback]);
+
+  // Si avisó que se fue y sigue montada arriba (la pantalla no avanzó, o un Deshacer llegó junto con el aviso),
+  // vuelve a entrar desde donde salió en vez de quedar afuera "saliendo" para siempre.
+  const comeBack = useCallback(() => {
+    gone.current = false;
+    scheduleOnUI(
+      (reduced: boolean) => {
+        'worklet';
+        leaving.set(false);
+        frontTarget.set(cardIndex);
+        if (reduced) {
+          translateX.set(0);
+          front.set(cardIndex);
+          return;
+        }
+        indicate.set(false);
+        front.set(withTiming(cardIndex, ADVANCE));
+        translateX.set(
+          withTiming(0, ENTER, (finished) => {
+            if (finished) indicate.set(true);
+          }),
+        );
+      },
+      reducedMotion,
+    );
+  }, [cardIndex, reducedMotion, leaving, frontTarget, front, translateX, indicate]);
+
+  // Avisa una sola vez que la carta ya salió de la vista, y solo si sigue siendo la de arriba.
+  const finish = useCallback(() => {
+    if (gone.current || !isTopNow.current) return;
+    gone.current = true;
+    clearFallback();
+    onGone();
+    fallback.current = setTimeout(comeBack, STUCK_MS); // al desmontarse (lo normal) se cancela
+  }, [onGone, clearFallback, comeBack]);
+  const armFallback = useCallback(
+    (exitMs: number) => {
+      clearFallback();
+      fallback.current = setTimeout(finish, exitMs + EXIT_FALLBACK_MS);
+    },
+    [finish, clearFallback],
+  );
+
+  // Deshacer mientras esta carta salía: ya no es la de arriba. Vuelve a su lugar en la pila (sin quedar "saliendo")
+  // y no avisa que se fue; cuando vuelva a estar arriba se puede decidir de nuevo.
+  useEffect(() => {
+    isTopNow.current = position === 0;
+    if (position === 0) return;
+    clearFallback();
+    gone.current = false;
+    scheduleOnUI(
+      (reduced: boolean) => {
+        'worklet';
+        if (!leaving.get()) return;
+        leaving.set(false);
+        translateX.set(reduced ? 0 : withSpring(0, RETURN_SPRING));
+      },
+      reducedMotion,
+    );
+  }, [position, reducedMotion, clearFallback, leaving, translateX]);
 
   const decide = useCallback(
-    (direction: 1 | -1) => onDecide(outfit, direction === 1 ? 'save' : 'skip'),
+    (direction: Direction) => onDecide(outfit, direction === 1 ? 'save' : 'skip'),
     [onDecide, outfit],
   );
 
-  const leave = (direction: 1 | -1) => {
+  const leave = (direction: Direction, velocityX: number) => {
     'worklet';
     if (leaving.get()) return;
     leaving.set(true);
+    indicate.set(true);
     scheduleOnRN(decide, direction);
+    // Las de atrás completan su lugar ya, sin esperar a que esta termine de salir.
+    frontTarget.set(cardIndex + 1);
     if (reducedMotion) {
-      scheduleOnRN(onGone);
+      front.set(cardIndex + 1);
+      scheduleOnRN(finish);
       return;
     }
+    front.set(withTiming(cardIndex + 1, ADVANCE));
+    const duration = exitDuration(translateX.get(), direction, velocityX);
+    scheduleOnRN(armFallback, duration);
     translateX.set(
-      withTiming(direction * EXIT_X, { duration: EXIT_MS }, (finished) => {
-        if (finished) scheduleOnRN(onGone);
+      withTiming(direction * EXIT_X, { duration, easing: EXIT_EASING }, (finished) => {
+        if (finished) scheduleOnRN(finish);
       }),
     );
   };
 
-  useImperativeHandle(ref, () => ({ fly: (direction) => scheduleOnUI(leave, direction) }));
+  const backToCenter = (velocityX: number) => {
+    'worklet';
+    if (reducedMotion) {
+      translateX.set(0);
+      front.set(cardIndex);
+      return;
+    }
+    translateX.set(withSpring(0, { ...RETURN_SPRING, velocity: returnVelocity(translateX.get(), velocityX) }));
+    front.set(withSpring(cardIndex, RETURN_SPRING));
+  };
+
+  // Botones X / corazón: salen sin velocidad del dedo (exitDuration usa la duración máxima).
+  useImperativeHandle(ref, () => ({ fly: (direction) => scheduleOnUI(leave, direction, 0) }));
 
   const pan = usePanGesture({
     enabled: position === 0,
     // Solo toma el arrastre si es claramente horizontal: el scroll vertical de la pantalla sigue funcionando.
     activeOffsetX: [-12, 12],
     failOffsetY: [-12, 12],
+    onActivate: () => {
+      if (leaving.get()) return;
+      cancelAnimation(translateX); // agarrada mientras volvía o entraba: sigue desde donde está
+      startX.set(translateX.get());
+      indicate.set(true);
+      zone.set(thresholdZone(translateX.get(), 0)); // agarrarla ya del otro lado del umbral no vibra: no cruzó nada
+    },
     onUpdate: (event) => {
-      if (!leaving.get()) translateX.set(event.translationX / scale);
+      if (leaving.get()) return;
+      const x = startX.get() + event.translationX / scale;
+      translateX.set(x);
+      if (!reducedMotion) front.set(dragFront(cardIndex, x)); // la de atrás se acerca con el arrastre
+      const previous = zone.get();
+      const next = thresholdZone(x, previous);
+      if (next === previous) return;
+      zone.set(next);
+      if (crossedOutward(previous, next)) scheduleOnRN(thresholdHaptic);
     },
     onDeactivate: (event) => {
       if (leaving.get()) return;
-      const farEnough = Math.abs(event.translationX) > SWIPE_DISTANCE;
-      if (farEnough || Math.abs(event.velocityX) > SWIPE_VELOCITY) {
-        const towards = farEnough ? event.translationX : event.velocityX;
-        leave(towards > 0 ? 1 : -1);
-      } else {
-        translateX.set(reducedMotion ? 0 : withSpring(0));
-      }
+      const velocityX = event.velocityX / scale;
+      const direction = event.canceled ? 0 : releaseDirection(velocityX, thresholdZone(translateX.get(), zone.get()));
+      if (direction === 0) backToCenter(velocityX);
+      else leave(direction, velocityX);
+    },
+    onFinalize: () => {
+      zone.set(0);
     },
   });
 
   const cardStyle = useAnimatedStyle(() => {
     const x = translateX.get();
-    const stack = animatedPosition.get();
+    const stack = stackOf(cardIndex, front.get());
+    const placed = stackPlacement(stack, VISIBLE_CARDS);
     return {
+      opacity: stackOpacity(stack, VISIBLE_CARDS),
       transform: [
         { translateX: x },
-        { translateY: stack * Y_STEP },
+        { translateY: placed * Y_STEP },
         { rotate: `${(x / CARD_WIDTH) * MAX_ROTATION}deg` },
-        { scale: 1 - stack * SCALE_STEP },
+        { scale: 1 - placed * SCALE_STEP },
       ],
     };
   });
-  const saveStampStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(translateX.get(), [0, SWIPE_DISTANCE / scale], [0, 1], Extrapolation.CLAMP),
+  const saveBorderStyle = useAnimatedStyle(() => ({
+    opacity: indicate.get() ? indicatorOpacity(translateX.get(), 1) : 0,
   }));
-  const skipStampStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(translateX.get(), [-SWIPE_DISTANCE / scale, 0], [1, 0], Extrapolation.CLAMP),
-  }));
+  const heartStyle = useAnimatedStyle(() => {
+    const opacity = indicate.get() ? indicatorOpacity(translateX.get(), 1) : 0;
+    const grow = reducedMotion ? 1 : INDICATOR_MIN_SCALE + (1 - INDICATOR_MIN_SCALE) * opacity;
+    return { opacity, transform: [{ scale: grow }] };
+  });
+  const skipStyle = useAnimatedStyle(() => {
+    const opacity = indicate.get() ? indicatorOpacity(translateX.get(), -1) : 0;
+    const grow = reducedMotion ? 1 : INDICATOR_MIN_SCALE + (1 - INDICATOR_MIN_SCALE) * opacity;
+    return { opacity, transform: [{ scale: grow }] };
+  });
 
   const isTop = position === 0;
+  const zoneHeight = { height: photoZoneHeight(outfit) };
   return (
     <GestureDetector gesture={pan} touchAction="pan-y">
       <Animated.View
-        style={[styles.card, { height: cardHeight(outfit), zIndex: VISIBLE_CARDS - position }, cardStyle]}
+        style={[styles.card, { height: cardHeight(outfit), zIndex: RENDERED_CARDS - position }, cardStyle]}
         accessible={isTop}
         accessibilityLabel={`${outfit.title}, ${outfit.matchPercent}% match. ${outfit.description}`}
         accessibilityElementsHidden={!isTop}
         importantForAccessibility={isTop ? 'yes' : 'no-hide-descendants'}
       >
         <CardFace outfit={outfit} />
-        <Animated.View style={[styles.stamp, styles.saveStamp, saveStampStyle]} pointerEvents="none">
-          <Text style={[styles.stampLabel, styles.saveStampLabel]}>GUARDADO</Text>
+        {/* Indicación al arrastrar, con opacidad según la distancia (llena en el umbral de decisión).
+            A la derecha: borde terracota y corazón, como el botón de guardar. A la izquierda: "Otra idea" en tono neutro.
+            Van centrados en la zona de fotos: no tapan el título ni el match. */}
+        <Animated.View style={[styles.saveBorder, { borderColor: tokens.primary }, saveBorderStyle]} />
+        <Animated.View style={[styles.indicatorZone, zoneHeight, heartStyle]}>
+          <View style={[styles.heartBadge, { backgroundColor: tokens.primary }]}>
+            <Ionicons name="heart" size={HEART_ICON} color={tokens.onPrimary} />
+          </View>
         </Animated.View>
-        <Animated.View style={[styles.stamp, styles.skipStamp, skipStampStyle]} pointerEvents="none">
-          <Text style={[styles.stampLabel, styles.skipStampLabel]}>OTRA IDEA</Text>
+        <Animated.View style={[styles.indicatorZone, zoneHeight, skipStyle]}>
+          <View style={[styles.skipChip, { backgroundColor: tokens.card, borderColor: tokens.line }]}>
+            <Ionicons name="close" size={20} color={tokens.sub} />
+            <Text style={[styles.skipLabel, { color: tokens.sub }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+              Otra idea
+            </Text>
+          </View>
         </Animated.View>
       </Animated.View>
     </GestureDetector>
@@ -291,8 +482,51 @@ interface Props {
 export function OutfitDeck({ outfits, index, savedCount, onDecide, onAdvance, onExplain, onRestart }: Props) {
   const { tokens, transition, reducedMotion } = useOutfitsTheme();
   const topRef = useRef<SlotHandle>(null);
-  const visible = useMemo(() => outfits.slice(index, index + VISIBLE_CARDS), [outfits, index]);
+  const visible = useMemo(() => outfits.slice(index, index + RENDERED_CARDS), [outfits, index]);
   const top = visible[0];
+  const deckKey = useMemo(() => outfits.map((outfit) => outfit.id).join('|'), [outfits]);
+
+  // Frente del mazo en el hilo nativo: las cartas se ubican según su índice en el mazo completo, así avanzar no
+  // tiene que "resetear" nada (la carta que se va ya llevó el frente al siguiente) y Deshacer solo lo hace volver uno.
+  const front = useSharedValue(index);
+  const frontTarget = useSharedValue(index);
+  const frontDeckKey = useRef(deckKey);
+  useEffect(() => {
+    const sameDeck = frontDeckKey.current === deckKey;
+    frontDeckKey.current = deckKey;
+    scheduleOnUI(
+      (target: number, same: boolean, reduced: boolean) => {
+        'worklet';
+        const move = frontMove(frontTarget.get(), target, same, reduced);
+        if (move === 'keep') return;
+        frontTarget.set(target);
+        front.set(move === 'animate' ? withTiming(target, ADVANCE) : target);
+      },
+      index,
+      sameDeck,
+      reducedMotion,
+    );
+  }, [index, deckKey, reducedMotion, front, frontTarget]);
+
+  // Por dónde salió cada carta: si Deshacer la trae de vuelta, entra desde ese costado.
+  const [exits, setExits] = useState<Readonly<Record<string, Direction>>>({});
+  const [shown, setShown] = useState({ index, deckKey });
+  const [restored, setRestored] = useState<{ id: string; from: Direction } | null>(null);
+  if (shown.index !== index || shown.deckKey !== deckKey) {
+    const back = shown.deckKey === deckKey && index === shown.index - 1 ? outfits[index] : undefined;
+    setShown({ index, deckKey });
+    setRestored(back ? { id: back.id, from: exits[back.id] ?? -1 } : null);
+  }
+
+  // Guardar o descartar, con el swipe o con los botones: la háptica sale de acá (medio al guardar, leve al descartar).
+  const decide = useCallback(
+    (outfit: Outfit, decision: DeckDecision) => {
+      decisionHaptic(decision);
+      setExits((current) => ({ ...current, [outfit.id]: decision === 'save' ? 1 : -1 }));
+      onDecide(outfit, decision);
+    },
+    [onDecide],
+  );
 
   // En pantallas bajas (375×667) la carta se achica entera, con sus fotos, el calzado y las cartas que asoman,
   // para que mazo, botones y ayuda se vean sin scrollear. En un iPhone grande queda en 1.
@@ -344,15 +578,19 @@ export function OutfitDeck({ outfits, index, savedCount, onDecide, onAdvance, on
         {/* El marco ocupa el tamaño ya escalado; adentro el stage mantiene las medidas de diseño y se escala desde arriba. */}
         <View style={{ width: CARD_WIDTH * scale, height: (cardHeight(top) + STACK_PEEK) * scale }}>
           <View style={[styles.stage, { height: cardHeight(top) + STACK_PEEK }, scale < 1 && { transform: [{ scale }] }]}>
-            {/* Las cartas conservan su key al avanzar: así suben de posición animadas, sin volver a montarse. */}
+            {/* Las cartas conservan su key al avanzar: suben de posición siguiendo el frente, sin volver a montarse. */}
             {visible.map((outfit, position) => (
               <DeckSlot
                 key={outfit.id}
                 ref={position === 0 ? topRef : undefined}
                 outfit={outfit}
+                cardIndex={index + position}
                 position={position}
+                front={front}
+                frontTarget={frontTarget}
+                enterFrom={restored?.id === outfit.id ? restored.from : 0}
                 reducedMotion={reducedMotion}
-                onDecide={onDecide}
+                onDecide={decide}
                 onGone={onAdvance}
                 scale={scale}
               />
@@ -440,12 +678,12 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     width: CARD_WIDTH,
-    borderRadius: 28,
+    borderRadius: CARD_RADIUS,
     backgroundColor: PAPER.background,
     boxShadow: '0px 10px 24px rgba(0,0,0,0.22)',
     transformOrigin: 'center bottom', // las cartas de abajo asoman por debajo: alto de la carta + STACK_PEEK = el contenedor
   },
-  face: { flex: 1, borderRadius: 28, overflow: 'hidden' },
+  face: { flex: 1, borderRadius: CARD_RADIUS, overflow: 'hidden' },
   faceTop: { height: FACE_TOP },
   faceTopWithShoe: { height: FACE_TOP + SHOE_EXTRA },
   photo: {
@@ -505,12 +743,30 @@ const styles = StyleSheet.create({
   paletteRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 'auto' },
   paletteDot: { width: 16, height: 16, borderRadius: 8, borderWidth: 1, borderColor: 'rgba(0,0,0,0.12)' },
   paletteLabel: { flex: 1, marginLeft: 5, fontSize: 13, color: PAPER.sub },
-  stamp: { position: 'absolute', top: 22, borderWidth: 3, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: 'rgba(255,255,255,0.88)' },
-  saveStamp: { left: 18, borderColor: PAPER.matchText, transform: [{ rotate: '-8deg' }] },
-  skipStamp: { right: 18, borderColor: PAPER.skipStamp, transform: [{ rotate: '8deg' }] },
-  stampLabel: { fontSize: 20, fontWeight: '800', letterSpacing: 1 },
-  saveStampLabel: { color: PAPER.matchText },
-  skipStampLabel: { color: PAPER.skipStamp },
+  // Indicación al arrastrar: capas encima de la carta que no cambian su layout ni toman toques.
+  saveBorder: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: CARD_RADIUS,
+    borderWidth: SAVE_BORDER,
+    pointerEvents: 'none',
+  },
+  indicatorZone: { position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' },
+  heartBadge: { width: HEART_BADGE, height: HEART_BADGE, borderRadius: HEART_BADGE / 2, alignItems: 'center', justifyContent: 'center' },
+  skipChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 44,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 22,
+    borderWidth: 1.5,
+  },
+  skipLabel: { fontSize: 17, fontWeight: '700' },
   actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 18, marginTop: PANEL_GAP },
   round: { alignItems: 'center', justifyContent: 'center' },
   help: { fontSize: 13, lineHeight: HELP_LINE, textAlign: 'center', marginTop: HELP_MARGIN, paddingHorizontal: HELP_SIDE, alignSelf: 'stretch' },

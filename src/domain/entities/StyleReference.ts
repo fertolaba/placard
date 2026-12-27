@@ -33,6 +33,9 @@ export interface StyleAffinityBoost {
 export const STYLE_IDS = ['streetwear', 'old-money', 'y2k', 'techwear', 'blokecore'] as const;
 export type StyleId = (typeof STYLE_IDS)[number];
 
+export const isStyleId = (value: unknown): value is StyleId =>
+  typeof value === 'string' && (STYLE_IDS as readonly string[]).includes(value);
+
 export interface StyleReference {
   id: StyleId;
   name: string;
