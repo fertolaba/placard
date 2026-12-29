@@ -5,7 +5,7 @@ const ROOT = join(__dirname, '..', '..');
 const SCANNED = [join(ROOT, 'src', 'presentation'), join(ROOT, 'src', 'app')];
 
 /** Imágenes que no son prendas del placard: avatares y fotos de referentes, con su propio encuadre. */
-const NOT_GARMENTS = ['Avatar.tsx', 'MascotAvatar.tsx', 'ReferenteAvatar.tsx', 'DestacadoCard.tsx', 'ReferenteLooks.tsx'];
+const NOT_GARMENTS = ['Avatar.tsx', 'MascotAvatar.tsx', 'ReferenteAvatar.tsx', 'DestacadoCard.tsx', 'LookCard.tsx', 'LookWebCard.tsx', 'VisorDeLook.tsx'];
 
 function componentFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

@@ -3,7 +3,7 @@ import { isFormalidad } from '../entities/Formality';
 import { GARMENT_CUTS, isCalzadoTipo, isEstampado, MAX_SECONDARY_COLORS, type NewGarment } from '../entities/Garment';
 import type { GarmentColor } from './garmentColors';
 
-const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+export const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
 /** Los colores secundarios limpios: con formato válido, sin repetir, sin el dominante y como mucho MAX_SECONDARY_COLORS. */
 export function normalizeSecondaryColors(colors: readonly GarmentColor[], dominantHex: string): GarmentColor[] {

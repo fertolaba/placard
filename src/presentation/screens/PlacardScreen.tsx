@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
@@ -14,7 +13,7 @@ import { SeasonFilter } from '../components/SeasonFilter';
 import { StateMessage } from '../components/StateMessage';
 import { SwipeableContent } from '../components/SwipeableContent';
 import { HeaderActions } from '../components/HeaderActions';
-import { PressableScale } from '../components/PressableScale';
+import { HeaderIconButton } from '../components/HeaderIconButton';
 import { garmentsFilterKey, useGarments, type CategoryFilterValue } from '../hooks/useGarments';
 import { useGridTransition } from '../hooks/useGridTransition';
 import { useQuickReturnHeader } from '../hooks/useQuickReturnHeader';
@@ -33,7 +32,6 @@ const SEASONS_TOP = 188; // la franja entre el contador y los círculos deja ver
 const COMPACT_MAX_HEIGHT = 700;
 const COMPACT_HEADER_TOP = 44;
 const COMPACT_SEASONS_TOP = 150;
-const ADD_BUTTON_SIZE = 44;
 const ENTRANCE_MS = 800; // lo que tarda en aparecer la primera tanda de tarjetas
 const BAR_TOP_PAD = 8; // aire entre el área segura y los chips de la barra compacta
 const SCROLL_TOLERANCE = 0.5; // pt: redondeos del scroll
@@ -237,15 +235,14 @@ export function PlacardScreen() {
               Mi Pilchapp
             </Animated.Text>
             <View style={styles.headerButtons}>
-              <PressableScale
+              <HeaderIconButton
+                icon="add"
+                iconColor={theme.addButton}
+                colorsStyle={addButtonColors}
                 onPress={openAddGarment}
-                accessibilityRole="button"
                 accessibilityLabel="Agregar prenda"
                 accessibilityHint="Abre la cámara o la galería para subir una prenda"
-                style={[styles.addButton, addButtonColors]}
-              >
-                <Ionicons name="add" size={26} color={theme.addButton} />
-              </PressableScale>
+              />
               <HeaderActions />
             </View>
           </View>
@@ -279,14 +276,6 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, pointerEvents: 'box-none' },
   title: { flexShrink: 1, fontSize: 34, fontWeight: '700', pointerEvents: 'none' },
   headerButtons: { flexDirection: 'row', alignItems: 'center', gap: 10, pointerEvents: 'box-none' },
-  addButton: {
-    width: ADD_BUTTON_SIZE,
-    height: ADD_BUTTON_SIZE,
-    borderRadius: ADD_BUTTON_SIZE / 2,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   subtitle: { fontSize: 15, pointerEvents: 'none' },
   statusBackdrop: { position: 'absolute', top: 0, left: 0, right: 0, pointerEvents: 'none' },
   bar: {

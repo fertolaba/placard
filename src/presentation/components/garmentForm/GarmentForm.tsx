@@ -1,10 +1,11 @@
 import { usePreventRemove } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Keyboard, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Keyboard, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { missingFields, valuesOf, type GarmentFormInitial, type GarmentFormValues } from '../../garmentForm/garmentDraft';
 import { joinList, stylesLine } from '../../garmentForm/garmentSummary';
 import { useGarmentForm } from '../../garmentForm/useGarmentForm';
+import { useAnnouncement } from '../../hooks/useAnnouncement';
 import { makeStyles } from '../../theme/makeStyles';
 import { confirmDestructive } from '../../utils/confirm';
 import { ANALYZING_TITLE, analyzingLabel } from '../garmentAnalysisStatus';
@@ -192,13 +193,6 @@ export function GarmentForm({ title, submitLabel, busyLabel = 'Guardando…', in
       ) : null}
     </View>
   );
-}
-
-/** iOS no tiene accessibilityLiveRegion ni lee el rol "alert": VoiceOver se entera por acá (en Android y la web, por esos dos). */
-function useAnnouncement(message: string | null) {
-  useEffect(() => {
-    if (Platform.OS === 'ios' && message) AccessibilityInfo.announceForAccessibilityWithOptions(message, { queue: true });
-  }, [message]);
 }
 
 function TextAction({ label, onPress, disabled, danger = false }: { label: string; onPress: () => void; disabled?: boolean; danger?: boolean }) {

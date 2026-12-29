@@ -39,3 +39,10 @@ export const GARMENT_COLORS: readonly GarmentColor[] = [
   { name: 'Lila', hex: '#B9A6D8' },
   { name: 'Violeta', hex: '#7A5BA8' },
 ];
+
+/** El color de la lista con ese nombre (sin importar mayúsculas), o null si la IA inventó uno. */
+export function colorNamed(name: unknown): GarmentColor | null {
+  if (typeof name !== 'string') return null;
+  const wanted = name.trim().toLowerCase();
+  return GARMENT_COLORS.find((color) => color.name.toLowerCase() === wanted) ?? null;
+}

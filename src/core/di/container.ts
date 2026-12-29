@@ -10,6 +10,10 @@ import { SupabaseAuthRepository } from '../../data/repositories/SupabaseAuthRepo
 import { SupabaseGarmentRepository } from '../../data/repositories/SupabaseGarmentRepository';
 import { SupabaseOutfitFeedbackRepository } from '../../data/repositories/SupabaseOutfitFeedbackRepository';
 import { DisabledOutfitFeedbackRepository } from '../../data/repositories/DisabledOutfitFeedbackRepository';
+import { DisabledFotosPropiasRepository } from '../../data/repositories/DisabledFotosPropiasRepository';
+import { DisabledReferenteCatalogRepository } from '../../data/repositories/DisabledReferenteCatalogRepository';
+import { SupabaseFotosPropiasRepository } from '../../data/repositories/SupabaseFotosPropiasRepository';
+import { SupabaseReferenteCatalogRepository } from '../../data/repositories/SupabaseReferenteCatalogRepository';
 import { newUuid } from '../../data/ids/newUuid';
 import { SupabasePhotoStorage } from '../../data/supabase/SupabasePhotoStorage';
 import { UnconfiguredAuthRepository } from '../../data/repositories/UnconfiguredAuthRepository';
@@ -21,21 +25,28 @@ import { createBackgroundRemover } from '../../data/imaging/createBackgroundRemo
 import { createPhotoStorage } from '../../data/photos/createPhotoStorage';
 import { HttpClient } from '../../data/http/HttpClient';
 import type { AuthRepository, CurrentUserId } from '../../domain/repositories/AuthRepository';
+import type { FotosPropiasRepository } from '../../domain/repositories/FotosPropiasRepository';
 import type { GarmentRepository } from '../../domain/repositories/GarmentRepository';
 import type { OutfitFeedbackRepository } from '../../domain/repositories/OutfitFeedbackRepository';
+import type { ReferenteCatalogRepository } from '../../domain/repositories/ReferenteCatalogRepository';
 import type { PhotoStorage } from '../../domain/services/PhotoStorage';
 import type { SessionCache } from '../../domain/services/SessionCache';
 import { AddGarment } from '../../domain/usecases/AddGarment';
 import { AddGarmentWithPhoto } from '../../domain/usecases/AddGarmentWithPhoto';
+import { BuscarReferentes } from '../../domain/usecases/BuscarReferentes';
 import { ClearSessionData } from '../../domain/usecases/ClearSessionData';
 import { DeleteAccount } from '../../domain/usecases/DeleteAccount';
 import { DeleteGarment } from '../../domain/usecases/DeleteGarment';
 import { GetFavoriteStyles, SetFavoriteStyles } from '../../domain/usecases/FavoriteStyles';
 import { GetSavedOutfits } from '../../domain/usecases/GetSavedOutfits';
 import { ToggleSavedOutfit } from '../../domain/usecases/ToggleSavedOutfit';
+import { AgregarFotoPropia, GetFotosPropias, QuitarFotoPropia } from '../../domain/usecases/FotosPropias';
 import { DetectGarmentColor } from '../../domain/usecases/DetectGarmentColor';
+import { GetFichaReferente } from '../../domain/usecases/GetFichaReferente';
 import { GetGarment } from '../../domain/usecases/GetGarment';
 import { GetGarments } from '../../domain/usecases/GetGarments';
+import { GetLooksReferente } from '../../domain/usecases/GetLooksReferente';
+import { OcultarLook } from '../../domain/usecases/OcultarLook';
 import { GetProfile } from '../../domain/usecases/GetProfile';
 import { GetReferentes } from '../../domain/usecases/GetReferentes';
 import { GetReferentesGuardados } from '../../domain/usecases/GetReferentesGuardados';
@@ -44,6 +55,7 @@ import { GetSession } from '../../domain/usecases/GetSession';
 import { GetStyleMatches } from '../../domain/usecases/GetStyleMatches';
 import { GetThemeMode } from '../../domain/usecases/GetThemeMode';
 import { GetWardrobeStats } from '../../domain/usecases/GetWardrobeStats';
+import { AgregarReferente, GetMisReferentes, QuitarReferente } from '../../domain/usecases/MisReferentes';
 import { RemoveGarmentBackground } from '../../domain/usecases/RemoveGarmentBackground';
 import { SetProfilePhoto } from '../../domain/usecases/SetProfilePhoto';
 import { SetSeasonPreference } from '../../domain/usecases/SetSeasonPreference';
@@ -122,6 +134,24 @@ function createOutfitFeedbackRepository(): OutfitFeedbackRepository {
 }
 const outfitFeedbackRepository = createOutfitFeedbackRepository();
 
+/** El buscador de referentes vive en Supabase (función `referentes` y sus tablas). */
+function createReferenteCatalogRepository(): ReferenteCatalogRepository {
+  if (!supabase) return new DisabledReferenteCatalogRepository();
+  const repository = new SupabaseReferenteCatalogRepository(supabase, currentUserId);
+  sessionCaches.push(repository);
+  return repository;
+}
+const referenteCatalogRepository = createReferenteCatalogRepository();
+
+/** Las fotos que cada cuenta suma a las fichas de los referentes. */
+function createFotosPropiasRepository(): FotosPropiasRepository {
+  if (!supabase) return new DisabledFotosPropiasRepository();
+  const repository = new SupabaseFotosPropiasRepository(supabase, currentUserId);
+  sessionCaches.push(repository);
+  return repository;
+}
+const fotosPropiasRepository = createFotosPropiasRepository();
+
 export const container = {
   getGarments: new GetGarments(garmentRepository),
   getGarment: new GetGarment(garmentRepository),
@@ -144,6 +174,16 @@ export const container = {
   getReferentes: new GetReferentes(referenteRepository),
   getReferentesGuardados: new GetReferentesGuardados(referenteRepository),
   toggleReferenteGuardado: new ToggleReferenteGuardado(referenteRepository),
+  buscarReferentes: new BuscarReferentes(referenteCatalogRepository),
+  getFichaReferente: new GetFichaReferente(referenteCatalogRepository),
+  getLooksReferente: new GetLooksReferente(referenteCatalogRepository),
+  ocultarLook: new OcultarLook(referenteCatalogRepository),
+  getFotosPropias: new GetFotosPropias(fotosPropiasRepository),
+  agregarFotoPropia: new AgregarFotoPropia(fotosPropiasRepository),
+  quitarFotoPropia: new QuitarFotoPropia(fotosPropiasRepository),
+  getMisReferentes: new GetMisReferentes(referenteCatalogRepository),
+  agregarReferente: new AgregarReferente(referenteCatalogRepository),
+  quitarReferente: new QuitarReferente(referenteCatalogRepository),
   getThemeMode: new GetThemeMode(themePreferenceRepository),
   setThemeMode: new SetThemeMode(themePreferenceRepository),
   getSeasonPreference: new GetSeasonPreference(seasonPreferenceRepository),

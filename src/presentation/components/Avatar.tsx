@@ -2,17 +2,8 @@ import { Image } from 'expo-image';
 import { memo } from 'react';
 import { StyleSheet } from 'react-native';
 import Animated from 'react-native-reanimated';
+import { initials } from '../../core/utils/initials';
 import { useOutfitsTheme } from '../outfits/outfitsTheme';
-
-export function initials(name: string): string {
-  const letters = name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((word) => word.charAt(0).toUpperCase())
-    .join('');
-  return letters === '' ? '?' : letters;
-}
 
 interface Props {
   name: string;

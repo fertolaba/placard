@@ -53,6 +53,9 @@ const PAIRS: readonly [keyof Palette, keyof Palette][] = [
   ['tabActive', 'tabBar'],
   ['sub2', 'tabBar'],
   ['danger', 'background'],
+  ['text', 'line'], // "Buscando sus mejores looks…", sobre la tarjeta en espera
+  ['text', 'soft'], // los botones de la foto abierta
+  ['textMuted', 'tabBar'],
 ];
 
 // [trazo, fondo] que no son texto: para gráficos alcanza 3:1

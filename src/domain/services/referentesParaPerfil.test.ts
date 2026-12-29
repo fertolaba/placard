@@ -1,7 +1,7 @@
 import type { GeneroReferente } from '../entities/Referente';
 import { REFERENTE_IMAGES } from '../../data/seed/referenteImages';
 import { SAMPLE_REFERENTES } from '../../data/seed/referentes';
-import { referentesParaPerfil, seMuestraAlPerfil } from './referentesParaPerfil';
+import { referentesDeInspiracion, referentesParaPerfil, seMuestraAlPerfil } from './referentesParaPerfil';
 
 const con = (gender?: GeneroReferente) => ({ gender });
 
@@ -52,5 +52,26 @@ describe('referentesParaPerfil', () => {
       return images === undefined || (images.portada === undefined && images.looks.length === 0);
     }).map((referente) => referente.id);
     expect(sinFotos).toEqual([]);
+  });
+});
+
+describe('referentesDeInspiracion', () => {
+  const aMano = [
+    { id: 'drake', gender: 'male' as const },
+    { id: 'rosalia', gender: 'female' as const },
+    { id: 'tyler', gender: 'unisex' as const },
+  ];
+  const ids = (lista: readonly { id: string }[]) => lista.map(({ id }) => id);
+
+  it('uno agregado desde el buscador aparece aunque su género no coincida con el perfil', () => {
+    const agregados = [{ id: 'Q1', gender: 'female' as const }, { id: 'Q2', gender: 'male' as const }];
+    expect(ids(referentesDeInspiracion(aMano, agregados, 'masculino'))).toEqual(['Q1', 'Q2', 'drake', 'tyler']);
+    expect(ids(referentesDeInspiracion(aMano, agregados, 'femenino'))).toEqual(['Q1', 'Q2', 'rosalia', 'tyler']);
+  });
+
+  it('sin agregados es la lista de siempre, en el mismo orden', () => {
+    for (const sex of ['masculino', 'femenino', null] as const) {
+      expect(referentesDeInspiracion(aMano, [], sex)).toEqual(referentesParaPerfil(aMano, sex));
+    }
   });
 });

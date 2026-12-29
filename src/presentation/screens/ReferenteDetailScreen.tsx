@@ -1,21 +1,39 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ESTILO_OUTFIT } from '../../domain/entities/Referente';
+import { ESTILO_OUTFIT, esIdDeWikidata, type Referente } from '../../domain/entities/Referente';
+import { calcularMatch } from '../../domain/services/calcularMatch';
+import { FichaCreditos } from '../components/FichaCreditos';
+import { FichaPlaceholder } from '../components/FichaPlaceholder';
 import { FormGroup } from '../components/FormGroup';
-import { ReferenteAvatar } from '../components/ReferenteAvatar';
+import { MiReferenteButton } from '../components/MiReferenteButton';
 import { ReferenteGarmentGrid } from '../components/ReferenteGarmentGrid';
+import { ReferenteHero } from '../components/ReferenteHero';
 import { ReferenteLooks } from '../components/ReferenteLooks';
 import { SaveButton } from '../components/SaveButton';
 import { StateMessage } from '../components/StateMessage';
+import { Toast } from '../components/Toast';
+import { useAnnouncement } from '../hooks/useAnnouncement';
+import { useFichaReferente } from '../hooks/useFichaReferente';
 import { useReferentes } from '../hooks/useReferentes';
 import { toggleReferenteGuardado, useReferentesGuardados } from '../hooks/useReferentesGuardados';
+import { descripcionDeClave } from '../referentes/claves';
+import { fotoDeParametro } from '../referentes/fotoReferente';
+import { avisoDeCambio, ETIQUETA_ACCION, mensajeDeCambio, MENSAJES_FICHA } from '../referentes/mensajes';
+import { useFotosPropias } from '../state/fotosPropias';
+import { useLooksReferente } from '../state/looksReferente';
+import { agregarMiReferente, quitarMiReferente } from '../state/misReferentes';
 import { makeStyles } from '../theme/makeStyles';
 import { useTheme } from '../theme/ThemeProvider';
 
 const MAX_CONTENT_WIDTH = 480;
 const SIDE_PADDING = 20;
+const AVISO_MS = 4000;
+/** Si la ficha se rehace mientras se mira, lo que se está viendo no se corre aunque cambie el alto de lo de arriba. */
+const MISMO_LUGAR = { minIndexForVisible: 0 };
 
 export function ReferenteDetailScreen() {
   const styles = useStyles();
@@ -23,13 +41,54 @@ export function ReferenteDetailScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const { items, status, reload } = useReferentes();
+  const { id, nombre, foto } = useLocalSearchParams<{ id: string; nombre?: string; foto?: string }>();
+  const { items, garments, status, reload } = useReferentes();
   const guardados = useReferentesGuardados();
 
-  const item = items.find(({ referente }) => referente.id === id);
+  // Los del buscador que todavía no están en la lista: su ficha se pide aparte y, si nadie la pidió antes, se arma ahora.
+  const delBuscador = esIdDeWikidata(id);
+  const { referente: fichaPedida, agregado, motivo, reintentar } = useFichaReferente(delBuscador ? id : null);
+  // Recién con la ficha: si es nueva, sus fotos se eligen en ese mismo pedido. Al elegirlas la ficha puede rehacerse.
+  const looks = useLooksReferente(fichaPedida ? id : null);
+  const ficha = looks.estado.ficha ?? fichaPedida;
+  const enLista = items.find(({ referente }) => referente.id === id);
+  const item = useMemo(
+    () => enLista ?? (ficha ? { referente: ficha, match: calcularMatch(ficha, garments) } : undefined),
+    [enLista, ficha, garments],
+  );
+  const armando = delBuscador && !agregado && motivo === null && status !== 'error' && (ficha === null || status === 'loading');
+  const [seArmo, setSeArmo] = useState(false); // la ficha viene de su placeholder
+  if (armando && !seArmo) setSeArmo(true);
+  // Se piden al abrir la pantalla, sin esperar a la ficha: cuando se dibuja, casi siempre ya están.
+  const fotosPropias = useFotosPropias(id);
+  const falla = motivo ? MENSAJES_FICHA[motivo] : null;
+  useAnnouncement(falla?.titulo ?? null);
+
   const saved = item !== undefined && guardados.has(item.referente.id);
   const goBack = () => (router.canGoBack() ? router.back() : router.replace('/inspiracion'));
+  const alTocar = {
+    reintentar: () => {
+      reintentar();
+      if (status === 'error') reload();
+    },
+    'buscar-otra': () => router.dismissTo('/buscar-referente'), // vuelve al buscador con lo que ya estaba escrito
+    volver: goBack,
+  };
+
+  const [aviso, setAviso] = useState<string | null>(null);
+  useEffect(() => {
+    if (!aviso) return;
+    const timer = setTimeout(() => setAviso(null), AVISO_MS);
+    return () => clearTimeout(timer);
+  }, [aviso]);
+
+  const cambiarMiReferente = async (referente: Referente) => {
+    const cambio = agregado ? 'quitar' : 'agregar';
+    if (!agregado) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    setAviso(avisoDeCambio(cambio, referente.nombre));
+    const problema = await (agregado ? quitarMiReferente(referente.id) : agregarMiReferente(referente));
+    if (problema) setAviso(mensajeDeCambio(cambio, problema));
+  };
 
   const armarLook = () => {
     if (!item) return;
@@ -50,7 +109,15 @@ export function ReferenteDetailScreen() {
           <Ionicons name="chevron-back" size={22} color={colors.link} />
           <Text style={styles.backLabel}>Atrás</Text>
         </Pressable>
-        {item && (
+        {item && delBuscador && !falla && (
+          <MiReferenteButton
+            nombre={item.referente.nombre}
+            agregado={agregado}
+            color={colors.link}
+            onPress={() => void cambiarMiReferente(item.referente)}
+          />
+        )}
+        {item && !delBuscador && (
           <SaveButton
             nombre={item.referente.nombre}
             saved={saved}
@@ -60,8 +127,17 @@ export function ReferenteDetailScreen() {
         )}
       </View>
 
-      {status === 'loading' && <ActivityIndicator style={styles.loader} />}
-      {status === 'error' && (
+      {armando && <FichaPlaceholder referenteId={id} nombre={nombre ?? ''} foto={fotoDeParametro(foto)} conLooks={fotosPropias.estado.fase !== 'no-disponible'} />}
+      {falla && (
+        <StateMessage
+          title={falla.titulo}
+          detail={falla.detalle}
+          actionLabel={falla.accion && ETIQUETA_ACCION[falla.accion]}
+          onAction={falla.accion && alTocar[falla.accion]}
+        />
+      )}
+      {!falla && !armando && status === 'loading' && <ActivityIndicator style={styles.loader} />}
+      {!falla && status === 'error' && (
         <StateMessage
           title="No pudimos cargar este referente"
           detail="Revisá tu conexión a internet y probá de nuevo."
@@ -69,59 +145,75 @@ export function ReferenteDetailScreen() {
           onAction={reload}
         />
       )}
-      {status === 'ready' && !item && <StateMessage title="No encontramos este referente" detail="Volvé a Inspiración y elegí otro." />}
+      {!falla && !armando && status === 'ready' && !item && (
+        <StateMessage title={MENSAJES_FICHA['no-encontrado'].titulo} detail={MENSAJES_FICHA['no-encontrado'].detalle} />
+      )}
 
-      {status === 'ready' && item && (
+      {!falla && status === 'ready' && item && (
         <>
-          <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-            <View style={styles.hero}>
-              <ReferenteAvatar
+          <View style={styles.scroll}>
+            <ScrollView
+              style={styles.scroll}
+              contentContainerStyle={styles.content}
+              maintainVisibleContentPosition={MISMO_LUGAR}
+            >
+              <ReferenteHero
                 referenteId={item.referente.id}
+                nombre={item.referente.nombre}
                 iniciales={item.referente.iniciales}
                 color={item.referente.colorAvatar}
-                size={96}
+                foto={item.referente.foto?.url}
+              >
+                <View style={styles.tags}>
+                  {item.referente.etiquetas.map((etiqueta) => (
+                    <View key={etiqueta} style={styles.tag}>
+                      <Text style={styles.tagLabel}>{etiqueta}</Text>
+                    </View>
+                  ))}
+                </View>
+              </ReferenteHero>
+
+              <ReferenteLooks
+                key={item.referente.id}
+                referenteId={item.referente.id}
+                nombre={item.referente.nombre}
+                sidePadding={SIDE_PADDING}
+                propias={fotosPropias}
+                looks={looks}
+                yaEsperaba={seArmo}
+                onAviso={setAviso}
               />
-              <Text style={styles.name} accessibilityRole="header">
-                {item.referente.nombre}
+
+              <Text style={styles.sectionTitle} accessibilityRole="header">
+                Su estilo en {item.referente.claves.length} claves
               </Text>
-              <View style={styles.tags}>
-                {item.referente.etiquetas.map((etiqueta) => (
-                  <View key={etiqueta} style={styles.tag}>
-                    <Text style={styles.tagLabel}>{etiqueta}</Text>
+              <FormGroup>
+                {item.referente.claves.map((clave) => (
+                  <View key={clave.titulo} style={styles.clave}>
+                    <Text style={styles.claveTitle}>{clave.titulo}</Text>
+                    <Text style={styles.claveDetail}>{descripcionDeClave(clave.descripcion)}</Text>
                   </View>
                 ))}
+              </FormGroup>
+
+              <View style={styles.garmentsHeader}>
+                <Text style={styles.garmentsTitle} accessibilityRole="header">
+                  Tus prendas
+                </Text>
+                <Text style={styles.count}>
+                  {item.match.tengo} de {item.match.total}
+                </Text>
               </View>
-            </View>
+              <ReferenteGarmentGrid
+                match={item.match}
+                width={Math.min(width, MAX_CONTENT_WIDTH) - SIDE_PADDING * 2}
+              />
 
-            <ReferenteLooks referenteId={item.referente.id} nombre={item.referente.nombre} sidePadding={SIDE_PADDING} />
-
-            <Text style={styles.sectionTitle} accessibilityRole="header">
-              Su estilo en {item.referente.claves.length} claves
-            </Text>
-            <FormGroup>
-              {item.referente.claves.map((clave) => (
-                <View key={clave.titulo} style={styles.clave}>
-                  <Text style={styles.claveTitle}>{clave.titulo}</Text>
-                  <Text style={styles.claveDetail}>{clave.descripcion}</Text>
-                </View>
-              ))}
-            </FormGroup>
-
-            <View style={styles.garmentsHeader}>
-              <Text style={styles.garmentsTitle} accessibilityRole="header">
-                Tus prendas
-              </Text>
-              <Text style={styles.count}>
-                {item.match.tengo} de {item.match.total}
-              </Text>
-            </View>
-            <ReferenteGarmentGrid
-              match={item.match}
-              width={Math.min(width, MAX_CONTENT_WIDTH) - SIDE_PADDING * 2}
-            />
-
-            <Text style={styles.notice}>Estilo orientativo: es una interpretación, no una lista oficial de lo que usa.</Text>
-          </ScrollView>
+              <Text style={styles.notice}>Estilo orientativo: es una interpretación, no una lista oficial de lo que usa.</Text>
+              <FichaCreditos referente={item.referente} />
+            </ScrollView>
+            {aviso ? <Toast message={aviso} /> : null}
+          </View>
 
           <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
             <Pressable
@@ -148,8 +240,6 @@ const useStyles = makeStyles((colors) => ({
   loader: { marginTop: 40 },
   scroll: { flex: 1 },
   content: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center', paddingHorizontal: SIDE_PADDING, paddingBottom: 24 },
-  hero: { alignItems: 'center', gap: 10, paddingTop: 4 },
-  name: { fontSize: 28, fontWeight: '700', color: colors.text, textAlign: 'center' },
   tags: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6 },
   tag: { backgroundColor: colors.primaryFill, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   tagLabel: { fontSize: 12, fontWeight: '600', color: colors.link },

@@ -10,6 +10,19 @@ const OPTIONS: ImagePicker.ImagePickerOptions = {
   quality: 0.7, // foto más liviana
 };
 
+/** Para sumar varias juntas: van enteras, porque el sistema solo deja recortar de a una. */
+const VARIAS: ImagePicker.ImagePickerOptions = {
+  mediaTypes: ['images'],
+  allowsMultipleSelection: true,
+  selectionLimit: 10,
+  orderedSelection: true,
+  quality: 0.7,
+  // Al elegir varias, iOS entrega el HEIC original (pesado, y la mayoría de los navegadores no lo muestra): así las pasa a JPG.
+  preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+};
+
+const GALERIA_NO_ABRE = 'No pudimos abrir la galería. Probá de nuevo.';
+
 export function usePhotoPicker() {
   const [error, setError] = useState<string | null>(null);
   const open = useRef(false); // con el selector ya abierto, un segundo toque no intenta abrir otro
@@ -38,7 +51,7 @@ export function usePhotoPicker() {
       setError(
         source === 'camera'
           ? 'No pudimos abrir la cámara. Probá de nuevo o elegí una foto de la galería.'
-          : 'No pudimos abrir la galería. Probá de nuevo.',
+          : GALERIA_NO_ABRE,
       );
       return null;
     } finally {
@@ -46,5 +59,19 @@ export function usePhotoPicker() {
     }
   }, []);
 
-  return { pick, error };
+  /** Abre la galería para elegir varias. Devuelve sus direcciones: ninguna si se canceló, o el error para mostrar. */
+  const pickMany = useCallback(async (): Promise<{ uris: string[]; error: string | null }> => {
+    if (open.current) return { uris: [], error: null };
+    open.current = true;
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync(VARIAS);
+      return { uris: result.canceled ? [] : result.assets.map(({ uri }) => uri), error: null };
+    } catch {
+      return { uris: [], error: GALERIA_NO_ABRE };
+    } finally {
+      open.current = false;
+    }
+  }, []);
+
+  return { pick, pickMany, error };
 }

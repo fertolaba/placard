@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { Referente } from '../../domain/entities/Referente';
+import { esIdDeWikidata, type Referente } from '../../domain/entities/Referente';
 import type { CurrentUserId } from '../../domain/repositories/AuthRepository';
 import type { ReferenteRepository } from '../../domain/repositories/ReferenteRepository';
 import { SAMPLE_REFERENTES } from '../seed/referentes';
@@ -25,10 +25,13 @@ export class AsyncStorageReferenteRepository implements ReferenteRepository {
     return SAMPLE_REFERENTES;
   }
 
-  /** Un id de un referente que ya no está en el catálogo se ignora; se borra del teléfono la próxima vez que se guarde. */
+  /**
+   * Un id de un referente que ya no está en el catálogo se ignora; se borra del teléfono la próxima vez que se guarde.
+   * Los del buscador (ids de Wikidata) no están en el seed, pero también se pueden guardar.
+   */
   async getGuardados(): Promise<string[]> {
     const ids = parseGuardados(await AsyncStorage.getItem(keyFor(await this.currentUserId())));
-    return ids.filter((id) => SAMPLE_REFERENTES.some((referente) => referente.id === id));
+    return ids.filter((id) => esIdDeWikidata(id) || SAMPLE_REFERENTES.some((referente) => referente.id === id));
   }
 
   async setGuardados(ids: string[]): Promise<void> {

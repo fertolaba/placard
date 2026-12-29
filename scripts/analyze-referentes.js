@@ -23,7 +23,7 @@ const OUT_DIR = path.join(__dirname, 'out');
 const SEED_FILE = path.join(ROOT, 'src', 'data', 'seed', 'referentes.ts');
 const COLORS_FILE = path.join(ROOT, 'src', 'domain', 'services', 'garmentColors.ts');
 
-// Copiado de GEMINI_MODEL en src/data/ai/detectGarmentCategory.ts (ese archivo es TypeScript y acá no se puede importar).
+// Copiado de GEMINI_MODEL en src/data/ai/geminiClient.ts (ese archivo es TypeScript y acá no se puede importar).
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
 const TIMEOUT_MS = 60_000;
@@ -154,7 +154,7 @@ function loadLooks(id) {
   });
 }
 
-// Las definiciones de categoría y corte están copiadas del prompt de src/data/ai/detectGarmentCategory.ts.
+// Las definiciones de categoría y corte están copiadas de src/data/ai/garmentDefinitions.ts.
 function buildPrompt(nombre, colors) {
   const colorNames = colors.map((color) => `"${color.name}"`).join(', ');
   return `Te paso fotos de looks de ${nombre}. Ya sabemos quién es: NO intentes reconocer a nadie por la cara ni agregues datos que no se vean. Describí solo la ropa y los accesorios que se ven en las fotos, en español rioplatense (voseo, nombres comunes de Argentina).

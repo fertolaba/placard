@@ -6,6 +6,7 @@ import type { CurrentUserId } from '../../domain/repositories/AuthRepository';
 import type { GarmentRepository } from '../../domain/repositories/GarmentRepository';
 import type { SessionCache } from '../../domain/services/SessionCache';
 import { parseSecondaryColors } from '../mappers/secondaryColors';
+import { SignedUrls } from '../supabase/SignedUrls';
 import { GARMENT_PHOTOS_BUCKET } from '../supabase/SupabasePhotoStorage';
 
 /** Forma de la fila en la tabla public.garments (ver supabase/migrations). */
@@ -28,8 +29,6 @@ interface GarmentRow {
 }
 
 const COLUMNS = 'id, name, category, color_hex, color_name, secondary_colors, seasons, sporty, classic, corte, calzado_tipo, estampado, formalidad, photo_path, created_at';
-const SIGNED_URL_SECONDS = 60 * 60 * 24; // las direcciones de las fotos vencen en un día
-const SIGNED_URL_MARGIN_MS = 60 * 60 * 1000; // se renuevan si les queda menos de una hora
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const LOAD_ERROR = 'No pudimos cargar tus prendas. Revisá tu conexión y probá de nuevo.';
@@ -66,43 +65,22 @@ function toRow(data: NewGarment) {
  * para no pedirlas de nuevo en cada recarga. Ese caché se vacía al cerrar sesión.
  */
 export class SupabaseGarmentRepository implements GarmentRepository, SessionCache {
-  private signedUrls = new Map<string, { url: string; expiresAt: number }>();
+  private readonly signedUrls: SignedUrls;
 
   constructor(
     private readonly client: SupabaseClient,
     private readonly currentUserId: CurrentUserId,
-  ) {}
+  ) {
+    this.signedUrls = new SignedUrls(client, GARMENT_PHOTOS_BUCKET);
+  }
 
   clear(): void {
     this.signedUrls.clear();
   }
 
-  /** Direcciones firmadas para las fotos, pidiendo de una sola vez las que faltan o están por vencer. */
-  private async signPhotos(paths: string[]): Promise<Map<string, string>> {
-    const now = Date.now();
-    const missing = [...new Set(paths)].filter((path) => {
-      const cached = this.signedUrls.get(path);
-      return !cached || cached.expiresAt - now < SIGNED_URL_MARGIN_MS;
-    });
-    if (missing.length > 0) {
-      const { data } = await this.client.storage.from(GARMENT_PHOTOS_BUCKET).createSignedUrls(missing, SIGNED_URL_SECONDS);
-      // Si falla, las prendas se muestran igual (sin foto) y se vuelve a intentar en la próxima carga.
-      for (const item of data ?? []) {
-        if (item.path && item.signedUrl) {
-          this.signedUrls.set(item.path, { url: item.signedUrl, expiresAt: now + SIGNED_URL_SECONDS * 1000 });
-        }
-      }
-    }
-    const result = new Map<string, string>();
-    for (const path of paths) {
-      const cached = this.signedUrls.get(path);
-      if (cached) result.set(path, cached.url);
-    }
-    return result;
-  }
-
   private async toGarments(rows: GarmentRow[]): Promise<Garment[]> {
-    const urls = await this.signPhotos(rows.flatMap((row) => (row.photo_path ? [row.photo_path] : [])));
+    // Si falla, las prendas se muestran igual (sin foto) y se vuelve a intentar en la próxima carga.
+    const { urls } = await this.signedUrls.get(rows.flatMap((row) => (row.photo_path ? [row.photo_path] : [])));
     return rows.map((row) => {
       const seasons = normalizeSeasons(row.seasons ?? []);
       return {

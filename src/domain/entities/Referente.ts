@@ -36,8 +36,40 @@ export interface PrendaClave {
   corte?: string;
 }
 
-export interface Referente {
+/** Una foto de Wikimedia Commons con lo que su licencia obliga a mostrar. Sin licencia conocida, no hay foto. */
+export interface FotoReferente {
+  url: string;
+  autor: string | null; // null = la licencia no obliga a nombrarlo (dominio público) y Commons no lo dice
+  licencia: string; // "CC BY-SA 4.0", "Public domain"…
+  licenciaUrl: string | null;
+  paginaUrl: string | null; // la página de la foto en Commons
+}
+
+/** Cuántos looks se ven en la ficha. Los demás son de reserva: entran cuando una foto no carga o alguien la oculta. */
+export const LOOKS_A_LA_VISTA = 6;
+/** Las direcciones más largas se descartan: son parte de la clave de la tabla de fotos ocultas. */
+export const MAX_LARGO_URL_LOOK = 1000;
+
+/**
+ * Una foto de la web donde se ve cómo se viste. Se buscan una sola vez por persona y las ven todos, la mejor primero.
+ * Se guardan solo las direcciones, nunca la imagen: por eso puede dejar de cargar.
+ */
+export interface LookReferente {
+  url: string; // la imagen original, en el sitio que la publicó. La identifica: no se repite en una ficha
+  miniatura: string; // la chica del buscador, para cuando la original no carga
+  paginaUrl: string; // la página donde está publicada
+  sitio: string; // "Pinterest", "Instagram", "GQ"…
+}
+
+/** Una foto que sumó la cuenta con sesión a la ficha de un referente. No la ve nadie más. */
+export interface FotoPropia {
   id: string;
+  referenteId: string; // de cualquiera: los cargados a mano ("drake") o los del buscador ("Q615")
+  uri: string; // dirección para mostrarla; vence
+}
+
+export interface Referente {
+  id: string; // los cargados a mano, un nombre ("drake"); los del buscador, su id de Wikidata ("Q615")
   nombre: string;
   iniciales: string;
   colorAvatar: string;
@@ -56,6 +88,23 @@ export interface Referente {
   formalityRange?: readonly [Formalidad, Formalidad];
   /** Tolerancia a estampas. Sin dato = no filtra por estampado. */
   graphics?: ToleranciaGrafica;
+  /** Solo los del buscador: los cargados a mano usan las fotos del proyecto (ver referenteImages). */
+  foto?: FotoReferente;
+  /** true = la ficha la armó la IA (viene de referentes_catalogo). Sin dato = cargado a mano. */
+  generadaConIA?: boolean;
+}
+
+const ID_WIKIDATA = /^Q[1-9]\d{0,11}$/;
+
+/** Si el id es de un referente del buscador (Wikidata) y no de uno cargado a mano. */
+export const esIdDeWikidata = (id: unknown): id is string => typeof id === 'string' && ID_WIKIDATA.test(id);
+
+/** Una persona que devolvió el buscador. Todavía no tiene ficha: se arma al tocarla. */
+export interface ResultadoReferente {
+  id: string; // id de Wikidata
+  nombre: string;
+  ocupacion: string;
+  fotoUrl: string | null;
 }
 
 /** Cuánto del look del referente se puede armar con el placard. */

@@ -12,7 +12,20 @@ export function seMuestraAlPerfil(referente: Pick<Referente, 'gender'>, sex: Sex
   return sex === null || referente.gender !== OCULTO_PARA[sex];
 }
 
-/** El único filtro de referentes por perfil: todo lo que muestra referentes pasa por acá (ver useReferentes). */
+/** El único filtro de referentes por perfil: todos los cargados a mano pasan por acá (ver referentesDeInspiracion). */
 export function referentesParaPerfil<T extends Pick<Referente, 'gender'>>(referentes: readonly T[], sex: Sex | null): T[] {
   return referentes.filter((referente) => seMuestraAlPerfil(referente, sex));
+}
+
+/**
+ * La lista completa de Inspiración. Los que sumó la persona desde el buscador se muestran siempre, aunque su género no
+ * coincida con el del perfil (los eligió ella), y van primero. Los cargados a mano pasan por el filtro de siempre y
+ * conservan su orden.
+ */
+export function referentesDeInspiracion<T extends Pick<Referente, 'id' | 'gender'>>(
+  cargadosAMano: readonly T[],
+  agregados: readonly T[],
+  sex: Sex | null,
+): T[] {
+  return [...agregados, ...referentesParaPerfil(cargadosAMano, sex)];
 }

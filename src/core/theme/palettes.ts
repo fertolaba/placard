@@ -118,3 +118,10 @@ export const darkPalette: Palette = paletteFrom(NIGHT_TOKENS, {
 
 /** El visor de fotos a pantalla completa es oscuro en los dos modos. */
 export const PHOTO_VIEWER_BACKGROUND = NIGHT_TOKENS.tabBar;
+
+/**
+ * Texto e íconos arriba de una foto: atrás puede haber cualquier color, así que van claros sobre un fondo oscuro
+ * translúcido, en los dos modos.
+ */
+export const ON_PHOTO = NIGHT_TOKENS.text;
+export const PHOTO_SCRIM = `${NIGHT_TOKENS.body}B8`; // 72 % de opacidad

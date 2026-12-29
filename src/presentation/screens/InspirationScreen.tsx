@@ -1,14 +1,17 @@
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DESTACADO_CARD_WIDTH, DestacadoCard } from '../components/DestacadoCard';
 import { HeaderActions } from '../components/HeaderActions';
+import { HeaderIconButton } from '../components/HeaderIconButton';
 import { ReferenteFilter, type ReferenteFilterValue } from '../components/ReferenteFilter';
 import { ReferenteRow } from '../components/ReferenteRow';
 import { StateMessage } from '../components/StateMessage';
 import { useReferentes, type ReferenteConMatch } from '../hooks/useReferentes';
 import { toggleReferenteGuardado, useReferentesGuardados } from '../hooks/useReferentesGuardados';
+import { useOutfitsTheme } from '../outfits/outfitsTheme';
+import { reintentarMisReferentes } from '../state/misReferentes';
 import { makeStyles } from '../theme/makeStyles';
 import { useTheme } from '../theme/ThemeProvider';
 
@@ -21,6 +24,7 @@ const keyOf = (item: ReferenteConMatch) => item.referente.id;
 export function InspirationScreen() {
   const styles = useStyles();
   const { colors } = useTheme();
+  const { transition } = useOutfitsTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { items, status, reload } = useReferentes();
@@ -28,6 +32,10 @@ export function InspirationScreen() {
   const [filter, setFilter] = useState<ReferenteFilterValue>('Todos');
 
   const openDetail = useCallback((id: string) => router.push(`/inspiracion/${id}`), [router]);
+  const openSearch = useCallback(() => router.push('/buscar-referente'), [router]);
+
+  // Si al abrir la app no había internet, los que sumó la persona aparecen al volver a esta pestaña.
+  useFocusEffect(reintentarMisReferentes);
 
   const filtered = useMemo(
     () => (filter === 'Todos' ? items : items.filter((item) => item.referente.estilo === filter)),
@@ -73,7 +81,17 @@ export function InspirationScreen() {
           <Text style={styles.title} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit>
             Inspiración
           </Text>
-          <HeaderActions />
+          <View style={styles.headerButtons}>
+            <HeaderIconButton
+              icon="search"
+              iconSize={22}
+              iconColor={colors.accent}
+              colorsStyle={[{ backgroundColor: colors.card, borderColor: colors.cardBorder }, transition]}
+              onPress={openSearch}
+              accessibilityLabel="Buscar un referente"
+            />
+            <HeaderActions />
+          </View>
         </View>
         <Text style={styles.subtitle}>Referentes de la moda y su estilo</Text>
       </View>
@@ -163,6 +181,7 @@ const useStyles = makeStyles((colors) => ({
   header: { paddingHorizontal: 20, paddingBottom: 14 },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   title: { flex: 1, fontSize: 34, fontWeight: '700', color: colors.text },
+  headerButtons: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   subtitle: { fontSize: 15, color: colors.textMuted },
   loader: { marginTop: 40 },
   message: { paddingHorizontal: 20 },

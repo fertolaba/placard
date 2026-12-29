@@ -11,7 +11,7 @@ import {
 import { isFormalidad, type Formalidad } from '../entities/Formality';
 import { normalizeSeasons, type Season } from '../entities/Season';
 import type { GarmentTypeDetection, SleeveLength } from './CategoryDetector';
-import { GARMENT_COLORS, type GarmentColor } from './garmentColors';
+import { colorNamed, type GarmentColor } from './garmentColors';
 
 /** Lo que el modelo de IA tiene que devolver al mirar la foto (los nombres coinciden con el esquema JSON que se le pide). */
 export interface GarmentAnalysis {
@@ -28,13 +28,6 @@ export interface GarmentAnalysis {
   formalidad: Formalidad; // clasico, casual o deportivo
   color_dominante: string; // uno de los nombres de GARMENT_COLORS
   colores_secundarios: string[]; // nombres de GARMENT_COLORS; vacío si la prenda es lisa
-}
-
-/** El color de la lista con ese nombre (sin importar mayúsculas), o null si el modelo inventó uno. */
-function colorNamed(name: unknown): GarmentColor | null {
-  if (typeof name !== 'string') return null;
-  const wanted = name.trim().toLowerCase();
-  return GARMENT_COLORS.find((color) => color.name.toLowerCase() === wanted) ?? null;
 }
 
 /** Manga larga abriga: sirve para entretiempo e invierno. Manga corta (o sin mangas): verano. */
