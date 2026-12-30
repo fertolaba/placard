@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, Text, View } from 'react-native';
+import { TODAVIA_NO_HAY_LOOKS } from '../../referentes/mensajes';
 import { makeStyles } from '../../theme/makeStyles';
 import { useTheme } from '../../theme/ThemeProvider';
 import { LOOK_RADIUS, SUMAR_SIZE } from './medidas';
@@ -19,7 +20,7 @@ const MAX_ESCALA = 1.5; // con letra más grande no entraría al lado de las fot
 export function SumarFotoCard({ nombre, sola = false, falla, onSumar, onReintentar, onPinterest }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
-  const mensaje = falla ? 'No pudimos cargar tus fotos.' : sola ? 'Todavía no hay looks. Sumá los que te gusten' : null;
+  const mensaje = falla ? 'No pudimos cargar tus fotos.' : sola ? `${TODAVIA_NO_HAY_LOOKS}. Sumá los que te gusten` : null;
   const accion = falla ? 'Reintentar' : 'Sumar foto';
   const maxEscala = sola ? undefined : MAX_ESCALA;
   return (

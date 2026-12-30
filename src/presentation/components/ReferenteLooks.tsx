@@ -1,15 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
-import { FlatList, Platform, Text, useWindowDimensions, View } from 'react-native';
+import { FlatList, Platform, useWindowDimensions, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { esIdDeWikidata, type LookReferente } from '../../domain/entities/Referente';
+import type { VersionReferente } from '../../domain/entities/VersionReferente';
+import { useAnnouncement } from '../hooks/useAnnouncement';
 import { usePhotoPicker } from '../hooks/usePhotoPicker';
 import { usePulso } from '../hooks/usePulso';
 import { vistaDeLooks, type TarjetaDeLooks } from '../referentes/carruselLooks';
-import { avisoDeBorrado, avisoDeOcultar, avisoDeSubida, BUSCANDO_LOOKS, COMO_BORRAR_FOTO } from '../referentes/mensajes';
+import { imagenesDelVisor } from '../referentes/lugaresDeLooks';
+import {
+  avisoDeBorrado,
+  avisoDeOcultar,
+  avisoDeReintento,
+  avisoDeSubida,
+  BUSCANDO_LOOKS,
+  COMO_BORRAR_FOTO,
+  LLEGARON_LOOKS,
+  TODAVIA_NO_HAY_LOOKS,
+} from '../referentes/mensajes';
 import { busquedaEnPinterest } from '../referentes/pinterest';
 import type { FotoPropiaVista, FotosPropias } from '../state/fotosPropias';
 import type { LooksDeLaFicha } from '../state/looksReferente';
-import { makeStyles } from '../theme/makeStyles';
 import { abrirAfuera } from '../utils/abrirEnlace';
 import { confirmDestructive } from '../utils/confirm';
 import { LookCard } from './looks/LookCard';
@@ -18,19 +29,24 @@ import { LooksCaidosCard } from './looks/LooksCaidosCard';
 import { LookWebCard } from './looks/LookWebCard';
 import { altoConSitio, LOOK_GAP, LOOK_WIDTH, SUMAR_SIZE } from './looks/medidas';
 import { SumarFotoCard } from './looks/SumarFotoCard';
+import { TituloDeLooks } from './looks/TituloDeLooks';
 import { VisorDeLook } from './looks/VisorDeLook';
 import { contentPositionOf, getReferenteImages } from './referenteImages';
 
 const LOOK_INTERVAL = LOOK_WIDTH + LOOK_GAP;
 const DEMORA_MS = 250; // lo que tarda en verse la espera: si las fotos llegan antes, no hay parpadeo
 const ES_WEB = Platform.OS === 'web';
+const OCULTO = { opacity: 0 };
 
 interface Props {
   referenteId: string;
   nombre: string;
   sidePadding: number; // el carrusel llega hasta los bordes de la pantalla
   propias: FotosPropias;
-  looks: LooksDeLaFicha; // los de la web, si es del buscador
+  looks: LooksDeLaFicha; // los de la web, si es del buscador: los de todos o los de la versión de la cuenta
+  version: VersionReferente | null;
+  armando: boolean; // se está armando una versión
+  onElegir: (() => void) | null; // null = no se ofrece elegir las fotos
   yaEsperaba: boolean; // venía de FichaPlaceholder, que ya mostraba la espera
   onAviso: (mensaje: string) => void;
 }
@@ -43,11 +59,11 @@ const esFoto = (tarjeta: TarjetaDeLooks): tarjeta is TarjetaConFoto => ['propia'
 function originalDe(tarjeta: TarjetaConFoto) {
   switch (tarjeta.tipo) {
     case 'propia':
-      return sourceDePropia(tarjeta.foto);
+      return { source: sourceDePropia(tarjeta.foto) };
     case 'proyecto':
-      return tarjeta.original;
+      return { source: tarjeta.original };
     case 'web':
-      return { uri: tarjeta.version === 'original' ? tarjeta.look.url : tarjeta.look.miniatura }; // la misma que la tarjeta
+      return imagenesDelVisor(tarjeta.look, tarjeta.version);
   }
 }
 
@@ -60,8 +76,7 @@ function sourceDePropia({ uri, foto }: FotoPropiaVista) {
  * Los looks de un referente, cargado a mano o del buscador: primero las fotos propias, después las suyas y al final la
  * tarjeta para sumar más. Sin el SQL de las fotos propias no se ofrece sumar y, si tampoco hay looks, no se muestra.
  */
-export function ReferenteLooks({ referenteId, nombre, sidePadding, propias, looks, yaEsperaba, onAviso }: Props) {
-  const styles = useStyles();
+export function ReferenteLooks({ referenteId, nombre, sidePadding, propias, looks, version, armando, onElegir, yaEsperaba, onAviso }: Props) {
   const reducedMotion = useReducedMotion();
   const { fontScale } = useWindowDimensions();
   const { pickMany } = usePhotoPicker();
@@ -76,6 +91,10 @@ export function ReferenteLooks({ referenteId, nombre, sidePadding, propias, look
     const timer = setTimeout(() => setSeVeLaEspera(true), DEMORA_MS);
     return () => clearTimeout(timer);
   }, []);
+  // Al armar una versión, o al volver a la original, son otras fotos: se empieza por la primera.
+  useEffect(() => lista.current?.scrollToOffset({ offset: 0, animated: false }), [version]);
+  const [alReintentar, setAlReintentar] = useState<string | null>(null);
+  useAnnouncement(alReintentar);
   const pulso = usePulso(seVeLaEspera && tarjetas.some(({ tipo }) => tipo === 'espera'));
 
   if (vista.tipo === 'nada') return null;
@@ -103,6 +122,13 @@ export function ReferenteLooks({ referenteId, nombre, sidePadding, propias, look
     onAviso(avisoDeOcultar(null));
     const motivo = await looks.ocultar(look);
     if (motivo) onAviso(avisoDeOcultar(motivo));
+  };
+
+  const reintentar = async () => {
+    const quedo = await looks.reintentar();
+    if (!quedo) return;
+    if (quedo.falla) onAviso(avisoDeReintento(quedo.falla.motivo, quedo.falla.proximoIntento));
+    else setAlReintentar(quedo.lugares.length > 0 ? LLEGARON_LOOKS : TODAVIA_NO_HAY_LOOKS); // el cambio se ve solo
   };
 
   const buscarEnPinterest = async () => {
@@ -134,14 +160,14 @@ export function ReferenteLooks({ referenteId, nombre, sidePadding, propias, look
       case 'sumar':
         return tarjetaDeSumar(false);
       case 'caidas':
-        return <LooksCaidosCard onReintentar={looks.reintentar} />;
+        return <LooksCaidosCard revisarInternet={item.revisarInternet} onReintentar={() => void reintentar()} />;
       case 'espera': {
         const primera = item === tarjetas.find(({ tipo }) => tipo === 'espera');
         return (
           <View
             accessible={primera} // VoiceOver lo dice una sola vez
             accessibilityLabel={BUSCANDO_LOOKS}
-            style={!seVeLaEspera && styles.oculto}
+            style={!seVeLaEspera && OCULTO}
           >
             <LookEnEspera pulso={pulso} conTexto={primera} />
           </View>
@@ -176,9 +202,12 @@ export function ReferenteLooks({ referenteId, nombre, sidePadding, propias, look
 
   return (
     <>
-      <Text style={[styles.title, vista.tipo === 'carrusel' && !vista.seSabeQueVa && !seVeLaEspera && styles.oculto]} accessibilityRole="header">
-        Looks
-      </Text>
+      <TituloDeLooks
+        esTuVersion={version !== null}
+        armando={armando}
+        onElegir={onElegir}
+        oculto={vista.tipo === 'carrusel' && !vista.seSabeQueVa && !seVeLaEspera}
+      />
       {vista.tipo === 'vacia' ? (
         tarjetaDeSumar(true)
       ) : (
@@ -213,7 +242,7 @@ export function ReferenteLooks({ referenteId, nombre, sidePadding, propias, look
       <VisorDeLook
         foto={
           enElVisor
-            ? { source: originalDe(enElVisor), etiqueta: etiquetaDe(enElVisor), look: enElVisor.tipo === 'web' ? enElVisor.look : null }
+            ? { ...originalDe(enElVisor), etiqueta: etiquetaDe(enElVisor), look: enElVisor.tipo === 'web' ? enElVisor.look : null }
             : null
         }
         onCerrar={() => setAbierta(null)}
@@ -227,8 +256,3 @@ export function ReferenteLooks({ referenteId, nombre, sidePadding, propias, look
 function LookGap() {
   return <View style={{ width: LOOK_GAP }} />;
 }
-
-const useStyles = makeStyles((colors) => ({
-  title: { fontSize: 20, fontWeight: '700', color: colors.text, marginTop: 22, marginBottom: 10 },
-  oculto: { opacity: 0 },
-}));

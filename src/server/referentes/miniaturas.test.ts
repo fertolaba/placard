@@ -1,4 +1,5 @@
 import { bajarMiniaturas, MAX_BYTES_MINIATURA } from './miniaturas';
+import { esMiniaturaDeSerpApi } from './serpApi';
 import { respuestaDeImagen, type ImagenDePrueba } from './testing/fotosDePrueba';
 
 const PROPIA = 'https://encrypted-tbn0.gstatic.com/images?q=tbn:1';
@@ -56,7 +57,18 @@ describe('bajarMiniaturas', () => {
       expect(pedidos).toHaveLength(1); // ni se lo toca
     });
 
-    it('a otro servidor del buscador se sigue una sola vez', async () => {
+    it('la de Pinterest no se sigue a ningún otro servidor suyo', async () => {
+      const pedidos: string[] = [];
+      const fetchImpl = (async (url: string) => {
+        pedidos.push(url);
+        return { ok: false, status: 302, headers: new Headers({ location: 'https://www.pinterest.com/236x/1.jpg' }), body: null };
+      }) as unknown as typeof fetch;
+      const dePinterest = 'https://i.pinimg.com/236x/ab/cd/ef/1.jpg';
+      expect(await bajarMiniaturas([dePinterest], { esPropia: esMiniaturaDeSerpApi, quedanMs: 10_000, fetchImpl })).toEqual([null]);
+      expect(pedidos).toEqual([dePinterest]);
+    });
+
+    it('a otro servidor permitido se sigue una sola vez', async () => {
       const { miniatura, pedidos } = await bajarConRedireccion('/imagen.jpg');
       expect(miniatura).not.toBeNull();
       expect(pedidos).toEqual([
@@ -92,7 +104,7 @@ describe('bajarMiniaturas', () => {
     ['una imagen vacía', { partes: [] }],
   ])('%s no sirve', async (_, imagen) => expect((await bajar(imagen)).miniatura).toBeNull());
 
-  it('baja hasta 6 a la vez', async () => {
+  it('baja hasta 10 a la vez', async () => {
     let ahora = 0;
     let maximo = 0;
     const fetchImpl = (async () => {
@@ -101,9 +113,9 @@ describe('bajarMiniaturas', () => {
       ahora--;
       return respuestaDeImagen().respuesta;
     }) as typeof fetch;
-    const urls = Array.from({ length: 20 }, (_, i) => `${PROPIA}${i}`);
+    const urls = Array.from({ length: 40 }, (_, i) => `${PROPIA}${i}`);
     expect((await bajarMiniaturas(urls, { esPropia, quedanMs: 10_000, fetchImpl })).every((una) => una !== null)).toBe(true);
-    expect(maximo).toBe(6);
+    expect(maximo).toBe(10);
   });
 
   it('la que se cuelga se corta a los 5 segundos, y ninguna se pasa del tiempo que queda', async () => {
@@ -118,10 +130,10 @@ describe('bajarMiniaturas', () => {
       expect(await una).toEqual([null]);
 
       fetchImpl.mockClear();
-      const muchas = bajarMiniaturas(Array(20).fill(PROPIA), { ...opciones, quedanMs: 6_000 });
+      const muchas = bajarMiniaturas(Array(40).fill(PROPIA), { ...opciones, quedanMs: 6_000 });
       await jest.advanceTimersByTimeAsync(6_000);
-      expect(await muchas).toEqual(Array(20).fill(null));
-      expect(fetchImpl).toHaveBeenCalledTimes(12); // dos tandas: para la tercera ya no había tiempo
+      expect(await muchas).toEqual(Array(40).fill(null));
+      expect(fetchImpl).toHaveBeenCalledTimes(20); // dos tandas: para la tercera ya no había tiempo
     } finally {
       jest.useRealTimers();
     }

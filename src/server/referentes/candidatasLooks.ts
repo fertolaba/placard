@@ -1,40 +1,17 @@
 /**
- * Qué se busca para encontrar los looks de una persona y cuáles de los resultados se le muestran a la IA. Funciones puras:
- * el pedido lo hace un BuscadorDeFotos. Las reglas sobre los títulos están en titulosLooks.ts.
+ * Cuáles de las fotos encontradas se le muestran a la IA. Funciones puras: qué se busca está en busquedasDeLooks.ts y las
+ * reglas sobre los textos, en titulosLooks.ts.
  */
-import { MAX_LARGO_URL_LOOK } from '../../domain/entities/Referente';
+import { MAX_LARGO_URL_LOOK, type LookReferente } from '../../domain/entities/Referente';
 import { limpiarTextoFicha } from '../../domain/services/fichaReferente';
-import type { ConsultaDeFotos, FotoEncontrada } from './buscadorDeFotos';
+import type { FotoEncontrada } from './buscadorDeFotos';
+import type { OrigenDeFotos, ResultadoDeBusqueda } from './busquedasDeLooks';
 import { ALTO_MINIMO_LOOK, MAX_CANDIDATAS_LOOKS, MAX_LOOKS, type CandidataLook, type PersonaPublica } from './contract';
-import { createFiltroDeCuentas, createFiltroDeTitulos, nombreParaBuscar, usuarioDeInstagram } from './titulosLooks';
+import { MAX_LARGO_TITULO_PROMPT } from './promptLooks';
+import { createFiltroDeCuentas, createFiltroDePines, createFiltroDeTitulos, sinQuienLoSubio, usuarioDeInstagram, type TextosDePin } from './titulosLooks';
 
-export type OrigenDeFotos = 'web' | 'pinterest' | 'instagram';
-
-/** Por prioridad: en cada vuelta de la mezcla, primero una de la web. */
-const ORIGENES: readonly OrigenDeFotos[] = ['web', 'pinterest', 'instagram'];
-
-export interface BusquedaDeLooks {
-  origen: OrigenDeFotos;
-  consulta: ConsultaDeFotos;
-}
-
-export interface ResultadoDeBusqueda {
-  origen: OrigenDeFotos;
-  fotos: readonly FotoEncontrada[];
-}
-
-type DatosDePersona = Pick<PersonaPublica, 'nombre' | 'alias' | 'instagram'>;
-
-/** Las búsquedas de una persona, por prioridad. Sin cuenta oficial de Instagram, son dos. */
-export function busquedasDeLooks(persona: DatosDePersona): BusquedaDeLooks[] {
-  const nombre = `"${nombreParaBuscar(persona).replace(/["“”„«»]/g, ' ').replace(/\s+/g, ' ').trim()}"`;
-  const usuario = usuarioDeInstagram(persona.instagram);
-  return [
-    { origen: 'web', consulta: { texto: `${nombre} outfit full body street style`, soloVerticales: true } },
-    { origen: 'pinterest', consulta: { texto: `${nombre} outfit site:pinterest.com`, soloVerticales: true } },
-    ...(usuario ? [{ origen: 'instagram', consulta: { texto: `${usuario} outfit site:instagram.com`, soloVerticales: false } } as const] : []),
-  ];
-}
+/** El género es optativo: sirve para no tomar como suyo un pin con ropa de mujer si es un hombre, y al revés. */
+type DatosDePersona = Pick<PersonaPublica, 'nombre' | 'alias' | 'instagram'> & Partial<Pick<PersonaPublica, 'genero'>>;
 
 // Direcciones ------------------------------------------------------------------------------------------------------
 
@@ -82,6 +59,11 @@ function identidadDeImagen(url: URL): string {
   return [dominioDe(url), ...tramos, archivo, ...parametros.map((par) => par.join('=')).sort()].join('/');
 }
 
+/** Lo que identifica a una foto, primero la imagen y después la miniatura: dos fotos con una clave igual son la misma. */
+export function clavesDeFoto({ url, miniatura }: Pick<LookReferente, 'url' | 'miniatura'>): string[] {
+  return [identidadDeImagen(new URL(url)), miniatura];
+}
+
 function decodificar(tramo: string): string {
   try {
     return decodeURIComponent(tramo);
@@ -92,69 +74,159 @@ function decodificar(tramo: string): string {
 
 // La selección -----------------------------------------------------------------------------------------------------
 
-const MAX_LARGO_TITULO_LOOK = 160;
+/** El título es lo único que se guarda de los textos, y lo que lee la IA: ni más largo que lo que se le manda, ni más corto. */
+const MAX_LARGO_TITULO_LOOK = MAX_LARGO_TITULO_PROMPT;
 const MAX_LARGO_SITIO_LOOK = 40;
-/** Con esta cantidad de fotos seguras alcanza: las dudosas ni se miran. */
+/** Con esta cantidad de fotos seguras alcanza: las dudosas de Google ni se miran. */
 const SEGURAS_DE_SOBRA = MAX_LOOKS;
+
+const ENTRE_TEXTOS = ' · ';
+const ANTES_DEL_TABLERO = 'Tablero: ';
+/** Cuánto tiene asegurado cada texto de un pin. Lo que uno no usa lo aprovechan los demás. */
+const LARGO_ASEGURADO = { titulo: 80, descripcion: 50, alternativo: 50, tablero: 35 };
+
+/**
+ * Todo lo que dice un pin, en un renglón: "Bad Bunny en París · a man in a black jacket · Tablero: Street style". Un texto que
+ * ya está adentro de otro no se repite, y un título larguísimo no se come al tablero.
+ */
+export function textosDePin(textos: TextosDePin): string {
+  const partes = (['titulo', 'descripcion', 'alternativo', 'tablero'] as const).map((campo) => ({
+    antes: campo === 'tablero' ? ANTES_DEL_TABLERO : '',
+    texto: limpiarTextoFicha(sinQuienLoSubio(textos[campo]), MAX_LARGO_TITULO_LOOK),
+    asegurado: LARGO_ASEGURADO[campo],
+  }));
+  const distintas = partes.filter(({ texto }, i) => {
+    const buscado = texto.toLowerCase();
+    return buscado !== '' && !partes.some((otra, j) => j !== i && otra.texto.toLowerCase().includes(buscado) && (otra.texto.length > texto.length || j < i));
+  });
+  const deSeparar = distintas.reduce((largo, { antes }) => largo + antes.length, 0) + ENTRE_TEXTOS.length * Math.max(0, distintas.length - 1);
+  let sobra = MAX_LARGO_TITULO_LOOK - deSeparar - distintas.reduce((largo, { texto, asegurado }) => largo + Math.min(texto.length, asegurado), 0);
+  return distintas
+    .map(({ antes, texto, asegurado }) => {
+      const deMas = Math.min(Math.max(0, texto.length - asegurado), sobra);
+      sobra -= deMas;
+      return antes + limpiarTextoFicha(texto, asegurado + deMas);
+    })
+    .join(ENTRE_TEXTOS);
+}
 
 interface FotoRevisada {
   candidata: CandidataLook;
-  claves: string[]; // lo que la identifica: dos fotos con una clave igual son la misma
-  dudosa: boolean;
+  claves: string[]; // ver clavesDeFoto
+  dudosa: boolean; // solo las de Google
+}
+
+/** La página de una foto; null si alguna de sus direcciones no sirve o no es una imagen quieta. */
+function paginaSiSirve(foto: FotoEncontrada): URL | null {
+  const [imagen, miniatura, pagina] = [foto.url, foto.miniatura, foto.paginaUrl].map(direccionDeLook);
+  if (!imagen || !miniatura || !pagina || ANIMADA_O_DIBUJO.test(imagen.pathname + imagen.search)) return null;
+  return pagina;
 }
 
 /**
- * Las que se le muestran a la IA: filtradas, sin repetir y mezclando los orígenes. Como mucho MAX_CANDIDATAS_LOOKS. Las de
- * título dudoso ("… outfit ideas") van al final, y solo si hay pocas seguras.
+ * Las que se le muestran a la IA: filtradas y sin repetir. Como mucho MAX_CANDIDATAS_LOOKS. Primero los pines que nombran a la
+ * persona, después las de Google (el respaldo, que siempre la nombra) y al final los pines que no nombran a nadie. Adentro de
+ * cada grupo manda el orden del buscador. Las de `yaEstan` no se repiten. Si Pinterest corrigió la consulta ("omar courts"),
+ * buscó otra cosa: de ahí solo sirven los pines que nombran a la persona.
  */
-export function prepararCandidatas(persona: DatosDePersona, resultados: readonly ResultadoDeBusqueda[]): CandidataLook[] {
+export function prepararCandidatas(
+  persona: DatosDePersona,
+  resultados: readonly ResultadoDeBusqueda[],
+  yaEstan: readonly CandidataLook[] = [],
+): CandidataLook[] {
   const deQuienEs = createFiltroDeTitulos(persona);
+  const deQuienEsElPin = createFiltroDePines(persona);
   const esDeFans = createFiltroDeCuentas(persona);
 
+  const armar = (foto: FotoEncontrada, pagina: URL, titulo: string): CandidataLook => ({
+    url: foto.url,
+    miniatura: foto.miniatura,
+    paginaUrl: foto.paginaUrl,
+    sitio: limpiarTextoFicha(foto.sitio, MAX_LARGO_SITIO_LOOK) || dominioDe(pagina),
+    titulo,
+  });
+
   /** null = no sirve. */
-  function revisar(foto: FotoEncontrada, origen: OrigenDeFotos): FotoRevisada | null {
-    const [imagen, miniatura, pagina] = [foto.url, foto.miniatura, foto.paginaUrl].map(direccionDeLook);
-    if (!imagen || !miniatura || !pagina) return null;
-    if (!(foto.alto >= ALTO_MINIMO_LOOK) || ANIMADA_O_DIBUJO.test(imagen.pathname + imagen.search)) return null;
-    if (foto.esProducto || esTienda(pagina)) return null;
-    const esDeInstagram = origen === 'instagram' || esDelDominio(pagina, 'instagram.com');
-    const veredicto = deQuienEs(foto.titulo, esDeInstagram);
+  function revisarDeGoogle(foto: FotoEncontrada): FotoRevisada | null {
+    const pagina = paginaSiSirve(foto);
+    if (!pagina || !(foto.alto >= ALTO_MINIMO_LOOK) || foto.esProducto || esTienda(pagina)) return null;
+    const veredicto = deQuienEs(foto.titulo, esDelDominio(pagina, 'instagram.com'));
     if (veredicto === 'no' || esDeFans(foto.titulo, cuentaDeInstagram(pagina))) return null;
     return {
-      candidata: {
-        url: foto.url,
-        miniatura: foto.miniatura,
-        paginaUrl: foto.paginaUrl,
-        sitio: limpiarTextoFicha(foto.sitio, MAX_LARGO_SITIO_LOOK) || dominioDe(pagina),
-        titulo: limpiarTextoFicha(foto.titulo, MAX_LARGO_TITULO_LOOK),
-      },
-      claves: [identidadDeImagen(imagen), foto.miniatura],
+      candidata: armar(foto, pagina, limpiarTextoFicha(sinQuienLoSubio(foto.titulo), MAX_LARGO_TITULO_LOOK)),
+      claves: clavesDeFoto(foto),
       dudosa: veredicto === 'quizas',
     };
   }
 
-  const revisadas = ORIGENES.map((origen) =>
+  /** null = no sirve. La página de un pin puede ser una tienda: que esté en venta lo dice el precio. */
+  function revisarPin(foto: FotoEncontrada): FotoRevisada | null {
+    const pagina = paginaSiSirve(foto);
+    const esBaja = foto.alto > 0 && foto.alto < ALTO_MINIMO_LOOK; // 0 = no se sabe
+    if (!pagina || esBaja || foto.esProducto || foto.esVideo) return null;
+    const veredicto = deQuienEsElPin(foto);
+    if (veredicto === 'no') return null;
+    const candidata: CandidataLook = { ...armar(foto, pagina, textosDePin(foto)), ...(veredicto === 'sin_nombre' ? { sinNombre: true } : {}) };
+    return { candidata, claves: clavesDeFoto(foto), dudosa: false };
+  }
+
+  const revisadas = (origen: OrigenDeFotos): FotoRevisada[] =>
     resultados
       .filter((resultado) => resultado.origen === origen)
-      .flatMap(({ fotos }) => fotos)
-      .flatMap((foto) => revisar(foto, origen) ?? []),
-  );
+      .flatMap(({ fotos, corregida }) =>
+        fotos.flatMap((foto) => (origen === 'google' ? revisarDeGoogle(foto) : revisarPin(foto)) ?? []).filter(({ candidata }) => !corregida || !candidata.sinNombre),
+      );
+  const pines = [...revisadas('pinterest'), ...revisadas('pinterest_2')];
+  const deGoogle = revisadas('google');
 
   const elegidas: CandidataLook[] = [];
-  const vistas = new Set<string>();
-  /** Una de cada origen por vuelta. Una repetida no le hace perder el turno: se prueba con la que sigue. */
-  function sumar(colas: FotoRevisada[][], hasta: number): void {
-    while (elegidas.length < hasta && colas.some((cola) => cola.length > 0)) {
-      for (const cola of colas) {
-        let siguiente = cola.shift();
-        while (siguiente && siguiente.claves.some((clave) => vistas.has(clave))) siguiente = cola.shift();
-        if (!siguiente || elegidas.length >= hasta) continue;
-        siguiente.claves.forEach((clave) => vistas.add(clave));
-        elegidas.push(siguiente.candidata);
-      }
+  const vistas = new Set(yaEstan.flatMap(clavesDeFoto));
+  function sumar(fotos: readonly FotoRevisada[], hasta: number): void {
+    for (const { candidata, claves } of fotos) {
+      if (elegidas.length >= hasta) return;
+      if (claves.some((clave) => vistas.has(clave))) continue;
+      claves.forEach((clave) => vistas.add(clave));
+      elegidas.push(candidata);
     }
   }
-  sumar(revisadas.map((fotos) => fotos.filter(({ dudosa }) => !dudosa)), MAX_CANDIDATAS_LOOKS);
-  sumar(revisadas.map((fotos) => fotos.filter(({ dudosa }) => dudosa)), SEGURAS_DE_SOBRA);
+  sumar(pines.filter(({ candidata }) => !candidata.sinNombre), MAX_CANDIDATAS_LOOKS);
+  sumar(deGoogle.filter(({ dudosa }) => !dudosa), MAX_CANDIDATAS_LOOKS);
+  sumar(deGoogle.filter(({ dudosa }) => dudosa), SEGURAS_DE_SOBRA);
+  sumar(pines.filter(({ candidata }) => candidata.sinNombre), MAX_CANDIDATAS_LOOKS);
   return elegidas;
 }
+
+/** En la tabla entran 100 elementos, y uno es el control de las búsquedas (ver store.ts). */
+export const MAX_CANDIDATAS_GUARDADAS = 99;
+
+const esMiniaturaDePin = ({ miniatura }: CandidataLook) => miniatura.startsWith('https://i.pinimg.com/');
+/** Los grupos de prepararCandidatas, en su orden. Las guardadas no dicen de qué búsqueda salieron: lo dice su miniatura. */
+const GRUPOS_DE_CANDIDATAS: readonly ((candidata: CandidataLook) => boolean)[] = [
+  (candidata) => !candidata.sinNombre && esMiniaturaDePin(candidata),
+  (candidata) => !candidata.sinNombre && !esMiniaturaDePin(candidata),
+  (candidata) => candidata.sinNombre === true,
+];
+
+/**
+ * Las que ya estaban y las nuevas, con los mismos grupos que prepararCandidatas. Adentro de cada uno van de a una, así la IA ve
+ * de las dos. Las que ya estaban quedan todas, porque alguien puede tener una elegida en su versión.
+ */
+export function unirCandidatas(yaEstan: readonly CandidataLook[], nuevas: readonly CandidataLook[]): CandidataLook[] {
+  const entran = nuevas.slice(0, Math.max(0, MAX_CANDIDATAS_GUARDADAS - yaEstan.length));
+  return GRUPOS_DE_CANDIDATAS.flatMap((esDelGrupo) => {
+    const [deAntes, deAhora] = [yaEstan.filter(esDelGrupo), entran.filter(esDelGrupo)];
+    const vueltas = Math.max(deAntes.length, deAhora.length);
+    return Array.from({ length: vueltas }, (_, i) => [...deAntes.slice(i, i + 1), ...deAhora.slice(i, i + 1)]).flat();
+  });
+}
+
+/** Primero las que eligió la IA para la ficha, en su orden, y después las demás. */
+export function primeroLosLooks(looks: readonly LookReferente[], candidatas: readonly CandidataLook[]): CandidataLook[] {
+  // Se comparan por la imagen y no por la dirección: al renovar las vencidas, la misma foto puede venir en otro tamaño.
+  const lugares = new Map(looks.map((look, lugar) => [clavesDeFoto(look)[0], lugar]));
+  const lugarDe = (candidata: CandidataLook) => lugares.get(clavesDeFoto(candidata)[0]) ?? looks.length;
+  return [...candidatas].sort((una, otra) => lugarDe(una) - lugarDe(otra));
+}
+
+/** Como se guarda y se muestra. El título queda afuera: sirvió para saber de quién es la foto. */
+export const aLook = ({ url, miniatura, paginaUrl, sitio }: CandidataLook): LookReferente => ({ url, miniatura, paginaUrl, sitio });

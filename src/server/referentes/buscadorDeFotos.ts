@@ -6,25 +6,35 @@
 /** Una foto tal como la encontró el proveedor, sin filtrar. Los textos y las direcciones son de terceros. */
 export interface FotoEncontrada {
   titulo: string;
+  // Lo demás que dice de ella un pin. Vacíos si no lo trae o si es de Google.
+  descripcion: string;
+  alternativo: string; // el texto para quien no ve la foto
+  tablero: string; // el nombre del tablero donde alguien la guardó
   paginaUrl: string;
   sitio: string; // "Pinterest"; vacío si no lo dice
   url: string; // la imagen original
   miniatura: string;
   ancho: number; // de la original, en píxeles; 0 = no se sabe
   alto: number;
-  esProducto: boolean; // está en venta
+  esProducto: boolean; // está en venta, o tiene precio
+  esVideo: boolean;
 }
 
-export interface ConsultaDeFotos {
-  texto: string;
-  soloVerticales: boolean;
+/** `siguiente` es lo que devolvió la página anterior de esa misma búsqueda; sin valor, la primera. */
+export type ConsultaDeFotos = { en: 'pinterest'; texto: string; siguiente?: string } | { en: 'google'; texto: string };
+
+export interface PaginaDeFotos {
+  fotos: FotoEncontrada[]; // en el orden del proveedor. Vacío = no encontró nada
+  siguiente: string | null; // para pedir la que sigue; null = no hay más
+  /** El proveedor corrigió la consulta y buscó otra cosa: lo que no nombre a la persona puede ser de cualquiera. */
+  corregida: boolean;
 }
 
 /**
  * - 'sin_cupo': se acabaron las búsquedas del mes o de la hora.
  * - 'clave': el proveedor no aceptó la clave.
- * - 'red': no contestó, o tardó demasiado.
- * - 'proveedor': contestó algo que no sirve.
+ * - 'red': no contestó, tardó demasiado o tuvo un problema suyo: más tarde puede andar.
+ * - 'proveedor': contestó algo que no sirve, o no aceptó lo que se le pidió.
  */
 export type MotivoBuscador = 'sin_cupo' | 'clave' | 'red' | 'proveedor';
 
@@ -40,8 +50,6 @@ export class BuscadorDeFotosError extends Error {
 }
 
 export interface BuscadorDeFotos {
-  /** Una búsqueda, en el orden del proveedor. Vacío = no encontró nada. Lanza BuscadorDeFotosError. */
-  buscar(consulta: ConsultaDeFotos): Promise<FotoEncontrada[]>;
-  /** Si una miniatura está en los servidores del proveedor. Solo se descargan esas. */
-  esMiniaturaPropia(url: string): boolean;
+  /** Una página: cada una gasta una búsqueda del cupo. Lanza BuscadorDeFotosError. */
+  buscar(consulta: ConsultaDeFotos): Promise<PaginaDeFotos>;
 }

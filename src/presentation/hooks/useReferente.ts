@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { container } from '../../core/di/container';
 import { esIdDeWikidata, type Referente } from '../../domain/entities/Referente';
+import { aplicarVersion } from '../../domain/services/versionReferente';
 import { misReferentesSnapshot } from '../state/misReferentes';
+import { useVersionDe } from '../state/versionesReferente';
 
 /** Los cargados a mano salen de la lista; los del buscador, de "mis referentes" o de su ficha (que ya quedó en memoria). */
 async function buscarPorId(id: string): Promise<Referente | null> {
@@ -11,8 +13,12 @@ async function buscarPorId(id: string): Promise<Referente | null> {
   return esIdDeWikidata(id) ? container.getFichaReferente.execute(id) : null;
 }
 
-/** Un referente por id, cargado a mano o del buscador (sin el match con el placard). null mientras carga, si no existe o sin id. */
+/**
+ * Un referente por id, cargado a mano o del buscador (sin el match con el placard), con el estilo de la versión de la cuenta si
+ * tiene. null mientras carga, si no existe o sin id.
+ */
 export function useReferente(id: string | null): Referente | null {
+  const version = useVersionDe(esIdDeWikidata(id) ? id : null);
   const [loaded, setLoaded] = useState<{ id: string; referente: Referente | null } | null>(null);
 
   useEffect(() => {
@@ -30,5 +36,6 @@ export function useReferente(id: string | null): Referente | null {
     };
   }, [id]);
 
-  return id !== null && loaded?.id === id ? loaded.referente : null;
+  const original = id !== null && loaded?.id === id ? loaded.referente : null;
+  return useMemo(() => original && aplicarVersion(original, version), [original, version]);
 }

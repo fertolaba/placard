@@ -1,4 +1,5 @@
-import { esMayorDeEdad, esOcupacionPublica, personaPublica, type EntidadWikidata, type NombresDeOcupacion } from './personas';
+import { esMayorDeEdad, personaPublica, type EntidadWikidata } from './personas';
+import type { NombresDeOcupacion } from './rubros';
 import { afirmacion, entidad, fecha, OCUPACIONES } from './testing/wikimediaDePrueba';
 
 const HOY = new Date('2026-12-28T15:00:00Z');
@@ -49,39 +50,6 @@ describe('mayor de edad', () => {
   });
 });
 
-describe('ocupación pública', () => {
-  it.each([
-    ['futbolista', 'association football player'],
-    ['', 'basketball player'],
-    ['modelo', 'model'],
-    ['fotomodelo', 'fashion model'],
-    ['disc-jockey', 'disc jockey'],
-    ['productor discográfico', 'record producer'],
-    ['director de orquesta', 'conductor'],
-    ['presentador de televisión', 'television presenter'],
-    ['piloto de automovilismo', 'racing automobile driver'],
-    ['luchador profesional', 'professional wrestler'],
-    ['celebridad de Internet', 'Internet celebrity'],
-    ['youtuber', 'YouTuber'],
-    ['seiyū', 'seiyū'],
-    ['bailarín', ''],
-  ])('sí: %s / %s', (es, en) => expect(esOcupacionPublica({ es, en })).toBe(true));
-
-  it.each([
-    ['político', 'politician'],
-    ['oficial militar', 'military officer'],
-    ['modelador', 'model maker'],
-    ['productor agropecuario', 'agricultural producer'],
-    ['conductor de tren', 'train driver'],
-    ['conductor de camión', 'truck driver'],
-    ['luchador por la libertad', 'freedom fighter'],
-    ['actor pornográfico', 'pornographic film actor'],
-    ['jugador', 'gambler'],
-    ['asesino en serie', 'serial killer'],
-    ['', ''],
-  ])('no: %s / %s', (es, en) => expect(esOcupacionPublica({ es, en })).toBe(false));
-});
-
 describe('personaPublica', () => {
   it('solo muestra personas, con una ocupación pública y un artículo en Wikipedia', () => {
     expect(revisar({})).toMatchObject({ id: 'Q1', nombre: 'Alguien', ocupacion: 'cantante' });
@@ -103,6 +71,30 @@ describe('personaPublica', () => {
       'rapero y productor discográfico',
     );
     expect(revisar({ P106: [entidad('Q3665646')] })?.ocupacion).toBe('basketball player'); // no tiene nombre en español
+  });
+
+  describe('al buscar', () => {
+    const buscar = (claims: NonNullable<EntidadWikidata['claims']>, es?: string, en?: string) =>
+      personaPublica({ ...persona(claims), descriptions: { ...(es ? { es: { value: es } } : {}), ...(en ? { en: { value: en } } : {}) } }, NOMBRES, HOY);
+
+    it('nombra solo las ocupaciones de los tres rubros, primero la que decidió; la que va a la IA no cambia', () => {
+      const johnson = { P106: [entidad('Q937857'), entidad('Q183945'), entidad('Q10798782'), entidad('Q82955')] };
+      expect(buscar(johnson, 'actor y exfutbolista estadounidense')).toMatchObject({
+        ocupacion: 'futbolista y productor discográfico',
+        busqueda: { rubro: 'actor', ocupacion: 'actor y productor discográfico' },
+      });
+    });
+
+    it('un futbolista puede tener ficha, pero no aparece', () => {
+      expect(buscar({ P106: [entidad('Q937857')] }, 'futbolista argentino')).toMatchObject({ ocupacion: 'futbolista', busqueda: null });
+      expect(buscar({ P106: [entidad('Q4610556'), entidad('Q937857')] }, 'futbolista inglés')).toMatchObject({ busqueda: null });
+    });
+
+    it('sabe si tiene artículo en los dos idiomas', () => {
+      expect(revisar({})?.enDosIdiomas).toBe(false);
+      const enLosDos = { ...persona({}), sitelinks: { eswiki: { title: 'Alguien' }, enwiki: { title: 'Someone' } } };
+      expect(personaPublica(enLosDos, NOMBRES, HOY)?.enDosIdiomas).toBe(true);
+    });
   });
 
   it.each([

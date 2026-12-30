@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ESTILO_OUTFIT, esIdDeWikidata, type Referente } from '../../domain/entities/Referente';
 import { calcularMatch } from '../../domain/services/calcularMatch';
+import { aplicarVersion } from '../../domain/services/versionReferente';
 import { FichaCreditos } from '../components/FichaCreditos';
 import { FichaPlaceholder } from '../components/FichaPlaceholder';
 import { FormGroup } from '../components/FormGroup';
@@ -17,21 +18,22 @@ import { SaveButton } from '../components/SaveButton';
 import { StateMessage } from '../components/StateMessage';
 import { Toast } from '../components/Toast';
 import { useAnnouncement } from '../hooks/useAnnouncement';
+import { useAviso } from '../hooks/useAviso';
 import { useFichaReferente } from '../hooks/useFichaReferente';
 import { useReferentes } from '../hooks/useReferentes';
 import { toggleReferenteGuardado, useReferentesGuardados } from '../hooks/useReferentesGuardados';
 import { descripcionDeClave } from '../referentes/claves';
 import { fotoDeParametro } from '../referentes/fotoReferente';
-import { avisoDeCambio, ETIQUETA_ACCION, mensajeDeCambio, MENSAJES_FICHA } from '../referentes/mensajes';
+import { avisoDeArmar, avisoDeCambio, ETIQUETA_ACCION, mensajeDeCambio, MENSAJES_FICHA } from '../referentes/mensajes';
 import { useFotosPropias } from '../state/fotosPropias';
 import { useLooksReferente } from '../state/looksReferente';
 import { agregarMiReferente, quitarMiReferente } from '../state/misReferentes';
+import { useVersionPersonal } from '../state/versionesReferente';
 import { makeStyles } from '../theme/makeStyles';
 import { useTheme } from '../theme/ThemeProvider';
 
 const MAX_CONTENT_WIDTH = 480;
 const SIDE_PADDING = 20;
-const AVISO_MS = 4000;
 /** Si la ficha se rehace mientras se mira, lo que se está viendo no se corre aunque cambie el alto de lo de arriba. */
 const MISMO_LUGAR = { minIndexForVisible: 0 };
 
@@ -48,14 +50,17 @@ export function ReferenteDetailScreen() {
   // Los del buscador que todavía no están en la lista: su ficha se pide aparte y, si nadie la pidió antes, se arma ahora.
   const delBuscador = esIdDeWikidata(id);
   const { referente: fichaPedida, agregado, motivo, reintentar } = useFichaReferente(delBuscador ? id : null);
+  // La versión que armó la cuenta con las fotos que eligió. Se aplica al mostrar: `ficha` es siempre la original.
+  const { version, sePuedeElegir, armando: armandoVersion, fallida } = useVersionPersonal(delBuscador ? id : null);
   // Recién con la ficha: si es nueva, sus fotos se eligen en ese mismo pedido. Al elegirlas la ficha puede rehacerse.
-  const looks = useLooksReferente(fichaPedida ? id : null);
+  const looks = useLooksReferente(fichaPedida ? id : null, version);
   const ficha = looks.estado.ficha ?? fichaPedida;
-  const enLista = items.find(({ referente }) => referente.id === id);
-  const item = useMemo(
-    () => enLista ?? (ficha ? { referente: ficha, match: calcularMatch(ficha, garments) } : undefined),
-    [enLista, ficha, garments],
-  );
+  const enLista = items.find(({ referente }) => referente.id === id); // ya viene con su versión
+  const item = useMemo(() => {
+    if (enLista || !ficha) return enLista;
+    const referente = aplicarVersion(ficha, version);
+    return { referente, match: calcularMatch(referente, garments) };
+  }, [enLista, ficha, version, garments]);
   const armando = delBuscador && !agregado && motivo === null && status !== 'error' && (ficha === null || status === 'loading');
   const [seArmo, setSeArmo] = useState(false); // la ficha viene de su placeholder
   if (armando && !seArmo) setSeArmo(true);
@@ -75,20 +80,26 @@ export function ReferenteDetailScreen() {
     volver: goBack,
   };
 
-  const [aviso, setAviso] = useState<string | null>(null);
+  const { aviso, avisar } = useAviso();
+
+  // Si se cerró "Elegir fotos" y después falló, se dice acá. Con esa pantalla abierta, lo dice ella.
+  const navigation = useNavigation();
+  const yaVista = useRef(fallida);
   useEffect(() => {
-    if (!aviso) return;
-    const timer = setTimeout(() => setAviso(null), AVISO_MS);
-    return () => clearTimeout(timer);
-  }, [aviso]);
+    if (fallida === yaVista.current) return;
+    yaVista.current = fallida;
+    if (fallida && navigation.isFocused()) avisar(avisoDeArmar(fallida.motivo));
+  }, [fallida, navigation, avisar]);
 
   const cambiarMiReferente = async (referente: Referente) => {
     const cambio = agregado ? 'quitar' : 'agregar';
     if (!agregado) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-    setAviso(avisoDeCambio(cambio, referente.nombre));
+    avisar(avisoDeCambio(cambio, referente.nombre));
     const problema = await (agregado ? quitarMiReferente(referente.id) : agregarMiReferente(referente));
-    if (problema) setAviso(mensajeDeCambio(cambio, problema));
+    if (problema) avisar(mensajeDeCambio(cambio, problema));
   };
+
+  const elegirFotos = () => router.push({ pathname: '/elegir-fotos/[id]', params: { id, nombre: item?.referente.nombre ?? '' } });
 
   const armarLook = () => {
     if (!item) return;
@@ -109,12 +120,12 @@ export function ReferenteDetailScreen() {
           <Ionicons name="chevron-back" size={22} color={colors.link} />
           <Text style={styles.backLabel}>Atrás</Text>
         </Pressable>
-        {item && delBuscador && !falla && (
+        {item && ficha && delBuscador && !falla && (
           <MiReferenteButton
             nombre={item.referente.nombre}
             agregado={agregado}
             color={colors.link}
-            onPress={() => void cambiarMiReferente(item.referente)}
+            onPress={() => void cambiarMiReferente(ficha)} // la original: "mis referentes" no guarda versiones
           />
         )}
         {item && !delBuscador && (
@@ -180,8 +191,11 @@ export function ReferenteDetailScreen() {
                 sidePadding={SIDE_PADDING}
                 propias={fotosPropias}
                 looks={looks}
+                version={version ?? null}
+                armando={armandoVersion}
+                onElegir={sePuedeElegir && !looks.estado.cargando ? elegirFotos : null} // mientras la IA elige, todavía no están
                 yaEsperaba={seArmo}
-                onAviso={setAviso}
+                onAviso={avisar}
               />
 
               <Text style={styles.sectionTitle} accessibilityRole="header">
@@ -212,7 +226,7 @@ export function ReferenteDetailScreen() {
               <Text style={styles.notice}>Estilo orientativo: es una interpretación, no una lista oficial de lo que usa.</Text>
               <FichaCreditos referente={item.referente} />
             </ScrollView>
-            {aviso ? <Toast message={aviso} /> : null}
+            {aviso ? <Toast key={aviso.vez} message={aviso.texto} /> : null}
           </View>
 
           <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>

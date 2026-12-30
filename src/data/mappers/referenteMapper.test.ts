@@ -1,6 +1,6 @@
 import { MAX_LARGO_URL_LOOK } from '../../domain/entities/Referente';
 import type { FilaReferente } from '../../server/referentes/contract';
-import { fromFilaReferente, fromLooks, fromResultadoReferente } from './referenteMapper';
+import { fromCandidatas, fromFilaReferente, fromFilaVersion, fromLooks, fromResultadoReferente } from './referenteMapper';
 
 const FILA: FilaReferente = {
   wikidata_id: 'Q44333953',
@@ -94,18 +94,19 @@ describe('fromFilaReferente', () => {
   });
 });
 
+const LOOK = {
+  url: 'https://i.pinimg.com/originals/a.jpg',
+  miniatura: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:a',
+  paginaUrl: 'https://www.pinterest.com/pin/1/',
+  sitio: 'Pinterest',
+};
+const OTRO = { ...LOOK, url: 'https://www.gq.com/b.jpg', sitio: 'GQ' };
+
 describe('fromLooks', () => {
-  const LOOK = {
-    url: 'https://i.pinimg.com/originals/a.jpg',
-    miniatura: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:a',
-    paginaUrl: 'https://www.pinterest.com/pin/1/',
-    sitio: 'Pinterest',
-  };
   const conCambios = (cambios: Record<string, unknown>) => fromLooks([{ ...LOOK, ...cambios }]);
 
   it('trae las fotos completas, en el mismo orden y sin nada de más', () => {
-    const otra = { ...LOOK, url: 'https://www.gq.com/b.jpg', sitio: 'GQ' };
-    expect(fromLooks([LOOK, { ...otra, titulo: 'No se guarda' }])).toEqual([LOOK, otra]);
+    expect(fromLooks([LOOK, { ...OTRO, titulo: 'No se guarda' }])).toEqual([LOOK, OTRO]);
   });
 
   it('la que no trae todo, o no es https, se descarta y las demás quedan', () => {
@@ -129,8 +130,42 @@ describe('fromLooks', () => {
   it('los viejos, de Commons, no se muestran; la repetida va una sola vez, y sin una lista no hay fotos', () => {
     const deCommons = { url: 'https://upload.wikimedia.org/A.jpg', autor: 'Ana', licencia: 'CC BY 2.0', paginaUrl: 'https://commons.wikimedia.org/wiki/File:A.jpg' };
     expect(fromLooks([deCommons])).toEqual([]);
-    expect(fromLooks([LOOK, { ...LOOK, sitio: 'Otro' }])).toEqual([LOOK]);
+    expect(fromLooks([LOOK, OTRO, { ...LOOK, sitio: 'Otro' }])).toEqual([LOOK, OTRO]);
     for (const raw of [null, undefined, {}, 'x']) expect(fromLooks(raw)).toEqual([]);
+  });
+});
+
+describe('fromCandidatas', () => {
+  it('cada una con su id, en el mismo orden; la que no trae todo, o repetida, se descarta', () => {
+    const raw = [{ ...OTRO, id: 'b1' }, { ...LOOK, id: 'a1', titulo: 'No se muestra' }, LOOK, { ...LOOK, id: 7 }, { id: 'c1' }, { ...OTRO, id: 'b2' }, null];
+    expect(fromCandidatas(raw)).toEqual([{ id: 'b1', ...OTRO }, { id: 'a1', ...LOOK }]);
+    expect(fromCandidatas(undefined)).toEqual([]);
+  });
+});
+
+describe('fromFilaVersion', () => {
+  const VERSION = { ...FILA, looks: [OTRO, LOOK] };
+
+  it('trae las fotos en su orden y el mismo estilo que tendría esa fila en el catálogo; nada de quién es', () => {
+    const version = fromFilaVersion(VERSION)!;
+    expect(Object.keys(version).sort()).toEqual(['estilo', 'looks', 'referenteId']);
+    expect(version).toMatchObject({ referenteId: FILA.wikidata_id, looks: [OTRO, LOOK] });
+    expect(fromFilaReferente(FILA)).toMatchObject(version.estilo);
+    expect(Object.keys(version.estilo).sort()).toEqual(
+      ['claves', 'estilo', 'etiquetas', 'formality', 'formalityRange', 'graphics', 'paleta', 'prendasClave', 'resumen'],
+    );
+  });
+
+  it('lo que no se sabe queda sin dato', () => {
+    const { estilo } = fromFilaVersion({ ...VERSION, formalidad: null, formalidad_min: null, formalidad_max: null, tolerancia_estampas: null })!;
+    for (const campo of ['formality', 'formalityRange', 'graphics']) expect(estilo).not.toHaveProperty(campo);
+  });
+
+  it('una que no sirve se descarta: vale la del catálogo', () => {
+    for (const cambios of [{ wikidata_id: 'drake' }, { looks: [] }, { looks: null }, { estilo: 'Gótico' }, { paleta: [] }, { prendas: null }]) {
+      expect(fromFilaVersion({ ...VERSION, ...cambios })).toBeNull();
+    }
+    expect(fromFilaVersion(undefined)).toBeNull();
   });
 });
 

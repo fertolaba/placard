@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useAnnouncement } from '../hooks/useAnnouncement';
+import { useEsperaLarga } from '../hooks/useEsperaLarga';
 import { usePulso } from '../hooks/usePulso';
-import { BUSCANDO_LOOKS } from '../referentes/mensajes';
+import { BUSCANDO_LOOKS, ESPERA_LARGA } from '../referentes/mensajes';
 import { makeStyles } from '../theme/makeStyles';
 import { useTheme } from '../theme/ThemeProvider';
 import { initials } from '../../core/utils/initials';
@@ -11,9 +12,7 @@ import { LooksEnEspera } from './looks/LookEnEspera';
 import { ReferenteHero } from './ReferenteHero';
 
 const SIDE_PADDING = 20; // como en ReferenteDetailScreen
-const ESPERA_LARGA_MS = 12_000;
 const ARMANDO = 'Armando su estilo…';
-const ESPERA_LARGA = 'Seguimos en eso. Puede tardar hasta un minuto.';
 
 interface Props {
   referenteId: string;
@@ -28,11 +27,7 @@ export function FichaPlaceholder({ referenteId, nombre, foto, conLooks }: Props)
   const { colors } = useTheme();
   const pulso = usePulso();
 
-  const [esperaLarga, setEsperaLarga] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setEsperaLarga(true), ESPERA_LARGA_MS);
-    return () => clearTimeout(timer);
-  }, []);
+  const esperaLarga = useEsperaLarga(true);
   const mensaje = esperaLarga ? ESPERA_LARGA : ARMANDO;
   // Los dibujos no se leen: los looks se nombran acá, una sola vez.
   const [alEntrar] = useState(conLooks ? `${ARMANDO} ${BUSCANDO_LOOKS}` : ARMANDO);

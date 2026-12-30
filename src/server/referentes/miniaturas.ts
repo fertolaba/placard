@@ -1,10 +1,10 @@
 /**
- * Las miniaturas que mira la IA. Las direcciones llegan de afuera: solo se baja lo que está en los servidores del buscador,
- * también si redirige, y con topes de peso y de tiempo.
+ * Las miniaturas que mira la IA. Las direcciones llegan de afuera: solo se baja lo que está en los servidores permitidos (los
+ * del buscador y el de las imágenes de Pinterest), también si redirige, y con topes de peso y de tiempo.
  */
 import type { MiniaturaLook } from './contract';
 
-const DESCARGAS_A_LA_VEZ = 6;
+const DESCARGAS_A_LA_VEZ = 10;
 const TIEMPO_POR_MINIATURA_MS = 5_000;
 export const MAX_BYTES_MINIATURA = 400_000;
 /** De a cuántos bytes se pasa a texto: con todos juntos, JavaScript se queda sin lugar para los parámetros. */
@@ -18,7 +18,7 @@ const FORMATOS_DE_MINIATURA: Record<string, MiniaturaLook['mime']> = {
 };
 
 export interface OpcionesMiniaturas {
-  /** Si esa dirección es de los servidores del buscador. Las demás no se bajan. */
+  /** Si esa dirección es de un servidor permitido. Las demás no se bajan. */
   esPropia: (direccion: string) => boolean;
   /** Cuánto tiempo hay para todas. Las que no llegan quedan sin bajar. */
   quedanMs: number;
@@ -63,7 +63,7 @@ async function leerConTope(cuerpo: ReadableStream<Uint8Array>): Promise<Uint8Arr
   }
 }
 
-/** Sigue una sola redirección, y solo a otro servidor del buscador. null = lleva a otro lado. */
+/** Sigue una sola redirección, y solo a otro servidor permitido. null = lleva a otro lado. */
 async function pedirSinSalir(direccion: string, signal: AbortSignal, { esPropia, fetchImpl = fetch }: OpcionesMiniaturas): Promise<Response | null> {
   const respuesta = await fetchImpl(direccion, { redirect: 'manual', signal });
   const destino = respuesta.status >= 300 && respuesta.status < 400 ? respuesta.headers.get('location') : null;

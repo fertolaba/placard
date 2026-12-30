@@ -1,14 +1,15 @@
 import type { FotoEncuadrada } from '../../data/seed/referenteImages';
 import type { LookReferente } from '../../domain/entities/Referente';
 import type { EstadoFotosPropias, FotoPropiaVista } from '../state/fotosPropias';
-import type { VersionDeLook, VistaDeLugares } from './lugaresDeLooks';
+import type { EstadoLooks } from '../state/looksReferente';
+import type { VersionDeLook } from './lugaresDeLooks';
 
 export type TarjetaDeLooks =
   | { tipo: 'propia'; clave: string; foto: FotoPropiaVista }
   | { tipo: 'proyecto'; clave: string; miniatura: FotoEncuadrada; original: number }
   | { tipo: 'web'; clave: string; look: LookReferente; version: VersionDeLook }
   | { tipo: 'espera'; clave: string } // todavía está llegando
-  | { tipo: 'caidas'; clave: string } // no cargó ninguna de las de la web: ofrece reintentar
+  | { tipo: 'caidas'; clave: string; revisarInternet: boolean } // no se pudo mostrar ninguna de las de la web: ofrece reintentar
   | { tipo: 'sumar'; clave: string };
 
 export type VistaDeLooks =
@@ -23,7 +24,7 @@ const EN_ESPERA = Array.from({ length: TARJETAS_EN_ESPERA }, (_, index): Tarjeta
 interface Fotos {
   propias: EstadoFotosPropias;
   proyecto: { looks: readonly number[]; lookThumbs: readonly FotoEncuadrada[] }; // las de los cargados a mano
-  web: VistaDeLugares & { cargando: boolean }; // las de los del buscador
+  web: Omit<EstadoLooks, 'ficha'>; // las de los del buscador
 }
 
 /** Qué se ve en "Looks": las fotos propias, las del referente y la tarjeta de sumar, en ese orden. */
@@ -37,11 +38,15 @@ export function vistaDeLooks({ propias, proyecto, web }: Fotos): VistaDeLooks {
     })),
     ...web.lugares.map(({ look, version }): TarjetaDeLooks => ({ tipo: 'web', clave: look.url, look, version })),
   ];
-  if (web.todasCaidas) delReferente.push({ tipo: 'caidas', clave: 'caidas' });
+  if (web.todasCaidas || web.falla) {
+    // Si lo que falló es la búsqueda, el internet del teléfono no tiene nada que ver.
+    delReferente.push({ tipo: 'caidas', clave: 'caidas', revisarInternet: web.todasCaidas || web.falla?.motivo === 'sin-conexion' });
+  }
 
   // Sin el SQL no se pueden sumar fotos, y mientras no se sepa tampoco se ofrece.
   if (propias.fase === 'no-disponible' || (propias.fase === 'cargando' && delReferente.length > 0)) {
-    return delReferente.length > 0 ? { tipo: 'carrusel', tarjetas: delReferente, seSabeQueVa: true } : { tipo: 'nada' };
+    const tarjetas = web.reintentando ? [...delReferente, ...EN_ESPERA] : delReferente; // la sección ya estaba: no desaparece mientras tanto
+    return tarjetas.length > 0 ? { tipo: 'carrusel', tarjetas, seSabeQueVa: true } : { tipo: 'nada' };
   }
   if (propias.fase === 'cargando') return { tipo: 'carrusel', tarjetas: EN_ESPERA, seSabeQueVa: false };
 

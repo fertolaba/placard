@@ -32,7 +32,8 @@ const FICHA = {
   formalidad_max: 'casual',
   estampas: 'solo-liso',
 };
-const SELECCION = { revision: [1, 2, 3, 4, 5].map((foto) => nota(foto)), elegidas: [3, 1, 5], ficha: FICHA };
+/** La 2 y la 4 no pueden entrar: así lo elegido es lo único que queda. */
+const SELECCION = { revision: [nota(1), nota(2, { resultado: 'grupo' }), nota(3), nota(4, { resultado: 'tapa' }), nota(5)], elegidas: [3, 1, 5], ficha: FICHA };
 
 type Reply = { status: number; body: unknown } | 'red';
 const responde = (text: string, finishReason = 'STOP'): Reply => ({ status: 200, body: { candidates: [{ content: { parts: [{ text }] }, finishReason }] } });
@@ -95,15 +96,17 @@ describe('createElegirLooksYFicha', () => {
   });
 
   it('ninguna sirve: sin looks ni ficha, sin insistir', async () => {
-    const { elegir, pedidos } = preparar([responde(JSON.stringify({ ...SELECCION, elegidas: [], ficha: null }))]);
+    const revision = SELECCION.revision.map((una) => ({ ...una, resultado: 'texto_o_collage' }));
+    const { elegir, pedidos } = preparar([responde(JSON.stringify({ revision, elegidas: [], ficha: null }))]);
     expect(await elegir(PERSONA, CANDIDATAS)).toEqual({ elegidas: [], ficha: null });
     expect(pedidos).toHaveLength(1);
   });
 
-  it('con menos de 3 buenas, ficha null y las elegidas igual', async () => {
-    const revision = [nota(1), nota(2), nota(3, { encuadre: 'retrato' })];
-    const { elegir } = preparar([responde(JSON.stringify({ revision, elegidas: [1, 2, 3], ficha: FICHA }))]);
-    expect(await elegir(PERSONA, CANDIDATAS)).toEqual({ elegidas: [0, 1], ficha: null });
+  it('si eligió pocas completa con las que nombran a la persona y no con una anónima mala, y la ficha no las cuenta', async () => {
+    const revision = [nota(1), nota(2), nota(3, { encuadre: 'recortado' }), nota(4, { resultado: 'otra_persona' }), nota(5, { resultado: 'mala_calidad' })];
+    const conUnaSinNombre = CANDIDATAS.map((candidata, lugar) => (lugar === 4 ? { ...candidata, sinNombre: true as const } : candidata));
+    const { elegir } = preparar([responde(JSON.stringify({ revision, elegidas: [1, 2], ficha: FICHA }))]);
+    expect(await elegir(PERSONA, conUnaSinNombre)).toEqual({ elegidas: [0, 1, 2], ficha: null });
   });
 
   it('si la ficha no alcanza, los looks quedan igual', async () => {
@@ -114,16 +117,21 @@ describe('createElegirLooksYFicha', () => {
   it.each([
     ['promptFeedback', { status: 200, body: { promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } } }],
     ['finishReason', { status: 200, body: { candidates: [{ finishReason: 'SAFETY' }] } }],
-  ] as [string, Reply][])('un bloqueo de Gemini (%s) es "ninguna sirve"', async (_, reply) => {
+  ] as [string, Reply][])('un bloqueo de Gemini (%s) no deja los looks vacíos: van las primeras que nombran a la persona', async (_, reply) => {
+    const candidatas = Array.from({ length: 10 }, (_v, lugar) => ({ ...CANDIDATAS[0], ...(lugar < 2 ? { sinNombre: true as const } : {}) }));
     const { elegir, pedidos } = preparar([reply]);
-    expect(await elegir(PERSONA, CANDIDATAS)).toEqual({ elegidas: [], ficha: null });
+    expect(await elegir(PERSONA, candidatas)).toEqual({ elegidas: [2, 3, 4, 5, 6, 7], ficha: null });
     expect(pedidos).toHaveLength(1);
+    // Si ninguna la nombra, van igual las primeras.
+    const sinNombre = candidatas.map((candidata) => ({ ...candidata, sinNombre: true as const }));
+    expect(await preparar([reply]).elegir(PERSONA, sinNombre)).toEqual({ elegidas: [0, 1, 2, 3, 4, 5], ficha: null });
   });
 
   it.each([
     ['cortada', '{"revision":[],"elegidas":[1,'],
     ['sin las elegidas', '{"revision":[],"ficha":null}'],
     ['sin la revisión', '{"elegidas":[1,2,3],"ficha":null}'],
+    ['sin ninguna foto revisada', '{"revision":[],"elegidas":[],"ficha":null}'],
     ['con números que no existen', JSON.stringify({ ...SELECCION, elegidas: [40, 41] })],
   ])('una respuesta %s lanza un error: no es lo mismo que "ninguna sirve"', async (_, text) => {
     const error = await preparar([responde(text)]).elegir(PERSONA, CANDIDATAS).catch((e: unknown) => e);
@@ -183,7 +191,7 @@ describe('createElegirLooksYFicha', () => {
     }
   });
 
-  it('ni la clave, ni el prompt, ni el nombre, ni los títulos, ni la respuesta salen en los logs o en los errores', async () => {
+  it('ni la clave, ni el prompt, ni el nombre, ni los textos, ni la respuesta salen en los logs o en los errores', async () => {
     const suspendida: Reply = { status: 403, body: { error: { code: 403, status: 'PERMISSION_DENIED', message: `Consumer 'api_key:${CLAVE}' has been suspended.` } } };
     const { elegir, pedidos } = preparar([saturado(), suspendida], { apiKey: ` ${CLAVE}\n` });
     const error = (await elegir(PERSONA, CANDIDATAS).catch((e: unknown) => e)) as GeminiApiError;
@@ -197,7 +205,7 @@ describe('createElegirLooksYFicha', () => {
   });
 
   it('la respuesta más larga, con todas las candidatas anotadas, no llega a 2.000 tokens', () => {
-    const revision = Array.from({ length: MAX_CANDIDATAS_LOOKS }, (_, index) => nota(index + 1, { ropa: 'campera negra, jean celeste', resultado: 'texto_o_collage' }));
+    const revision = Array.from({ length: MAX_CANDIDATAS_LOOKS }, (_, index) => nota(index + 1, { ropa: 'campera negra, jean', encuadre: 'recortado', resultado: 'texto_o_collage' }));
     const respuesta = JSON.stringify({ ...SELECCION, revision });
     expect(respuesta.length / 3).toBeLessThan(2_000); // unos 3 caracteres por token en un JSON en español
   });

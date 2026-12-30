@@ -17,7 +17,16 @@ export interface PersonaDePrueba {
   ocupaciones?: string[]; // ids de OCUPACIONES
   genero?: string;
   foto?: FotoDePrueba;
+  /** Las líneas que la describen, en Wikipedia y en Wikidata. Sin valor, una que no dice a qué se dedica. */
+  descripcion?: string;
+  descripcionEn?: string;
+  /** El título de su artículo, si no es su nombre: "Rosalía (cantante)". */
+  titulo?: string;
+  /** Los otros nombres con los que Wikipedia llega a su artículo. */
+  redirecciones?: string[];
   sinArticulo?: boolean;
+  enIngles?: boolean; // tiene artículo también en inglés
+  lecturas?: number; // de su artículo, en cada Wikipedia que lo devuelve. Sin valor, no vienen: a la de verdad le pasa seguido
   esPersona?: boolean;
 }
 
@@ -49,15 +58,26 @@ export function fecha(texto: string, rank?: string) {
   return afirmacion({ time: `+${anio}-${mes}-${dia}T00:00:00Z`, precision }, rank);
 }
 
+const tituloDe = ({ titulo, nombre }: PersonaDePrueba) => titulo ?? nombre;
 const archivoDe = (persona: PersonaDePrueba) => `${persona.nombre} foto.jpg`;
+
+function toDescripciones({ nombre, descripcion, descripcionEn }: PersonaDePrueba) {
+  const en = descripcionEn === undefined ? {} : { en: { language: 'en', value: descripcionEn } };
+  // Como la de verdad: sin una en español, ahí va la de inglés y dice en qué idioma está.
+  if (descripcion === undefined && descripcionEn !== undefined) return { es: { language: 'en', value: descripcionEn }, ...en };
+  return { es: { language: 'es', value: descripcion ?? `descripción de ${nombre}` }, ...en };
+}
 
 function toEntidad(persona: PersonaDePrueba) {
   return {
     id: persona.id,
     labels: { es: { language: 'es', value: persona.nombre }, en: { language: 'en', value: persona.nombre } },
     aliases: { es: (persona.alias ?? []).map((value) => ({ language: 'es', value })) },
-    descriptions: { es: { language: 'es', value: `descripción de ${persona.nombre}` } },
-    sitelinks: persona.sinArticulo ? {} : { eswiki: { site: 'eswiki', title: persona.nombre } },
+    descriptions: toDescripciones(persona),
+    sitelinks: {
+      ...(persona.sinArticulo ? {} : { eswiki: { site: 'eswiki', title: tituloDe(persona) } }),
+      ...(persona.enIngles ? { enwiki: { site: 'enwiki', title: tituloDe(persona) } } : {}),
+    },
     claims: {
       P31: [entidad(persona.esPersona === false ? 'Q482994' : 'Q5')],
       P21: [entidad(persona.genero ?? 'Q6581097')],
@@ -100,16 +120,46 @@ export interface MundoDePrueba {
   en?: string[];
   /** Los pedidos que fallan, por sitio ("es.wikipedia.org"). */
   caidos?: string[];
+  /** Cuánto tarda en contestar cada sitio, en milisegundos. Sin valor, enseguida. */
+  demoras?: Record<string, number>;
 }
 
 export interface PedidoDePrueba {
   sitio: string;
   parametros: URLSearchParams;
   headers: Record<string, string>;
+  /** Cuándo salió y cuándo terminó, en el orden en que pasaron las cosas. Sin fin = no terminó. */
+  inicio: number;
+  fin?: number;
+  cortado?: boolean;
 }
 
-export function crearWikimediaDePrueba({ personas, es = personas.map(({ id }) => id), en = [], caidos = [] }: MundoDePrueba) {
+/** Cuántos pedidos hubo que esperar uno detrás del otro: la cadena más larga de los que no se superponen. */
+export function pasosSeguidos(pedidos: readonly PedidoDePrueba[]): number {
+  let pasos = 0;
+  let libre = -1;
+  for (const { inicio, fin = Infinity } of [...pedidos].sort((a, b) => (a.fin ?? Infinity) - (b.fin ?? Infinity))) {
+    if (inicio <= libre) continue;
+    pasos += 1;
+    libre = fin;
+  }
+  return pasos;
+}
+
+const dormir = (ms: number, signal: AbortSignal | null | undefined) =>
+  new Promise<void>((resolve, reject) => {
+    const reloj = setTimeout(resolve, ms);
+    const cortar = () => {
+      clearTimeout(reloj);
+      reject(new DOMException('This operation was aborted', 'AbortError'));
+    };
+    if (signal?.aborted) cortar();
+    signal?.addEventListener('abort', cortar);
+  });
+
+export function crearWikimediaDePrueba({ personas, es = personas.map(({ id }) => id), en = [], caidos = [], demoras = {} }: MundoDePrueba) {
   const pedidos: PedidoDePrueba[] = [];
+  let momento = 0;
   const porId = new Map(personas.map((persona) => [persona.id, persona]));
 
   const contestar = (sitio: string, parametros: URLSearchParams): unknown => {
@@ -127,8 +177,9 @@ export function crearWikimediaDePrueba({ personas, es = personas.map(({ id }) =>
       };
     }
     if (sitio === 'www.wikidata.org') {
+      // Como la de verdad: por un solo id que no existe rechaza el pedido entero, y dice cuál es.
       const falta = ids.find((id) => !porId.has(id));
-      if (falta) return { error: { code: 'no-such-entity', info: `Could not find an entity with the ID "${falta}".` } };
+      if (falta) return { error: { code: 'no-such-entity', info: `Could not find an entity with the ID "${falta}".`, id: falta } };
       return { entities: Object.fromEntries(ids.map((id) => [id, toEntidad(porId.get(id)!)])) };
     }
     if (sitio === 'commons.wikimedia.org') {
@@ -137,15 +188,33 @@ export function crearWikimediaDePrueba({ personas, es = personas.map(({ id }) =>
     }
     if (parametros.get('prop') === 'extracts') return { query: { pages: [{ extract: `Resumen de ${parametros.get('titles')}.` }] } };
     // La búsqueda contesta desordenada: el orden está en "index".
-    const encontrados = sitio.startsWith('es.') ? es : en;
-    const pages = encontrados.map((id, index) => ({ title: id, index: index + 1, pageprops: { wikibase_item: id } }));
-    return pages.length === 0 ? { batchcomplete: true } : { query: { pages: pages.reverse() } };
+    const enEspanol = sitio.startsWith('es.');
+    const encontrados = (enEspanol ? es : en).map((id) => porId.get(id)!);
+    const pages = encontrados.map((persona, index) => ({
+      title: tituloDe(persona),
+      index: index + 1,
+      pageprops: { wikibase_item: persona.id },
+      description: enEspanol ? persona.descripcion : persona.descripcionEn,
+      ...(persona.lecturas === undefined ? {} : { pageviews: { '2026-12-26': persona.lecturas, '2026-12-27': null } }),
+    }));
+    const redirects = encontrados.flatMap((persona, i) => (persona.redirecciones ?? []).map((from) => ({ index: i + 1, from, to: tituloDe(persona) })));
+    if (pages.length === 0) return { batchcomplete: true };
+    return { query: { ...(redirects.length > 0 ? { redirects } : {}), pages: pages.reverse() } };
   };
 
   const fetchImpl = (async (url: string, init?: RequestInit) => {
     const { hostname, searchParams } = new URL(url);
-    pedidos.push({ sitio: hostname, parametros: searchParams, headers: { ...(init?.headers as Record<string, string>) } });
-    if (caidos.includes(hostname)) throw new TypeError('fetch failed');
+    const pedido: PedidoDePrueba = { sitio: hostname, parametros: searchParams, headers: { ...(init?.headers as Record<string, string>) }, inicio: ++momento };
+    pedidos.push(pedido);
+    try {
+      if (demoras[hostname]) await dormir(demoras[hostname], init?.signal);
+      if (caidos.includes(hostname)) throw new TypeError('fetch failed');
+    } catch (error) {
+      pedido.cortado = init?.signal?.aborted;
+      throw error;
+    } finally {
+      pedido.fin = ++momento;
+    }
     return { ok: true, status: 200, json: async () => contestar(hostname, searchParams) };
   }) as unknown as typeof fetch;
 

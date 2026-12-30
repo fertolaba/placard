@@ -1,16 +1,23 @@
 import { ReferentesError, type MotivoReferentes } from '../../domain/repositories/ReferenteCatalogRepository';
 import {
+  AVISOS_DEBAJO,
+  avisoDeArmar,
   avisoDeBorrado,
+  avisoDeBuscarMas,
   avisoDeCambio,
   avisoDeOcultar,
+  avisoDeReintento,
   avisoDeSubida,
+  avisoDeVolver,
   COMO_BORRAR_FOTO,
   ETIQUETA_ACCION,
   mensajeDeCambio,
   MENSAJES_BUSQUEDA,
+  MENSAJES_CANDIDATAS,
   MENSAJES_FICHA,
   motivoDe,
   SIN_RESULTADOS,
+  YA_HAY_SEIS,
 } from './mensajes';
 
 const MOTIVOS = Object.keys(MENSAJES_FICHA) as MotivoReferentes[];
@@ -42,18 +49,28 @@ describe('mensajes del buscador de referentes', () => {
   });
 
   it('sin resultados y sin ficha dicen qué pasó', () => {
-    expect(SIN_RESULTADOS.titulo).toBe('No encontramos a nadie con ese nombre');
+    expect(SIN_RESULTADOS.titulo).toBe('No encontramos a ese artista');
+    expect(SIN_RESULTADOS.detalle).toBe('Probá con su nombre artístico.');
+    expect(SIN_RESULTADOS.accion).toBe('buscar-otra');
     expect(MENSAJES_FICHA['no-encontrado'].titulo).toBe('No encontramos este referente');
   });
 
   it('todos tienen título y detalle, y ninguno muestra palabras técnicas', () => {
-    for (const mensajes of [MENSAJES_BUSQUEDA, MENSAJES_FICHA]) {
+    for (const mensajes of [MENSAJES_BUSQUEDA, MENSAJES_FICHA, MENSAJES_CANDIDATAS]) {
       for (const motivo of MOTIVOS) {
         const { titulo, detalle } = mensajes[motivo];
         expect(titulo).not.toBe('');
         expect(detalle).not.toBe('');
         expect(`${titulo} ${detalle}`).not.toMatch(/error|servidor|función|supabase|gemini|wikidata|404|500/i);
       }
+    }
+  });
+
+  it('los avisos de una línea tampoco muestran palabras técnicas, y todos tienen una acción', () => {
+    for (const motivo of MOTIVOS) {
+      expect(AVISOS_DEBAJO[motivo]).not.toBe('');
+      expect(AVISOS_DEBAJO[motivo]).not.toMatch(/error|servidor|función|supabase|gemini|wikidata|404|500/i);
+      expect(MENSAJES_BUSQUEDA[motivo].accion).toBeDefined();
     }
   });
 
@@ -85,6 +102,61 @@ describe('mensajes del buscador de referentes', () => {
     expect(avisoDeOcultar('sin-conexion')).toBe('No se pudo ocultar la foto. Revisá tu internet.');
     expect(avisoDeOcultar('error')).toBe('No se pudo ocultar la foto. Probá de nuevo.');
     expect(avisoDeOcultar('no-disponible')).toBe('No disponible por ahora. Probá más adelante.');
+  });
+
+  it('al elegir fotos: con 6 dice qué hacer, y si no se pudo armar dice por qué', () => {
+    expect(YA_HAY_SEIS).toBe('Ya elegiste 6. Sacá una para sumar otra.');
+    expect(avisoDeArmar('limite-diario')).toBe('Ya armaste 10 versiones hoy. Mañana podés armar más.');
+    expect(avisoDeArmar('no-encontrado')).toBe('Esas fotos cambiaron. Fijate y elegí de nuevo.');
+    expect(avisoDeArmar('sin-conexion')).toBe('No pudimos armar tu versión. Revisá tu internet.');
+    expect(avisoDeArmar('error')).toBe('No pudimos armar tu versión. Probá de nuevo.');
+    expect(avisoDeArmar('no-disponible')).toBe('No disponible por ahora. Probá más adelante.');
+  });
+
+  it('todas las fallas de "Elegir fotos" tienen salida y ninguna muestra palabras técnicas', () => {
+    for (const motivo of MOTIVOS) {
+      expect(MENSAJES_CANDIDATAS[motivo].accion).toBeDefined();
+      for (const aviso of [avisoDeArmar(motivo), avisoDeBuscarMas(motivo), avisoDeVolver(motivo)]) {
+        expect(aviso).not.toBe('');
+        expect(aviso).not.toMatch(/error|servidor|función|supabase|gemini|wikidata|404|500/i);
+      }
+    }
+    expect(MENSAJES_CANDIDATAS['sin-conexion'].accion).toBe('reintentar');
+    expect(avisoDeBuscarMas(null)).toBe('No encontramos más fotos.');
+    expect(avisoDeVolver('sin-conexion')).toBe('No pudimos volver a la original. Revisá tu internet.');
+  });
+
+  describe('al reintentar los looks', () => {
+    const AHORA = new Date(2026, 11, 29, 15, 0); // hora del teléfono
+    const enMinutos = (minutos: number) => new Date(AHORA.getTime() + minutos * 60_000);
+
+    it('si falta menos de una hora, dice cuántos minutos', () => {
+      expect(avisoDeReintento('error', enMinutos(8), AHORA)).toBe('Todavía no se puede. Probá de nuevo en 8 minutos.');
+      expect(avisoDeReintento('error', enMinutos(7.2), AHORA)).toBe('Todavía no se puede. Probá de nuevo en 8 minutos.'); // antes no alcanza
+      expect(avisoDeReintento('error', enMinutos(1), AHORA)).toBe('Todavía no se puede. Probá de nuevo en 1 minuto.');
+      expect(avisoDeReintento('error', enMinutos(0.1), AHORA)).toBe('Todavía no se puede. Probá de nuevo en 1 minuto.');
+      expect(avisoDeReintento('error', enMinutos(59), AHORA)).toBe('Todavía no se puede. Probá de nuevo en 59 minutos.');
+    });
+
+    it('si falta más, dice más adelante o mañana', () => {
+      expect(avisoDeReintento('error', enMinutos(3 * 60), AHORA)).toBe('Todavía no se puede. Probá de nuevo más adelante.');
+      expect(avisoDeReintento('error', enMinutos(20 * 60), AHORA)).toBe('Todavía no se puede. Probá de nuevo mañana.');
+      expect(avisoDeReintento('error', enMinutos(3 * 24 * 60), AHORA)).toBe('Todavía no se puede. Probá de nuevo más adelante.');
+    });
+
+    it('sin nada que esperar, dice qué hacer', () => {
+      expect(avisoDeReintento('error', enMinutos(-5), AHORA)).toBe('No pudimos cargar sus looks. Probá de nuevo.');
+      expect(avisoDeReintento('error', null, AHORA)).toBe('No pudimos cargar sus looks. Probá de nuevo.');
+      expect(avisoDeReintento('sin-conexion', null, AHORA)).toBe('No pudimos cargar sus looks. Revisá tu internet.');
+    });
+
+    it('no muestra palabras técnicas ni habla de cupos', () => {
+      for (const motivo of MOTIVOS) {
+        for (const proximo of [null, enMinutos(8), enMinutos(20 * 60)]) {
+          expect(avisoDeReintento(motivo, proximo, AHORA)).not.toMatch(/error|servidor|función|cupo|intento|límite|serpapi|supabase/i);
+        }
+      }
+    });
   });
 
   it('avisa qué cambio no se pudo hacer', () => {

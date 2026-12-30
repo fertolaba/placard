@@ -14,9 +14,10 @@ import {
   type Referente,
   type ResultadoReferente,
 } from '../../domain/entities/Referente';
+import type { EstiloDeReferente, FotoCandidata, VersionReferente } from '../../domain/entities/VersionReferente';
 import { hexToHsl, isNeutral } from '../../domain/services/colorHarmony';
 import { HEX_COLOR } from '../../domain/services/garmentRules';
-import type { FilaReferente } from '../../server/referentes/contract';
+import type { EstiloDeFila, FilaReferente, FilaVersion } from '../../server/referentes/contract';
 
 /** Una fila tal como llega: las columnas del contrato, pero sin confiar en que cada valor sea lo que tiene que ser. */
 type Cruda<T> = Partial<Record<keyof T, unknown>>;
@@ -56,22 +57,42 @@ function toFoto(row: Cruda<FilaReferente>): FotoReferente | null {
 }
 
 /**
- * Una fila de referentes_catalogo como referente, igual que los cargados a mano. Lo que no está en las listas del
- * dominio se descarta y ese dato queda neutro; sin nombre, estilo, colores o prendas la fila no sirve y devuelve null.
+ * Las columnas que comparten el catálogo y las versiones personales. Lo que no está en las listas del dominio se descarta
+ * y ese dato queda neutro; sin estilo, colores o prendas no sirve y devuelve null.
  */
-export function fromFilaReferente(raw: unknown): Referente | null {
-  const row = campos<FilaReferente>(raw);
-  const nombre = texto(row.nombre);
+function toEstilo(row: Cruda<EstiloDeFila>): EstiloDeReferente | null {
   const estilo = enLista(row.estilo, ESTILOS_REFERENTE);
   const paleta = elementos(row.paleta).filter(esColor);
   const prendasClave = elementos(row.prendas).flatMap(toPrenda);
-  if (!esIdDeWikidata(row.wikidata_id) || nombre === '' || !estilo || paleta.length === 0 || prendasClave.length === 0) return null;
-
+  if (!estilo || paleta.length === 0 || prendasClave.length === 0) return null;
   const etiquetas = elementos(row.estilos).map(texto).filter((etiqueta) => etiqueta !== '');
+  const graphics = enLista(row.tolerancia_estampas, TOLERANCIAS_GRAFICAS);
+  return {
+    estilo,
+    etiquetas: etiquetas.length > 0 ? etiquetas : [estilo],
+    resumen: texto(row.descripcion),
+    claves: elementos(row.claves).flatMap(toClave),
+    paleta,
+    prendasClave,
+    ...(isFormalidad(row.formalidad) ? { formality: row.formalidad } : {}),
+    ...(isFormalidad(row.formalidad_min) && isFormalidad(row.formalidad_max)
+      ? { formalityRange: [row.formalidad_min, row.formalidad_max] as const }
+      : {}),
+    ...(graphics ? { graphics } : {}),
+  };
+}
+
+/** Una fila de referentes_catalogo como referente, igual que los cargados a mano. null = la fila no sirve. */
+export function fromFilaReferente(raw: unknown): Referente | null {
+  const row = campos<FilaReferente>(raw);
+  const nombre = texto(row.nombre);
+  const estilo = toEstilo(row);
+  if (!esIdDeWikidata(row.wikidata_id) || nombre === '' || !estilo) return null;
+
+  const { paleta } = estilo;
   // El color que lo distingue; con una paleta toda neutra, el primero.
   const colorAvatar = paleta.find((hex) => !isNeutral(hexToHsl(hex))) ?? paleta[0];
   const gender = enLista(row.genero, GENEROS_REFERENTE);
-  const graphics = enLista(row.tolerancia_estampas, TOLERANCIAS_GRAFICAS);
   const foto = toFoto(row);
   return {
     id: row.wikidata_id,
@@ -79,38 +100,51 @@ export function fromFilaReferente(raw: unknown): Referente | null {
     iniciales: initials(nombre),
     colorAvatar,
     colorTarjeta: paleta.find((hex) => hex !== colorAvatar) ?? colorAvatar,
-    estilo,
-    etiquetas: etiquetas.length > 0 ? etiquetas : [estilo],
-    resumen: texto(row.descripcion),
-    claves: elementos(row.claves).flatMap(toClave),
-    paleta,
-    prendasClave,
+    ...estilo,
     destacado: false, // los destacados son los cargados a mano
     generadaConIA: true,
     ...(gender ? { gender } : {}),
-    ...(isFormalidad(row.formalidad) ? { formality: row.formalidad } : {}),
-    ...(isFormalidad(row.formalidad_min) && isFormalidad(row.formalidad_max)
-      ? { formalityRange: [row.formalidad_min, row.formalidad_max] as const }
-      : {}),
-    ...(graphics ? { graphics } : {}),
     ...(foto ? { foto } : {}),
   };
 }
 
+function toLook(raw: unknown): LookReferente | null {
+  const look = campos<LookReferente>(raw);
+  const [url, miniatura, paginaUrl, sitio] = [direccion(look.url), direccion(look.miniatura), direccion(look.paginaUrl), texto(look.sitio)];
+  if (url === null || url.length > MAX_LARGO_URL_LOOK || miniatura === null || paginaUrl === null || sitio === '') return null;
+  return { url, miniatura, paginaUrl, sitio };
+}
+
+/** La dirección de la foto es la que la identifica. */
+function sinRepetir<T extends LookReferente>(looks: T[]): T[] {
+  const vistas = new Set<string>();
+  return looks.filter(({ url }) => !vistas.has(url) && vistas.add(url));
+}
+
 /**
  * Los looks de una ficha (la columna `looks_web` o lo que contesta la función), en el mismo orden. El que no trae todo se
- * descarta, y el repetido también: la dirección de la foto es la que la identifica.
+ * descarta, y el repetido también.
  */
-export function fromLooks(raw: unknown): LookReferente[] {
-  const vistas = new Set<string>();
-  return elementos(raw).flatMap((item) => {
-    const look = campos<LookReferente>(item);
-    const [url, miniatura, paginaUrl, sitio] = [direccion(look.url), direccion(look.miniatura), direccion(look.paginaUrl), texto(look.sitio)];
-    if (url === null || miniatura === null || paginaUrl === null || sitio === '') return [];
-    if (url.length > MAX_LARGO_URL_LOOK || vistas.has(url)) return [];
-    vistas.add(url);
-    return [{ url, miniatura, paginaUrl, sitio }];
-  });
+export const fromLooks = (raw: unknown): LookReferente[] => sinRepetir(elementos(raw).flatMap((item) => toLook(item) ?? []));
+
+/** Las fotos para elegir, en el orden en que las manda la función. Sin id no sirve: es lo único que se manda al elegirla. */
+export function fromCandidatas(raw: unknown): FotoCandidata[] {
+  return sinRepetir(
+    elementos(raw).flatMap((item) => {
+      const id = texto(campos<FotoCandidata>(item).id);
+      const look = toLook(item);
+      return id !== '' && look ? [{ id, ...look }] : [];
+    }),
+  );
+}
+
+/** Una fila de user_referente_versiones, o lo que contesta la función al armarla. null = no sirve: vale la del catálogo. */
+export function fromFilaVersion(raw: unknown): VersionReferente | null {
+  const row = campos<FilaVersion>(raw);
+  const looks = fromLooks(row.looks);
+  const estilo = toEstilo(row);
+  if (!esIdDeWikidata(row.wikidata_id) || looks.length === 0 || !estilo) return null;
+  return { referenteId: row.wikidata_id, looks, estilo };
 }
 
 /** Un resultado del buscador, o null si vino sin id o sin nombre. */

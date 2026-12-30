@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { esIdDeWikidata, type Referente } from '../../domain/entities/Referente';
+import { esIdDeWikidata, type Artista, type Referente } from '../../domain/entities/Referente';
 import type { CurrentUserId } from '../../domain/repositories/AuthRepository';
 import type { ReferenteRepository } from '../../domain/repositories/ReferenteRepository';
+import { ARTISTAS } from '../seed/artistas';
 import { SAMPLE_REFERENTES } from '../seed/referentes';
 
 // Una clave por cuenta: si dos cuentas usan el mismo teléfono, cada una ve sus propios guardados.
@@ -17,12 +18,16 @@ function parseGuardados(raw: string | null): string[] {
   }
 }
 
-/** Los referentes salen del seed local; los guardados, del almacenamiento del teléfono. */
+/** Los referentes y la lista de artistas salen del seed local; los guardados, del almacenamiento del teléfono. */
 export class AsyncStorageReferenteRepository implements ReferenteRepository {
   constructor(private readonly currentUserId: CurrentUserId) {}
 
   async getAll(): Promise<Referente[]> {
     return SAMPLE_REFERENTES;
+  }
+
+  async getArtistas(): Promise<readonly Artista[]> {
+    return ARTISTAS;
   }
 
   /**

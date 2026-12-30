@@ -56,7 +56,7 @@ export const MAX_LARGO_URL_LOOK = 1000;
  */
 export interface LookReferente {
   url: string; // la imagen original, en el sitio que la publicó. La identifica: no se repite en una ficha
-  miniatura: string; // la chica del buscador, para cuando la original no carga
+  miniatura: string; // la chica del buscador. De la de Pinterest sale también la mediana (ver lugaresDeLooks)
   paginaUrl: string; // la página donde está publicada
   sitio: string; // "Pinterest", "Instagram", "GQ"…
 }
@@ -90,6 +90,11 @@ export interface Referente {
   graphics?: ToleranciaGrafica;
   /** Solo los del buscador: los cargados a mano usan las fotos del proyecto (ver referenteImages). */
   foto?: FotoReferente;
+  /**
+   * Solo los cargados a mano: quién es en Wikidata y a qué se dedica. Con esto el buscador sabe que el que llega de internet
+   * es el mismo y no lo repite.
+   */
+  enWikidata?: { id: string; ocupacion: string };
   /** true = la ficha la armó la IA (viene de referentes_catalogo). Sin dato = cargado a mano. */
   generadaConIA?: boolean;
 }
@@ -99,12 +104,23 @@ const ID_WIKIDATA = /^Q[1-9]\d{0,11}$/;
 /** Si el id es de un referente del buscador (Wikidata) y no de uno cargado a mano. */
 export const esIdDeWikidata = (id: unknown): id is string => typeof id === 'string' && ID_WIKIDATA.test(id);
 
-/** Una persona que devolvió el buscador. Todavía no tiene ficha: se arma al tocarla. */
+/** Una persona en la lista del buscador. Si es de internet puede no tener ficha todavía: se arma al tocarla. */
 export interface ResultadoReferente {
-  id: string; // id de Wikidata
+  id: string; // el de su ficha: el de Wikidata ("Q615") o, si es uno cargado a mano, el suyo ("drake")
+  wikidataId?: string; // solo los cargados a mano, para no repetirlos cuando llegan de internet
   nombre: string;
   ocupacion: string;
   fotoUrl: string | null;
+  apodos?: readonly string[]; // solo los de la lista de artistas de la app: sus otros nombres, con los que también se lo encuentra
+}
+
+/** Los grupos de la lista de artistas de la app. */
+export const CATEGORIAS_ARTISTA = ['Urbano', 'Argentina', 'Rap y R&B', 'Pop', 'K-pop', 'Modelos', 'Actores'] as const;
+export type CategoriaArtista = (typeof CATEGORIAS_ARTISTA)[number];
+
+/** Uno de la lista de artistas de la app: los que el buscador muestra al instante. */
+export interface Artista extends ResultadoReferente {
+  categoria: CategoriaArtista;
 }
 
 /** Cuánto del look del referente se puede armar con el placard. */

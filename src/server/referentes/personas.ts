@@ -1,10 +1,12 @@
 /**
- * Quién puede aparecer en el buscador: personas públicas, mayores de edad y con artículo en Wikipedia. Todo sale de
- * Wikidata y ante la duda no aparece: sin fecha de nacimiento, con una fecha vaga o si murió de chico, queda afuera.
- * Son funciones puras: la red está en wikimedia.ts.
+ * Quién puede tener ficha: personas públicas, mayores de edad y con artículo en Wikipedia. Todo sale de Wikidata y ante la
+ * duda no: sin fecha de nacimiento, con una fecha vaga o si murió de chico, queda afuera. A cuáles de esas muestra el
+ * buscador lo decide rubros.ts. Son funciones puras: la red está en wikimedia.ts.
  */
 import type { GeneroReferente } from '../../domain/entities/Referente';
 import { EDAD_MINIMA } from './contract';
+import { esOcupacionPublica, esRubro, rubroDeOcupacion, rubroParaBuscar, sinTildes, type NombresDeOcupacion, type Rubro } from './rubros';
+import { diaEnArgentina, type Dia } from './tiempos';
 
 /** Una afirmación de Wikidata ("nació el…", "es cantante"). El rango dice cuál es la vigente cuando hay varias. */
 interface AfirmacionWikidata {
@@ -18,15 +20,9 @@ export interface EntidadWikidata {
   id?: string;
   labels?: Record<string, { value?: string; language?: string }>;
   aliases?: Record<string, { value?: string }[]>;
-  descriptions?: Record<string, { value?: string }>;
+  descriptions?: Record<string, { value?: string; language?: string }>;
   sitelinks?: Record<string, { title?: string }>;
   claims?: Record<string, AfirmacionWikidata[]>;
-}
-
-/** El nombre de una ocupación; vacío si Wikidata no lo tiene en ese idioma. */
-export interface NombresDeOcupacion {
-  es: string;
-  en: string;
 }
 
 export interface PersonaRevisada {
@@ -39,6 +35,9 @@ export interface PersonaRevisada {
   descripcion: string; // la línea que la describe en Wikidata
   archivoFoto: string | null; // el nombre del archivo en Commons
   articulo: { wiki: 'es' | 'en'; titulo: string };
+  enDosIdiomas: boolean; // tiene artículo en español y en inglés
+  /** Cómo la muestra el buscador. null = puede tener ficha, pero no aparece al buscar (un futbolista). */
+  busqueda: { rubro: Rubro; ocupacion: string } | null;
 }
 
 const SER_HUMANO = 'Q5';
@@ -76,8 +75,6 @@ export const idsDeOcupacion = (entidad: EntidadWikidata): string[] => idsDe(valo
 
 // Edad ---------------------------------------------------------------------------------------------------------------
 
-type Dia = readonly [anio: number, mes: number, dia: number];
-
 const PRECISION_ANIO = 9;
 const PRECISION_MES = 10;
 
@@ -98,14 +95,6 @@ function diaDe(valor: unknown, extremo: 'primero' | 'ultimo'): Dia | null {
 }
 
 const compararDias = (a: Dia, b: Dia) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-
-const HORAS_ARGENTINA = -3; // sin horario de verano
-
-/** El día de hoy en Argentina, esté donde esté el servidor. */
-function diaEnArgentina(ahora: Date): Dia {
-  const local = new Date(ahora.getTime() + HORAS_ARGENTINA * 60 * 60 * 1000);
-  return [local.getUTCFullYear(), local.getUTCMonth() + 1, local.getUTCDate()];
-}
 
 function aniosCumplidos(nacimiento: Dia, hasta: Dia): number {
   const faltaElCumple = hasta[1] < nacimiento[1] || (hasta[1] === nacimiento[1] && hasta[2] < nacimiento[2]);
@@ -135,66 +124,6 @@ export function esMayorDeEdad(entidad: EntidadWikidata, ahora: Date): boolean {
 
 // Ocupación ----------------------------------------------------------------------------------------------------------
 
-/**
- * Las ocupaciones que hacen pública a una persona, por su nombre en Wikidata (sin tildes y en minúscula). Se buscan por
- * nombre y no por id porque hay cientos ("jugador de hockey sobre hielo", "baloncestista"…). Van palabras completas:
- * "modelo" no tiene que traer a un modelador, ni "productor" a un productor agropecuario.
- */
-const OCUPACION_PUBLICA_EN = new RegExp(
-  String.raw`\b(?:${[
-    // música
-    'singer|vocalist|rapper|musician|songwriter|lyricist|composer|beatmaker|disc jockey|dj|idol|bandleader|drummer|trumpeter',
-    '(?:guitar|bass|pian|violin|cell|percussion|saxophon|keyboard|organ|flaut|flut|harp|accordion|instrumental)ist',
-    '(?:record|music|hip hop) producer|music arranger|(?:recording|performing) artist',
-    // pantalla y escenario
-    'actor|actress|seiyu|comedian|humou?rist|dancer|ballerina|choreographer|entertainer|showgirl|vedette|magician|drag (?:queen|king|artist)',
-    '(?:film|television|theat(?:re|er)|stage|music video) director|(?:documentary )?film-?maker',
-    'presenter|announcer|(?:television|tv|radio|media) (?:host|personality)|(?:talk|game) show host|reality television (?:participant|star)',
-    // moda
-    'model|supermodel|fashion|costume designer|stylist|beauty pageant contestant',
-    // internet
-    'influencer|internet (?:celebrity|personality)|youtuber|streamer|tiktoker|instagrammer|vlogger|podcaster|content creator',
-    // deporte
-    'player|gamer|footballer|cricketer|golfer|athlete|athletics competitor|olympic competitor|sports(?:person|man|woman)',
-    'swimmer|boxer|kickboxer|wrestler|martial artist|judoka|karateka|fencer|gymnast|weightlifter|powerlifter|bodybuilder|archer',
-    'sprinter|hurdler|(?:distance|marathon|mountain|trail) runner|(?:long|high|triple|ski) jumper|pole vaulter|shot putter|(?:javelin|discus|hammer) thrower',
-    'decathlete|heptathlete|pentathlete|triathlete|biathlete|cyclist|rower|canoeist|climber|surfer|skater|skateboarder|skier|snowboarder|equestrian',
-    '(?:racing|race|rally|formula one)(?: automobile| car)? driver|(?:motorcycle|motocross) (?:racer|rider)|bmx rider',
-    '(?:football|basketball|volleyball|handball|hockey|rugby|tennis|head) (?:coach|manager)',
-  ].join('|')})\b`,
-);
-
-/** Lo mismo en español, para las ocupaciones que Wikidata solo tiene en este idioma y las que en inglés son ambiguas. */
-const OCUPACION_PUBLICA_ES = new RegExp(
-  String.raw`\b(?:${[
-    'cantante|cantautora?|raper[oa]|musico|compositora?|letrista|disc-?jockey|dj|directora? de orquesta|guitarrista|bajista|baterista|pianista|violinista',
-    'productora? (?:discografic[oa]|musical)|artista (?:discografic[oa]|escenic[oa])',
-    'actor|actriz|comediante|humorista|bailarina?|bailaora?|coreograf[oa]|cineasta|vedette|ilusionista',
-    'directora? de (?:cine|teatro|television|escena|documentales|videos musicales)',
-    'presentadora?|locutora?|conductora? de (?:television|radio)|personalidad (?:televisiva|de (?:la )?(?:television|radio|internet))',
-    'modelo|fotomodelo|supermodelo|disenadora? de (?:moda|vestuario)|estilista',
-    'influencer|youtuber|streamer|tiktoker|podcaster|celebridad de internet|creadora? de contenidos?',
-    'deportista|atleta|futbolista|baloncestista|voleibolista|tenista|golfista|nadadora?|boxeadora?|ciclista|gimnasta|surfista|esquiadora?|patinadora?|remer[oa]|yudoca|karateca',
-    'jugadora? de|luchadora? profesional|piloto de (?:automovilismo|rally|carreras|motociclismo|formula 1)|entrenadora? de (?:futbol|baloncesto)',
-  ].join('|')})\b`,
-);
-
-/** Las que contienen una palabra de las de arriba pero son otra cosa, o no son para esta app. */
-const OCUPACION_DESCARTADA = /\b(?:porn|erotic|model (?:maker|builder|engineer)|escort|freedom|libertad)/;
-
-const sinTildes = (texto: string) =>
-  texto
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-
-export function esOcupacionPublica({ es, en }: NombresDeOcupacion): boolean {
-  const enEspanol = sinTildes(es);
-  const enIngles = sinTildes(en);
-  if (OCUPACION_DESCARTADA.test(enEspanol) || OCUPACION_DESCARTADA.test(enIngles)) return false;
-  return OCUPACION_PUBLICA_EN.test(enIngles) || OCUPACION_PUBLICA_ES.test(enEspanol);
-}
-
 /** Terminan en "o" pero no cambian en femenino ("la modelo", "la piloto"; "la música" se confunde con otra cosa). */
 const SIN_FEMENINO = ['modelo', 'fotomodelo', 'supermodelo', 'piloto', 'músico'];
 
@@ -210,10 +139,10 @@ function enFemenino(ocupacion: string): string {
 /** "actor de televisión" y "actor de cine" son lo mismo para el buscador; "compositor de canciones" se dice "compositor". */
 const abreviar = (ocupacion: string) => ocupacion.replace(/^(actor|compositor) de .+$/, '$1');
 
-/** Las 1 o 2 ocupaciones públicas principales, en español ("actriz y cantante"). null = no tiene ninguna. */
+/** Las primeras 1 o 2, en español ("actriz y cantante"). null = no hay ninguna. */
 function describirOcupacion(nombres: NombresDeOcupacion[], genero: GeneroReferente): string | null {
   const elegidas: string[] = [];
-  for (const nombre of nombres.filter(esOcupacionPublica)) {
+  for (const nombre of nombres) {
     const texto = nombre.es === '' ? nombre.en : genero === 'female' ? enFemenino(abreviar(nombre.es)) : abreviar(nombre.es);
     const repetida = elegidas.some((otra) => otra.split(' ')[0] === texto.split(' ')[0]);
     if (!repetida) elegidas.push(texto);
@@ -221,6 +150,15 @@ function describirOcupacion(nombres: NombresDeOcupacion[], genero: GeneroReferen
   }
   if (elegidas.length === 0) return null;
   return elegidas.join(/^h?i/i.test(elegidas[1] ?? '') ? ' e ' : ' y ');
+}
+
+/** Al buscar se nombran solo las de los tres rubros, primero la que decidió: "actor y productor discográfico", no "luchador". */
+function comoSeMuestra({ descriptions }: EntidadWikidata, nombres: NombresDeOcupacion[], genero: GeneroReferente): PersonaRevisada['busqueda'] {
+  const rubro = rubroParaBuscar(nombres, descriptions?.es?.value ?? '', descriptions?.en?.value ?? '');
+  if (rubro === null) return null;
+  const suyas = nombres.filter((una) => esRubro(rubroDeOcupacion(una)));
+  const esPrincipal = (una: NombresDeOcupacion) => rubroDeOcupacion(una) === rubro;
+  return { rubro, ocupacion: describirOcupacion([...suyas.filter(esPrincipal), ...suyas.filter((una) => !esPrincipal(una))], genero) ?? '' };
 }
 
 // La persona ---------------------------------------------------------------------------------------------------------
@@ -251,7 +189,7 @@ function instagramDe(entidad: EntidadWikidata): string | null {
   return usuarios.find((usuario) => USUARIO_DE_INSTAGRAM.test(usuario)) ?? null;
 }
 
-/** Lo que el buscador necesita de una entidad de Wikidata, o null si no es alguien que pueda aparecer. */
+/** Lo que hace falta de una entidad de Wikidata, o null si no es alguien que pueda tener ficha. */
 export function personaPublica(
   entidad: EntidadWikidata,
   ocupaciones: ReadonlyMap<string, NombresDeOcupacion>,
@@ -260,10 +198,8 @@ export function personaPublica(
   if (!entidad.id || !puedeAparecer(entidad, ahora)) return null;
 
   const genero = GENERO_POR_ID[idsDe(mejoresValoresDe(entidad, 'P21'))[0]] ?? 'unisex';
-  const ocupacion = describirOcupacion(
-    idsDeOcupacion(entidad).flatMap((id) => ocupaciones.get(id) ?? []),
-    genero,
-  );
+  const nombres = idsDeOcupacion(entidad).flatMap((id) => ocupaciones.get(id) ?? []);
+  const ocupacion = describirOcupacion(nombres.filter(esOcupacionPublica), genero);
   if (ocupacion === null) return null;
 
   const tituloEs = entidad.sitelinks?.eswiki?.title;
@@ -272,7 +208,6 @@ export function personaPublica(
   const nombre = entidad.labels?.es?.value ?? entidad.labels?.en?.value ?? articulo?.titulo;
   if (!articulo || !nombre) return null;
 
-  const archivo = mejoresValoresDe(entidad, 'P18').find((valor): valor is string => typeof valor === 'string' && valor !== '');
   return {
     id: entidad.id,
     nombre: nombre.slice(0, MAX_NOMBRE),
@@ -281,10 +216,16 @@ export function personaPublica(
     ocupacion,
     genero,
     descripcion: entidad.descriptions?.es?.value ?? entidad.descriptions?.en?.value ?? '',
-    archivoFoto: archivo ?? null,
+    archivoFoto: archivoDeFoto(entidad),
     articulo,
+    enDosIdiomas: Boolean(tituloEs && tituloEn),
+    busqueda: comoSeMuestra(entidad, nombres, genero),
   };
 }
+
+/** El nombre de su foto en Commons. */
+export const archivoDeFoto = (entidad: EntidadWikidata): string | null =>
+  mejoresValoresDe(entidad, 'P18').find((valor): valor is string => typeof valor === 'string' && valor !== '') ?? null;
 
 /** Es una persona y es mayor de edad: lo que se puede saber antes de pedir los nombres de sus ocupaciones. */
 export const puedeAparecer = (entidad: EntidadWikidata, ahora: Date): boolean =>

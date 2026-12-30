@@ -4,10 +4,11 @@
 // Este archivo no se publica: `node scripts/build-referentes-function.js` lo junta con todo lo que importa en index.ts,
 // que es el que se pega en el panel de Supabase.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createArmarEstiloDeFotos } from '../../../src/server/referentes/armarVersion';
 import { createElegirLooksYFicha } from '../../../src/server/referentes/elegirLooks';
 import { createGenerarEstilo } from '../../../src/server/referentes/generarEstilo';
 import { createManejador } from '../../../src/server/referentes/handler';
-import { createSerpApi } from '../../../src/server/referentes/serpApi';
+import { createSerpApi, esMiniaturaDeSerpApi } from '../../../src/server/referentes/serpApi';
 import { createReferentesStore } from '../../../src/server/referentes/store';
 import { createWikimedia } from '../../../src/server/referentes/wikimedia';
 
@@ -32,11 +33,11 @@ const apiKey = Deno.env.get('GEMINI_API_KEY')?.trim();
 const contacto = Deno.env.get('WIKIMEDIA_CONTACTO')?.trim();
 if (!contacto) console.warn('[referentes] Falta el secreto WIKIMEDIA_CONTACTO: Wikimedia permite solo 10 pedidos por minuto.');
 
-// La clave de SerpApi, que busca las fotos de "Looks". Sin ella todo lo demás funciona igual.
+// La clave de SerpApi, que busca las fotos de "Looks" en Pinterest y, si son pocas, en Google. Sin ella todo lo demás funciona igual.
 const claveDeFotos = Deno.env.get('SERPAPI_KEY')?.trim();
 if (!claveDeFotos) console.warn('[referentes] Falta el secreto SERPAPI_KEY: las fichas van sin fotos en "Looks".');
 
-// null = falta la clave. La ficha y la elección de los looks usan los mismos modelos.
+// null = falta la clave. La ficha, la elección de los looks y las versiones personales usan los mismos modelos.
 const gemini = apiKey
   ? {
       apiKey,
@@ -55,13 +56,15 @@ const manejar = createManejador({
   wikimedia: createWikimedia({ contacto }),
   generarEstilo: gemini && createGenerarEstilo(gemini),
   elegirLooks: gemini && createElegirLooksYFicha(gemini),
+  armarEstiloDeFotos: gemini && createArmarEstiloDeFotos(gemini),
   buscadorDeFotos: claveDeFotos ? createSerpApi({ apiKey: claveDeFotos }) : null,
+  esMiniaturaPropia: esMiniaturaDeSerpApi,
 });
 
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (request.method !== 'POST') return reply(405, { error: 'pedido_invalido' });
   const token = request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') || null;
-  const { status, body } = await manejar({ token, body: await request.json().catch(() => null) });
+  const { status, body } = await manejar({ token, body: await request.json().catch(() => null), signal: request.signal });
   return reply(status, body);
 });

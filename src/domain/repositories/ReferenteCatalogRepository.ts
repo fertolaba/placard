@@ -27,17 +27,35 @@ export interface LooksDeReferente {
   looks: LookReferente[];
   /** La ficha, si cambió desde la última que devolvió getFicha o getMisReferentes: al elegir los looks se rehace. null = es la misma. */
   ficha: Referente | null;
+  /**
+   * null = está todo: si `looks` está vacío es porque de verdad no hay. Una fecha = algo falló al buscarlos (no hay ninguno, o
+   * están los de las búsquedas que salieron bien) y desde ese momento se puede probar de nuevo; puede haber pasado ya.
+   */
+  proximoIntento: Date | null;
+}
+
+export interface BusquedaDeReferentes {
+  /** Cantantes y músicos, modelos y actores, en el orden en que se muestran. */
+  resultados: ResultadoReferente[];
+  /**
+   * Los ids de Wikidata de los que se llaman exactamente como lo escrito. Hace falta porque puede ser por un nombre
+   * artístico que no es el que se muestra.
+   */
+  exactos: string[];
+  /** true = nadie se llama como lo escrito: son nombres parecidos, por si fue un error de tipeo. */
+  parecidas: boolean;
 }
 
 /** El catálogo compartido de referentes (los que se encuentran con el buscador), cuáles sumó cada cuenta y qué fotos ocultó. */
 export interface ReferenteCatalogRepository {
-  /** Personas que coinciden con lo escrito, como mucho 8. Lanza ReferentesError. */
-  buscar(texto: string): Promise<ResultadoReferente[]>;
+  /** Las personas que van con lo escrito, como mucho 6. Con `signal` se corta por el camino. Lanza ReferentesError. */
+  buscar(texto: string, signal?: AbortSignal): Promise<BusquedaDeReferentes>;
   /** La ficha de una persona por su id de Wikidata; si nadie la pidió antes, se arma en el momento. Lanza ReferentesError. */
   getFicha(id: string): Promise<Referente>;
   /**
    * Los looks de alguien que ya tiene ficha. Si todavía no se buscaron, se buscan en el momento (puede tardar hasta un
-   * minuto). Lista vacía = no hay, o falta correr el SQL o publicar la función. Lanza ReferentesError si falló.
+   * minuto). Los incompletos se devuelven enseguida y lo que falta se busca aparte: se ve la próxima vez. Por qué puede
+   * venir vacía lo dice `proximoIntento`. Lanza ReferentesError si no se pudo preguntar.
    */
   getLooks(id: string): Promise<LooksDeReferente>;
   /** Las direcciones (`url`) de los looks que ocultó la cuenta con sesión en esa ficha. Si falta la tabla, ninguna. */

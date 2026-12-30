@@ -1,24 +1,39 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRouter, type NativeStackNavigationProp } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { ActivityIndicator, FlatList, Keyboard, Platform, Pressable, TextInput, View, type TextInputInstance } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { ActivityIndicator, FlatList, Keyboard, Platform, Pressable, Text, TextInput, View, type TextInputInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ResultadoReferente } from '../../domain/entities/Referente';
+import type { ReferenteReciente } from '../../domain/entities/ReferenteReciente';
 import { MIN_LETRAS_BUSQUEDA } from '../../domain/usecases/BuscarReferentes';
 import { ResultadoReferenteRow } from '../components/ResultadoReferenteRow';
 import { StateMessage } from '../components/StateMessage';
 import { useAnnouncement } from '../hooks/useAnnouncement';
 import { useBuscarReferentes } from '../hooks/useBuscarReferentes';
-import { ETIQUETA_ACCION, MENSAJES_BUSQUEDA, SIN_RESULTADOS, type MensajeReferentes } from '../referentes/mensajes';
+import { abrirFicha } from '../referentes/abrirFicha';
+import {
+  AVISOS_DEBAJO,
+  ETIQUETA_ACCION,
+  MENSAJES_BUSQUEDA,
+  NADIE_MAS,
+  SIN_RESULTADOS,
+  VER_MAS_ARTISTAS,
+  type MensajeReferentes,
+} from '../referentes/mensajes';
+import { useRecientes } from '../state/recientes';
 import { makeStyles } from '../theme/makeStyles';
 import { useTheme } from '../theme/ThemeProvider';
 
 const MAX_CONTENT_WIDTH = 480;
 const MAX_LETRAS = 80;
+/** Lo que se espera a los recientes antes de mostrar el texto inicial: casi siempre llegan antes, y así no hay parpadeo. */
+const DEMORA_MS = 250;
+/** Sin escribir por este rato, VoiceOver dice cuántos hay: con cada letra sería demasiado. */
+const PAUSA_AL_ESCRIBIR_MS = 1000;
 
 const INICIAL: MensajeReferentes = {
   titulo: '¿Quién te inspira?',
-  detalle: 'Buscá músicos, actrices, deportistas o modelos y mirá cómo se visten.',
+  detalle: 'Buscá cantantes, modelos o actores y mirá cómo se visten.',
 };
 const CORTO: MensajeReferentes = {
   titulo: 'Seguí escribiendo',
@@ -33,10 +48,24 @@ export function BuscarReferenteScreen() {
   const { scheme, colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { texto, escribir, buscarYa, reintentar, fase, resultados, motivo } = useBuscarReferentes();
+  const { recientes, leyendo, agregar, quitar, borrarTodos } = useRecientes();
+  const { texto, escribir, buscarYa, reintentar, apoyarElDedo, valeElToque, fase, resultados, motivo, nadieMas } = useBuscarReferentes(recientes);
   const inputRef = useRef<TextInputInstance>(null);
   useFocusAfterEntrance(inputRef);
   const [focused, setFocused] = useState(false);
+
+  const { enSuLugar, fijar } = useSinSaltos(recientes);
+  const [tardan, setTardan] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setTardan(true), DEMORA_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const conRecientes = texto.trim() === '' && enSuLugar.length > 0;
+  const lista: readonly ResultadoReferente[] = conRecientes ? enSuLugar : resultados;
+
+  // Los recientes y los resultados comparten la lista: cada uno empieza desde arriba.
+  const listaRef = useRef<FlatList<ResultadoReferente>>(null);
+  useEffect(() => listaRef.current?.scrollToOffset({ offset: 0, animated: false }), [conRecientes]);
 
   const goBack = () => (router.canGoBack() ? router.back() : router.replace('/inspiracion'));
   const borrar = () => {
@@ -44,41 +73,61 @@ export function BuscarReferenteScreen() {
     inputRef.current?.focus();
   };
 
-  const openFicha = useCallback(
-    ({ id, nombre, fotoUrl }: ResultadoReferente) => {
-      Keyboard.dismiss(); // si no, el teclado vuelve a aparecer al volver de la ficha
-      // El nombre y la foto viajan con la ruta: se ven al instante, mientras se arma la ficha.
-      router.push({ pathname: '/inspiracion/[id]', params: fotoUrl ? { id, nombre, foto: fotoUrl } : { id, nombre } });
+  const verMas = () => {
+    Keyboard.dismiss(); // el teclado tapa justo donde van a aparecer
+    buscarYa();
+  };
+
+  const openResultado = useCallback(
+    (resultado: ResultadoReferente) => {
+      if (valeElToque()) abrirFicha(router, resultado, agregar); // si no, la lista se acaba de mover: el dedo iba a otra persona
     },
-    [router],
+    [router, valeElToque, agregar],
+  );
+  const openReciente = useCallback(
+    (reciente: ReferenteReciente) => {
+      fijar(); // pasa a ser el primero, pero no bajo el dedo
+      abrirFicha(router, reciente, agregar);
+    },
+    [router, fijar, agregar],
   );
 
-  const renderResultado = useCallback(
+  const renderFila = useCallback(
     ({ item, index }: { item: ResultadoReferente; index: number }) => (
-      <ResultadoReferenteRow resultado={item} first={index === 0} last={index === resultados.length - 1} onPress={openFicha} />
+      <ResultadoReferenteRow
+        resultado={item}
+        first={index === 0}
+        last={index === lista.length - 1}
+        onPressIn={conRecientes ? undefined : apoyarElDedo}
+        onPress={conRecientes ? openReciente : openResultado}
+        onQuitar={conRecientes ? quitar : undefined}
+      />
     ),
-    [resultados.length, openFicha],
+    [lista.length, conRecientes, apoyarElDedo, openReciente, openResultado, quitar],
   );
 
-  const mensaje: MensajeReferentes | null = motivo
-    ? MENSAJES_BUSQUEDA[motivo]
-    : fase === 'inicial'
-      ? INICIAL
-      : fase === 'corto'
-        ? CORTO
-        : resultados.length > 0
-          ? null // también mientras busca: quedan los anteriores en vez de parpadear
-          : fase === 'buscando'
-            ? BUSCANDO
-            : SIN_RESULTADOS;
+  // Ocupa toda la pantalla solo si no hay nadie para mostrar. Con alguien a la vista, lo que pase va al pie de la lista.
+  const falla = motivo && MENSAJES_BUSQUEDA[motivo];
+  const mensaje = falla ?? (fase === 'inicial' ? INICIAL : fase === 'corto' ? CORTO : fase === 'buscando' ? BUSCANDO : SIN_RESULTADOS);
   const alTocar = { reintentar, 'buscar-otra': borrar, volver: goBack };
 
+  // Recién al terminar, no con cada letra. El de una falla es siempre el mismo texto: mientras siga, no se repite.
+  const [quieto, setQuieto] = useState(''); // lo último que quedó escrito un rato
+  useEffect(() => {
+    const timer = setTimeout(() => setQuieto(texto), PAUSA_AL_ESCRIBIR_MS);
+    return () => clearTimeout(timer);
+  }, [texto]);
+  const termino = fase === 'listo' || (fase === 'conocidos' && quieto === texto);
   useAnnouncement(
-    fase === 'error' || (fase === 'listo' && mensaje)
-      ? (mensaje?.titulo ?? null)
-      : fase === 'listo'
-        ? `${resultados.length} ${resultados.length === 1 ? 'resultado' : 'resultados'}`
-        : null,
+    falla
+      ? falla.titulo
+      : !termino
+        ? null
+        : nadieMas
+          ? NADIE_MAS
+          : resultados.length === 0
+            ? SIN_RESULTADOS.titulo
+            : `${resultados.length} ${resultados.length === 1 ? 'resultado' : 'resultados'}`,
   );
 
   return (
@@ -114,7 +163,6 @@ export function BuscarReferenteScreen() {
             selectionColor={colors.link}
             style={styles.input}
           />
-          {fase === 'buscando' && resultados.length > 0 && <ActivityIndicator size="small" color={colors.textMuted} />}
           {texto !== '' && (
             <Pressable
               onPress={borrar}
@@ -129,11 +177,29 @@ export function BuscarReferenteScreen() {
       </View>
 
       <FlatList
-        data={mensaje ? [] : resultados}
+        ref={listaRef}
+        data={lista}
         keyExtractor={keyOf}
-        renderItem={renderResultado}
+        renderItem={renderFila}
+        ListHeaderComponent={
+          conRecientes ? (
+            <View style={styles.recentsHeader}>
+              <Text style={styles.recentsTitle} accessibilityRole="header">
+                Recientes
+              </Text>
+              <Pressable
+                onPress={borrarTodos}
+                accessibilityRole="button"
+                accessibilityLabel="Borrar todos los recientes"
+                style={({ pressed }) => [styles.clearRecents, pressed && styles.pressed]}
+              >
+                <Text style={styles.clearRecentsLabel}>Borrar todo</Text>
+              </Pressable>
+            </View>
+          ) : undefined
+        }
         ListEmptyComponent={
-          mensaje ? (
+          fase === 'inicial' && leyendo && !tardan ? undefined : (
             <View accessibilityLiveRegion="polite">
               {fase === 'buscando' && <ActivityIndicator color={colors.textMuted} style={styles.loader} />}
               <StateMessage
@@ -142,6 +208,44 @@ export function BuscarReferenteScreen() {
                 actionLabel={mensaje.accion && ETIQUETA_ACCION[mensaje.accion]}
                 onAction={mensaje.accion && alTocar[mensaje.accion]}
               />
+            </View>
+          )
+        }
+        ListFooterComponent={
+          !conRecientes && resultados.length > 0 ? (
+            <View style={styles.footer}>
+              {fase === 'conocidos' && (
+                <Pressable
+                  onPress={verMas}
+                  accessibilityRole="button"
+                  accessibilityHint="Busca en internet y los suma debajo de estos"
+                  style={({ pressed }) => [styles.verMas, pressed && styles.pressed]}
+                >
+                  <Ionicons name="search" size={18} color={colors.link} />
+                  <Text style={styles.verMasLabel}>{VER_MAS_ARTISTAS}</Text>
+                </Pressable>
+              )}
+              {nadieMas && <Text style={styles.footerText}>{NADIE_MAS}</Text>}
+              {fase === 'buscando' && (
+                <View accessible accessibilityRole="progressbar" accessibilityLabel="Buscando más artistas" style={styles.searchingMore}>
+                  <ActivityIndicator size="small" color={colors.textMuted} />
+                  <Text style={styles.footerText}>Buscando más…</Text>
+                </View>
+              )}
+              {motivo && (
+                <View accessibilityLiveRegion="polite" style={styles.notice}>
+                  <Text style={styles.footerText}>{AVISOS_DEBAJO[motivo]}</Text>
+                  {falla?.accion && (
+                    <Pressable
+                      onPress={alTocar[falla.accion]}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [styles.noticeButton, pressed && styles.pressed]}
+                    >
+                      <Text style={styles.noticeButtonLabel}>{ETIQUETA_ACCION[falla.accion]}</Text>
+                    </Pressable>
+                  )}
+                </View>
+              )}
             </View>
           ) : undefined
         }
@@ -169,6 +273,30 @@ function useFocusAfterEntrance(inputRef: RefObject<TextInputInstance | null>) {
     });
     return unsubscribe;
   }, [navigation, inputRef]);
+}
+
+/**
+ * Quien se toca pasa a ser el primero de los recientes, pero la lista no se reordena bajo el dedo: recién cuando su ficha
+ * terminó de taparla o, si no llegó a taparla, al volver.
+ */
+function useSinSaltos(recientes: readonly ReferenteReciente[]) {
+  const navigation = useNavigation<NativeStackNavigationProp<Record<string, undefined>>>();
+  const [orden, setOrden] = useState<readonly string[] | null>(null); // los ids, como estaban al tocar
+  useEffect(() => {
+    const soltar = () => setOrden(null);
+    const bajas = [
+      navigation.addListener('transitionEnd', (event) => {
+        if (event.data.closing) soltar();
+      }),
+      navigation.addListener('focus', soltar),
+    ];
+    return () => bajas.forEach((baja) => baja());
+  }, [navigation]);
+
+  // Un segundo toque no lo cambia: ahí `recientes` ya está reordenado.
+  const fijar = useCallback(() => setOrden((anterior) => anterior ?? recientes.map(({ id }) => id)), [recientes]);
+  const enSuLugar = useMemo(() => (orden ? orden.flatMap((id) => recientes.find((uno) => uno.id === id) ?? []) : recientes), [orden, recientes]);
+  return { enSuLugar, fijar };
 }
 
 const useStyles = makeStyles((colors) => ({
@@ -202,5 +330,37 @@ const useStyles = makeStyles((colors) => ({
   input: { flex: 1, minWidth: 0, minHeight: 44, paddingVertical: 0, fontSize: 16, color: colors.text, outlineWidth: 0 },
   loader: { marginTop: 32, marginBottom: -16 },
   list: { flex: 1 },
+  // Con letra grande, "Borrar todo" baja de renglón.
+  recentsHeader: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    columnGap: 12,
+    marginHorizontal: 20,
+    marginBottom: 4,
+  },
+  recentsTitle: { fontSize: 20, fontWeight: '700', color: colors.text },
+  clearRecents: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8, marginRight: -8 },
+  clearRecentsLabel: { fontSize: 15, fontWeight: '600', color: colors.link },
+  // Está siempre que hay lista, aunque quede vacío: al aparecer o irse el indicador, la lista no salta.
+  footer: { minHeight: 56, marginHorizontal: 20, justifyContent: 'center' },
+  verMas: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 48,
+    marginTop: 8,
+    paddingHorizontal: 16,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+  },
+  verMasLabel: { flexShrink: 1, fontSize: 16, fontWeight: '600', color: colors.link },
+  searchingMore: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  footerText: { flexShrink: 1, fontSize: 14, color: colors.textMuted, textAlign: 'center' },
+  notice: { alignItems: 'center', gap: 8, paddingTop: 16 },
+  noticeButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 20, borderRadius: 22, backgroundColor: colors.primaryFill },
+  noticeButtonLabel: { fontSize: 15, fontWeight: '600', color: colors.link },
   content: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center', paddingTop: 4 },
 }));

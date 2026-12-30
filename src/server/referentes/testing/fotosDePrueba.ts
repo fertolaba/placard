@@ -1,34 +1,66 @@
 /** Un buscador de fotos y un servidor de miniaturas de mentira para los tests. */
-import type { BuscadorDeFotos, ConsultaDeFotos, FotoEncontrada } from '../buscadorDeFotos';
-import type { OrigenDeFotos } from '../candidatasLooks';
+import type { BuscadorDeFotos, ConsultaDeFotos, FotoEncontrada, PaginaDeFotos } from '../buscadorDeFotos';
+import type { OrigenDeFotos } from '../busquedasDeLooks';
 
-const SITIOS: Record<OrigenDeFotos, { sitio: string; pagina: string }> = {
-  web: { sitio: 'GQ', pagina: 'https://www.gq.com/story/' },
-  pinterest: { sitio: 'Pinterest', pagina: 'https://www.pinterest.com/pin/' },
-  instagram: { sitio: 'Instagram', pagina: 'https://www.instagram.com/p/' },
+/** Las de una tanda y la de "Buscar más". */
+export type OrigenDePrueba = OrigenDeFotos | 'mas';
+
+const PINTEREST = { sitio: 'Pinterest', pagina: 'https://www.pinterest.com/pin/' };
+const SITIOS: Record<OrigenDePrueba, { sitio: string; pagina: string }> = {
+  pinterest: PINTEREST,
+  pinterest_2: PINTEREST,
+  mas: PINTEREST,
+  google: { sitio: 'GQ', pagina: 'https://www.gq.com/story/' },
 };
 
-export const origenDe = ({ texto }: ConsultaDeFotos): OrigenDeFotos =>
-  texto.includes('pinterest.com') ? 'pinterest' : texto.includes('instagram.com') ? 'instagram' : 'web';
+export function origenDe(consulta: ConsultaDeFotos): OrigenDePrueba {
+  if (consulta.en === 'google') return 'google';
+  if (consulta.texto.endsWith(' street style')) return 'mas';
+  return consulta.siguiente ? 'pinterest_2' : 'pinterest';
+}
 
-/** La foto `n` de ese origen: el título, la imagen y la miniatura llevan el mismo número, para ver que no se crucen. */
-export const fotoDePrueba = (origen: OrigenDeFotos, n: number, quien: string): FotoEncontrada => ({
-  titulo: `${quien} street style ${origen} ${n}`,
-  paginaUrl: `${SITIOS[origen].pagina}${n}`,
-  sitio: SITIOS[origen].sitio,
-  url: `https://fotos.ejemplo.com/${origen}-${n}.jpg`,
-  miniatura: `https://encrypted-tbn0.gstatic.com/images?q=tbn:${origen}-${n}`,
-  ancho: 800,
-  alto: 1200,
-  esProducto: false,
-});
+const quienDe = ({ texto }: ConsultaDeFotos) => /^"([^"]+)"/.exec(texto)?.[1] ?? texto.replace(/ (?:outfits|street style)$/, '');
+
+/** La foto `n` de ese origen: el título ("… pinterest2 7"), la imagen y la miniatura dicen lo mismo, para ver que no se crucen. */
+export function fotoDePrueba(origen: OrigenDePrueba, n: number, quien: string): FotoEncontrada {
+  const { sitio, pagina } = SITIOS[origen];
+  const cual = origen.replace('_', '');
+  return {
+    titulo: `${quien} street style ${cual} ${n}`,
+    descripcion: '',
+    alternativo: '',
+    tablero: '',
+    paginaUrl: `${pagina}${n}`,
+    sitio,
+    url: `https://fotos.ejemplo.com/${cual}-${n}.jpg`,
+    miniatura: `https://encrypted-tbn0.gstatic.com/images?q=tbn:${cual}-${n}`,
+    ancho: 800,
+    alto: 1200,
+    esProducto: false,
+    esVideo: false,
+  };
+}
+
+export const esMiniaturaDePrueba = (url: string) => url.startsWith('https://encrypted-tbn0.gstatic.com/');
+
+/** Lo que contesta el buscador cuando no encuentra nada. */
+export const SIN_FOTOS_NUEVAS: PaginaDeFotos = { fotos: [], siguiente: null, corregida: false };
+/** Con esto se pide la página 2 de Pinterest. */
+export const TOKEN_DE_PRUEBA = 'pagina-2';
 
 export interface BuscadorDePrueba extends BuscadorDeFotos {
   consultas: ConsultaDeFotos[];
 }
 
-/** Encuentra `cantidad` fotos por búsqueda. `fallas` dice qué lanza cada origen en lugar de contestar. */
-export function crearBuscadorDePrueba({ cantidad = 4, fallas = {} }: { cantidad?: number; fallas?: Partial<Record<OrigenDeFotos, unknown>> } = {}): BuscadorDePrueba {
+export interface OpcionesDeBuscador {
+  /** Fotos por búsqueda. Por separado, las que no se nombran no encuentran nada. */
+  cantidad?: number | Partial<Record<OrigenDePrueba, number>>;
+  /** Qué lanza cada origen en lugar de contestar. Se puede cambiar por el camino. */
+  fallas?: Partial<Record<OrigenDePrueba, unknown>>;
+}
+
+/** Con 4 por búsqueda, las dos páginas de Pinterest alcanzan y Google no se usa. Pinterest siempre dice que hay otra página más. */
+export function crearBuscadorDePrueba({ cantidad = 4, fallas = {} }: OpcionesDeBuscador = {}): BuscadorDePrueba {
   const consultas: ConsultaDeFotos[] = [];
   return {
     consultas,
@@ -36,10 +68,13 @@ export function crearBuscadorDePrueba({ cantidad = 4, fallas = {} }: { cantidad?
       consultas.push(consulta);
       const origen = origenDe(consulta);
       if (origen in fallas) throw fallas[origen];
-      const quien = /"([^"]+)"/.exec(consulta.texto)?.[1] ?? consulta.texto.split(' ')[0]; // el nombre, o el usuario de Instagram
-      return Array.from({ length: cantidad }, (_, i) => fotoDePrueba(origen, i + 1, quien));
+      const cuantas = typeof cantidad === 'number' ? cantidad : (cantidad[origen] ?? 0);
+      return {
+        fotos: Array.from({ length: cuantas }, (_, i) => fotoDePrueba(origen, i + 1, quienDe(consulta))),
+        siguiente: origen === 'google' || cuantas === 0 ? null : origen === 'pinterest' ? TOKEN_DE_PRUEBA : 'pagina-3',
+        corregida: false,
+      };
     },
-    esMiniaturaPropia: (url) => url.startsWith('https://encrypted-tbn0.gstatic.com/'),
   };
 }
 

@@ -7,12 +7,21 @@ import { darkPalette, ON_PHOTO, PHOTO_SCRIM, PHOTO_VIEWER_BACKGROUND } from '../
 import type { LookReferente } from '../../../domain/entities/Referente';
 import { abrirEnlace } from '../../utils/abrirEnlace';
 
+interface Foto {
+  source: ImageSource | number;
+  /** La que ya se vio en la tarjeta, si `source` es una más grande: se ve mientras llega y queda si no carga. */
+  mientras?: ImageSource;
+  etiqueta: string;
+  look: LookReferente | null;
+  soloEnDisco?: boolean;
+}
+
 interface Props {
   /** null = cerrado. `look` es solo de las de la web: son las únicas con página de origen y las que se pueden ocultar. */
-  foto: { source: ImageSource | number; etiqueta: string; look: LookReferente | null } | null;
+  foto: Foto | null;
   onCerrar: () => void;
   onBorrar?: () => void; // la web no tiene otra forma de borrar una foto propia
-  onOcultar: (look: LookReferente) => void;
+  onOcultar?: (look: LookReferente) => void; // hace falta si hay `look`
 }
 
 /** Un look a pantalla completa, sin recortar. En los de la web, los botones van debajo de la foto: no le tapan los pies. */
@@ -24,10 +33,11 @@ export function VisorDeLook({ foto, onCerrar, onBorrar, onOcultar }: Props) {
       <View style={styles.screen}>
         {foto ? (
           <View style={look ? [styles.arribaDelPanel, { marginTop: insets.top }] : StyleSheet.absoluteFill}>
+            {foto.mientras ? <Image source={foto.mientras} contentFit="contain" cachePolicy="disk" style={StyleSheet.absoluteFill} /> : null}
             <Image
               source={foto.source}
               contentFit="contain"
-              cachePolicy={look ? 'disk' : 'memory-disk'}
+              cachePolicy={look || foto.soloEnDisco ? 'disk' : 'memory-disk'} // las de la web pueden ser enormes
               transition={150}
               accessibilityLabel={foto.etiqueta}
               style={StyleSheet.absoluteFill}
@@ -43,7 +53,7 @@ export function VisorDeLook({ foto, onCerrar, onBorrar, onOcultar }: Props) {
               icon="open-outline"
               texto="Ver original"
               rol="link"
-              ayuda={`Abre la página de ${look.sitio} donde está la foto`}
+              ayuda="Abre la página de donde salió la foto"
               destacada
               onPress={() => abrirEnlace(look.paginaUrl)}
             />
@@ -51,8 +61,8 @@ export function VisorDeLook({ foto, onCerrar, onBorrar, onOcultar }: Props) {
               icon="eye-off-outline"
               texto="No es esta persona / No me gusta"
               rol="button"
-              ayuda="Saca la foto de tus looks y muestra otra"
-              onPress={() => onOcultar(look)}
+              ayuda="Saca la foto de tus looks"
+              onPress={() => onOcultar?.(look)}
             />
           </View>
         ) : null}

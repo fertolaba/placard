@@ -12,6 +12,7 @@ import { useReferentes, type ReferenteConMatch } from '../hooks/useReferentes';
 import { toggleReferenteGuardado, useReferentesGuardados } from '../hooks/useReferentesGuardados';
 import { useOutfitsTheme } from '../outfits/outfitsTheme';
 import { reintentarMisReferentes } from '../state/misReferentes';
+import { reintentarVersiones } from '../state/versionesReferente';
 import { makeStyles } from '../theme/makeStyles';
 import { useTheme } from '../theme/ThemeProvider';
 
@@ -20,6 +21,12 @@ const CARD_GAP = 12;
 const CARD_INTERVAL = DESTACADO_CARD_WIDTH + CARD_GAP;
 
 const keyOf = (item: ReferenteConMatch) => item.referente.id;
+
+/** Lo que vive en internet, si antes no se pudo leer. */
+const reintentarLoQueFalto = () => {
+  reintentarMisReferentes();
+  reintentarVersiones();
+};
 
 export function InspirationScreen() {
   const styles = useStyles();
@@ -35,7 +42,7 @@ export function InspirationScreen() {
   const openSearch = useCallback(() => router.push('/buscar-referente'), [router]);
 
   // Si al abrir la app no había internet, los que sumó la persona aparecen al volver a esta pestaña.
-  useFocusEffect(reintentarMisReferentes);
+  useFocusEffect(reintentarLoQueFalto);
 
   const filtered = useMemo(
     () => (filter === 'Todos' ? items : items.filter((item) => item.referente.estilo === filter)),

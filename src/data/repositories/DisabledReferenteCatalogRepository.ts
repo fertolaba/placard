@@ -1,9 +1,14 @@
-import type { Referente, ResultadoReferente } from '../../domain/entities/Referente';
-import { ReferentesError, type LooksDeReferente, type ReferenteCatalogRepository } from '../../domain/repositories/ReferenteCatalogRepository';
+import type { Referente } from '../../domain/entities/Referente';
+import {
+  ReferentesError,
+  type BusquedaDeReferentes,
+  type LooksDeReferente,
+  type ReferenteCatalogRepository,
+} from '../../domain/repositories/ReferenteCatalogRepository';
 
 /** Sin Supabase configurado no hay buscador: Inspiración muestra solo los referentes cargados a mano. */
 export class DisabledReferenteCatalogRepository implements ReferenteCatalogRepository {
-  async buscar(): Promise<ResultadoReferente[]> {
+  async buscar(): Promise<BusquedaDeReferentes> {
     throw new ReferentesError('no-disponible');
   }
 
@@ -12,7 +17,7 @@ export class DisabledReferenteCatalogRepository implements ReferenteCatalogRepos
   }
 
   async getLooks(): Promise<LooksDeReferente> {
-    return { looks: [], ficha: null };
+    return { looks: [], ficha: null, proximoIntento: new Date() }; // que no se puedan buscar no es que no haya
   }
 
   async getLooksOcultos(): Promise<ReadonlySet<string>> {

@@ -1,3 +1,4 @@
+import type { CurrentUserId } from '../../domain/repositories/AuthRepository';
 import { ReferentesError } from '../../domain/repositories/ReferenteCatalogRepository';
 
 /** Falta una tabla, una columna, la relación entre las dos o el permiso: la migración todavía no se corrió. */
@@ -17,4 +18,13 @@ export function aReferentesError({ error, status }: RespuestaDeTabla): Referente
   if (CODIGOS_SIN_MIGRACION.includes(code)) return new ReferentesError('no-disponible', mensaje);
   if (code === CODIGO_SIN_FICHA) return new ReferentesError('no-encontrado', mensaje);
   return new ReferentesError(status === 0 ? 'sin-conexion' : 'error', mensaje);
+}
+
+/** El id de la cuenta con sesión; sin una, el error es el mismo que entiende el resto de la app. */
+export async function cuentaConSesion(currentUserId: CurrentUserId): Promise<string> {
+  try {
+    return await currentUserId();
+  } catch {
+    throw new ReferentesError('error', 'No hay una sesión iniciada.');
+  }
 }

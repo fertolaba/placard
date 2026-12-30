@@ -28,6 +28,7 @@ export const SAMPLE_REFERENTES: Referente[] = [
   {
     id: 'asap-rocky',
     nombre: 'A$AP Rocky',
+    enWikidata: { id: 'Q129910', ocupacion: 'rapero' },
     iniciales: 'AR',
     colorAvatar: ROJO,
     colorTarjeta: '#4A1F1E',
@@ -59,6 +60,7 @@ export const SAMPLE_REFERENTES: Referente[] = [
   {
     id: 'tyler-the-creator',
     nombre: 'Tyler, the Creator',
+    enWikidata: { id: 'Q167635', ocupacion: 'rapero y productor discográfico' },
     iniciales: 'TC',
     colorAvatar: VERDE,
     colorTarjeta: '#27442F',
@@ -88,6 +90,7 @@ export const SAMPLE_REFERENTES: Referente[] = [
   {
     id: 'rauw',
     nombre: 'Rauw Alejandro',
+    enWikidata: { id: 'Q61586861', ocupacion: 'cantante' },
     iniciales: 'RA',
     colorAvatar: FUCSIA,
     colorTarjeta: '#3A1530',
@@ -118,6 +121,7 @@ export const SAMPLE_REFERENTES: Referente[] = [
   {
     id: 'bad-bunny',
     nombre: 'Bad Bunny',
+    enWikidata: { id: 'Q44333953', ocupacion: 'cantante y productor discográfico' },
     iniciales: 'BB',
     colorAvatar: ROSA,
     colorTarjeta: '#2B3A55',
@@ -145,6 +149,7 @@ export const SAMPLE_REFERENTES: Referente[] = [
   {
     id: 'central-cee',
     nombre: 'Central Cee',
+    enWikidata: { id: 'Q106078330', ocupacion: 'rapero' },
     iniciales: 'CC',
     colorAvatar: GRIS,
     colorTarjeta: '#2A2A30',
@@ -176,6 +181,7 @@ export const SAMPLE_REFERENTES: Referente[] = [
   {
     id: 'drake',
     nombre: 'Drake',
+    enWikidata: { id: 'Q33240', ocupacion: 'rapero y cantante' },
     iniciales: 'D',
     colorAvatar: MARINO,
     colorTarjeta: '#1D2B45',
