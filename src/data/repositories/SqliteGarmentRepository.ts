@@ -1,6 +1,15 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { isFormalidad } from '../../domain/entities/Formality';
-import { isCalzadoTipo, isEstampado, type Garment, type GarmentCategory, type NewGarment } from '../../domain/entities/Garment';
+import {
+  isCalzadoTipo,
+  isEstampado,
+  isMaterial,
+  isSubtipoDe,
+  type DetalleDePrenda,
+  type Garment,
+  type GarmentCategory,
+  type NewGarment,
+} from '../../domain/entities/Garment';
 import { SEASONS, normalizeSeasons, type Season } from '../../domain/entities/Season';
 import type { CurrentUserId } from '../../domain/repositories/AuthRepository';
 import type { GarmentRepository } from '../../domain/repositories/GarmentRepository';
@@ -21,6 +30,8 @@ interface GarmentRow {
   calzado_tipo: string | null; // null = no es calzado o es una prenda vieja
   estampado: string | null; // null = prenda vieja o no se sabe
   formalidad: string | null; // null = prenda vieja o no se sabe
+  subtipo: string | null; // null = no se sabe
+  material: string | null; // null = no se sabe
   photo_ref: string | null;
   created_at: string;
 }
@@ -57,6 +68,8 @@ export class SqliteGarmentRepository implements GarmentRepository {
       calzadoTipo: isCalzadoTipo(row.calzado_tipo) ? row.calzado_tipo : undefined,
       estampado: isEstampado(row.estampado) ? row.estampado : undefined,
       formalidad: isFormalidad(row.formalidad) ? row.formalidad : undefined,
+      subtipo: isSubtipoDe(row.category, row.subtipo) ? row.subtipo : undefined,
+      material: isMaterial(row.material) ? row.material : undefined,
       photoRef: row.photo_ref,
       imageUri: row.photo_ref === null ? null : this.resolvePhoto(row.photo_ref),
       createdAt: new Date(row.created_at),
@@ -84,7 +97,7 @@ export class SqliteGarmentRepository implements GarmentRepository {
     const id = newId();
     const createdAt = new Date();
     await db.runAsync(
-      'INSERT INTO garments (id, user_id, name, category, color_hex, color_name, secondary_colors, seasons, sporty, classic, corte, calzado_tipo, estampado, formalidad, photo_ref, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO garments (id, user_id, name, category, color_hex, color_name, secondary_colors, seasons, sporty, classic, corte, calzado_tipo, estampado, formalidad, subtipo, material, photo_ref, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       id,
       userId,
       input.name,
@@ -99,6 +112,8 @@ export class SqliteGarmentRepository implements GarmentRepository {
       input.calzadoTipo ?? null,
       input.estampado ?? null,
       input.formalidad ?? null,
+      input.subtipo ?? null,
+      input.material ?? null,
       input.photoRef,
       createdAt.toISOString(),
     );
@@ -113,7 +128,7 @@ export class SqliteGarmentRepository implements GarmentRepository {
   async update(id: string, data: NewGarment): Promise<Garment> {
     const [db, userId] = await Promise.all([this.getDatabase(), this.currentUserId()]);
     const result = await db.runAsync(
-      'UPDATE garments SET name = ?, category = ?, color_hex = ?, color_name = ?, secondary_colors = ?, seasons = ?, sporty = ?, classic = ?, corte = ?, calzado_tipo = ?, estampado = ?, formalidad = ?, photo_ref = ? WHERE id = ? AND user_id = ?',
+      'UPDATE garments SET name = ?, category = ?, color_hex = ?, color_name = ?, secondary_colors = ?, seasons = ?, sporty = ?, classic = ?, corte = ?, calzado_tipo = ?, estampado = ?, formalidad = ?, subtipo = ?, material = ?, photo_ref = ? WHERE id = ? AND user_id = ?',
       data.name,
       data.category,
       data.colorHex,
@@ -126,6 +141,8 @@ export class SqliteGarmentRepository implements GarmentRepository {
       data.calzadoTipo ?? null,
       data.estampado ?? null,
       data.formalidad ?? null,
+      data.subtipo ?? null,
+      data.material ?? null,
       data.photoRef,
       id,
       userId,
@@ -139,5 +156,20 @@ export class SqliteGarmentRepository implements GarmentRepository {
   async remove(id: string): Promise<void> {
     const [db, userId] = await Promise.all([this.getDatabase(), this.currentUserId()]);
     await db.runAsync('DELETE FROM garments WHERE id = ? AND user_id = ?', id, userId);
+  }
+
+  async guardaDetalle(): Promise<boolean> {
+    return true; // la migración local corre sola al abrir la base
+  }
+
+  async completarDetalle(id: string, category: GarmentCategory, { subtipo, material }: DetalleDePrenda): Promise<void> {
+    const [db, userId] = await Promise.all([this.getDatabase(), this.currentUserId()]);
+    // Cada dato por separado: que uno ya esté cargado no impide completar el otro.
+    if (isSubtipoDe(category, subtipo)) {
+      await db.runAsync('UPDATE garments SET subtipo = ? WHERE id = ? AND user_id = ? AND category = ? AND subtipo IS NULL', subtipo, id, userId, category);
+    }
+    if (isMaterial(material)) {
+      await db.runAsync('UPDATE garments SET material = ? WHERE id = ? AND user_id = ? AND category = ? AND material IS NULL', material, id, userId, category);
+    }
   }
 }

@@ -1,4 +1,4 @@
-import { parseGarmentAnalysis } from './garmentAnalysis';
+import { parseDetalleDePrenda, parseGarmentAnalysis } from './garmentAnalysis';
 
 function analysis(tipo: string, es_deportiva: boolean, extra: Record<string, unknown> = {}) {
   return {
@@ -122,5 +122,46 @@ describe('parseGarmentAnalysis: diseño del calzado', () => {
 
   it('en la ropa vale lo que dijo el modelo', () => {
     expect(estampadoOf('logo', 'Verde oliva', ['Violeta'], 'arriba')).toBe('logo');
+  });
+});
+
+describe('parseGarmentAnalysis: tela y subtipo', () => {
+  const detalleOf = (extra: Record<string, unknown>) => {
+    const detection = parseGarmentAnalysis(analysis('Campera', false, extra));
+    return detection && { material: detection.material, subtipo: detection.subtipo };
+  };
+
+  it('acepta los valores de la lista', () => {
+    expect(detalleOf({ material: 'cuero', subtipo: 'campera_de_cuero' })).toEqual({ material: 'cuero', subtipo: 'campera_de_cuero' });
+    expect(detalleOf({ material: 'tecnico', subtipo: 'campera_deportiva' })).toEqual({ material: 'tecnico', subtipo: 'campera_deportiva' });
+    expect(detalleOf({ categoria: 'calzado', material: 'gamuza', subtipo: 'borcego' })).toEqual({ material: 'gamuza', subtipo: 'borcego' });
+  });
+
+  it('un subtipo de otra categoría se descarta solo, y la tela queda', () => {
+    expect(detalleOf({ material: 'jean', subtipo: 'jean' })).toEqual({ material: 'jean', subtipo: null });
+    expect(detalleOf({ categoria: 'top', material: 'algodon', subtipo: 'remera' })).toEqual({ material: 'algodon', subtipo: null });
+  });
+
+  it.each([['no se distingue', 'no_se_ve'], ['es inventado', 'Cuero'], ['no es texto', 3], ['es null', null], ['es una lista', ['cuero']]])(
+    'si %s queda en null y la prenda se detecta igual',
+    (_, valor) => {
+      expect(detalleOf({ material: valor, subtipo: valor })).toEqual({ material: null, subtipo: null });
+    },
+  );
+
+  it('si la IA no los devuelve, la prenda se detecta igual con null', () => {
+    expect(parseGarmentAnalysis(analysis('Campera', false))).toMatchObject({ type: 'Campera', category: 'arriba', material: null, subtipo: null });
+  });
+});
+
+describe('parseDetalleDePrenda', () => {
+  it('trae solo lo que se distingue', () => {
+    expect(parseDetalleDePrenda({ material: 'punto', subtipo: 'sweater' }, 'arriba')).toEqual({ material: 'punto', subtipo: 'sweater' });
+    expect(parseDetalleDePrenda({ material: 'no_se_ve', subtipo: 'sweater' }, 'arriba')).toEqual({ subtipo: 'sweater' });
+    expect(parseDetalleDePrenda({ material: 'punto', subtipo: 'sweater' }, 'calzado')).toEqual({ material: 'punto' });
+  });
+
+  it.each([null, undefined, 'cuero', 7, [], {}])('con %j no hay ningún dato, y no rompe', (raw) => {
+    expect(parseDetalleDePrenda(raw, 'arriba')).toEqual({});
   });
 });

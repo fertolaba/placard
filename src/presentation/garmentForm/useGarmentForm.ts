@@ -3,8 +3,9 @@ import { container } from '../../core/di/container';
 import { useAuth } from '../auth/AuthProvider';
 import { useBackgroundRemoval } from '../hooks/useBackgroundRemoval';
 import { useCategoryDetection } from '../hooks/useCategoryDetection';
+import { useSePuedeGuardarDetalle } from '../hooks/useSePuedeGuardarDetalle';
 import { usePhotoPicker, type PhotoSource } from '../hooks/usePhotoPicker';
-import { sameFields, type GarmentFormInitial } from './garmentDraft';
+import { sameFields, shownFields, type GarmentFormInitial } from './garmentDraft';
 import { createFormState, detectedFields, garmentFormReducer, hintOf, sheetSuggestion } from './garmentFormState';
 
 /** Une el estado de la ficha con la cámara, la IA y el recorte del fondo. */
@@ -14,6 +15,7 @@ export function useGarmentForm(initial: GarmentFormInitial | undefined) {
   const [newPhotoUri, setNewPhotoUri] = useState<string | null>(null);
   const { pick, error: pickerError } = usePhotoPicker();
   const { detect, retrying, available: aiAvailable } = useCategoryDetection();
+  const conDetalle = useSePuedeGuardarDetalle();
   const removal = useBackgroundRemoval(Boolean(initial?.imageUri));
   const latestRequest = useRef(0); // para ignorar el resultado de una foto anterior o de una espera cortada
 
@@ -63,6 +65,7 @@ export function useGarmentForm(initial: GarmentFormInitial | undefined) {
     sex,
     retrying,
     aiAvailable,
+    conDetalle,
     pickerError,
     removal,
     photoUri,
@@ -75,9 +78,9 @@ export function useGarmentForm(initial: GarmentFormInitial | undefined) {
     choosePhoto,
     analyzeAgain,
     skipAnalysis,
-    isDirty: photoToSave !== null || !sameFields(state.draft, state.baseline),
-    hint: hintOf(state, { editing: initial !== undefined, aiAvailable, hasPhoto: photoUri !== null }),
-    suggestion: sheetSuggestion(state, sex),
+    isDirty: photoToSave !== null || !sameFields(state.draft, state.baseline, shownFields(conDetalle)),
+    hint: hintOf(state, { editing: initial !== undefined, aiAvailable, hasPhoto: photoUri !== null, conDetalle }),
+    suggestion: sheetSuggestion(state, sex, conDetalle),
     detected: detectedFields(state, sex),
   };
 }

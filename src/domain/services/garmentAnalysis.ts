@@ -3,10 +3,15 @@ import {
   GARMENT_CUTS,
   isCalzadoTipo,
   isEstampado,
+  isMaterial,
+  isSubtipoDe,
   MAX_SECONDARY_COLORS,
   type CalzadoTipo,
+  type DetalleDePrenda,
   type Estampado,
   type GarmentCategory,
+  type Material,
+  type Subtipo,
 } from '../entities/Garment';
 import { isFormalidad, type Formalidad } from '../entities/Formality';
 import { normalizeSeasons, type Season } from '../entities/Season';
@@ -28,6 +33,8 @@ export interface GarmentAnalysis {
   formalidad: Formalidad; // clasico, casual o deportivo
   color_dominante: string; // uno de los nombres de GARMENT_COLORS
   colores_secundarios: string[]; // nombres de GARMENT_COLORS; vacío si la prenda es lisa
+  material: Material | 'no_se_ve'; // de qué tela es
+  subtipo: Subtipo | 'no_se_ve'; // uno de GARMENT_SUBTIPOS[categoria]
 }
 
 /** Manga larga abriga: sirve para entretiempo e invierno. Manga corta (o sin mangas): verano. */
@@ -77,6 +84,13 @@ function settleShoeEstampado(estampado: Estampado | null, dominant: GarmentColor
 const isCategory = (value: unknown): value is GarmentCategory =>
   typeof value === 'string' && (GARMENT_CATEGORIES as readonly string[]).includes(value);
 
+/** La tela y el subtipo que vio el modelo. Lo que no se distingue ("no_se_ve"), no vino, es inventado o es de otra categoría, no está. */
+export function parseDetalleDePrenda(raw: unknown, category: GarmentCategory): DetalleDePrenda {
+  if (typeof raw !== 'object' || raw === null) return {};
+  const { subtipo, material } = raw as Partial<Record<keyof GarmentAnalysis, unknown>>;
+  return { ...(isSubtipoDe(category, subtipo) ? { subtipo } : {}), ...(isMaterial(material) ? { material } : {}) };
+}
+
 /**
  * Revisa la respuesta del modelo (puede venir incompleta o con valores inventados) y la convierte en una detección.
  * Devuelve null si no es una prenda que la app maneje: la persona elige a mano.
@@ -118,5 +132,21 @@ export function parseGarmentAnalysis(raw: unknown): GarmentTypeDetection | null 
   const fromModelEstampado = isEstampado(data.estampado) ? data.estampado : null;
   const estampado = category === 'calzado' ? settleShoeEstampado(fromModelEstampado, dominantColor, secondaryColors) : fromModelEstampado;
   const formalidad = isFormalidad(data.formalidad) ? data.formalidad : null; // lo mismo con la formalidad
-  return { type, category, sleeve, seasons, cut, calzadoTipo, sporty, classic, estampado, formalidad, dominantColor, secondaryColors };
+  const { subtipo = null, material = null } = parseDetalleDePrenda(data, category);
+  return {
+    type,
+    category,
+    sleeve,
+    seasons,
+    cut,
+    calzadoTipo,
+    sporty,
+    classic,
+    estampado,
+    formalidad,
+    subtipo,
+    material,
+    dominantColor,
+    secondaryColors,
+  };
 }

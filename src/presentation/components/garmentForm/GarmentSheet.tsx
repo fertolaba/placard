@@ -24,6 +24,7 @@ export interface SheetContentProps {
   sex: Sex | null;
   suggestion: SheetSuggestion | null;
   detected: readonly DraftField[]; // lo que completó la IA y nadie cambió
+  conDetalle: boolean; // la base guarda qué prenda es exactamente y la tela
   onChange: (draft: GarmentDraft) => void;
 }
 

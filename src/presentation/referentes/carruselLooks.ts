@@ -1,4 +1,5 @@
 import type { FotoEncuadrada } from '../../data/seed/referenteImages';
+import { fotoDelProyecto } from '../../domain/entities/PrendaDeFoto';
 import type { LookReferente } from '../../domain/entities/Referente';
 import type { EstadoFotosPropias, FotoPropiaVista } from '../state/fotosPropias';
 import type { EstadoLooks } from '../state/looksReferente';
@@ -32,7 +33,7 @@ export function vistaDeLooks({ propias, proyecto, web }: Fotos): VistaDeLooks {
   const delReferente: TarjetaDeLooks[] = [
     ...proyecto.lookThumbs.map((miniatura, index): TarjetaDeLooks => ({
       tipo: 'proyecto',
-      clave: `proyecto-${index}`,
+      clave: fotoDelProyecto(index),
       miniatura,
       original: proyecto.looks[index] ?? miniatura.source,
     })),

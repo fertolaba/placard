@@ -1,13 +1,15 @@
 /**
  * Las tablas del buscador vistas desde la Edge Function (ver supabase/migrations/20261228000000_referentes.sql y, para los
  * looks, 20261228020000_referentes_looks_web.sql). Las versiones personales son de otra migración más nueva
- * (20261229000000_referentes_versiones.sql): nada de lo anterior nombra sus tablas ni sus columnas.
+ * (20261229000000_referentes_versiones.sql) y las prendas de cada foto, de otra (20261230000000_referentes_prendas_de_fotos.sql):
+ * nada de lo anterior nombra sus tablas ni sus columnas.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { PrendaDeFoto } from '../../domain/entities/PrendaDeFoto';
 import type { LookReferente } from '../../domain/entities/Referente';
 import { ORIGENES, type OrigenDeFotos } from './busquedasDeLooks';
 import { COLUMNAS_DE_FICHA } from './columnas';
-import type { CandidataLook, EstiloDeFila, FilaReferente, FilaVersion } from './contract';
+import type { CandidataLook, EstiloDeFila, FilaPrendasDeFoto, FilaReferente, FilaVersion } from './contract';
 import { SIN_INTENTOS, TODO_FALTA, type ControlDeBusquedas } from './esperas';
 
 /** Cómo terminó una ficha que se le pidió a la IA. 'fallida' (la IA no contestó) es la única que no cuenta en el límite. */
@@ -15,6 +17,9 @@ export type CierreDeReserva = 'guardada' | 'sin_informacion' | 'invalida' | 'fal
 
 /** Lo que contesta public.reservar_ficha_referente. */
 export type Reserva = { estado: 'ok'; id: string } | { estado: 'existe' | 'en_curso' | 'sin_informacion' | 'limite' };
+
+/** Lo que contesta public.reservar_foto_referente. 'lista' = ya la miró la IA: hay que leerla. */
+export type ReservaDeFoto = { estado: 'ok'; id: string } | { estado: 'lista' | 'en_curso' | 'limite' };
 
 /** Los looks de una ficha. Las columnas son de otra migración: van aparte para que, sin ella, la ficha ande igual. */
 export interface EstadoDeLooks {
@@ -90,6 +95,18 @@ export interface ReferentesStore {
   cerrarVersion(reserva: string, cierre: Exclude<CierreDeReserva, 'sin_informacion'>): Promise<void>;
   /** Reemplaza la que tuviera esa cuenta. */
   guardarVersion(userId: string, version: FilaVersion, ahora: Date): Promise<void>;
+  /** Las fotos con las que esa cuenta armó su versión. Sin una, ninguna. */
+  getLooksDeVersion(userId: string, id: string): Promise<LookReferente[]>;
+
+  /** Falla con StoreError si faltan las tablas de las prendas de cada foto. */
+  comprobarPrendas(): Promise<void>;
+  /** Lo que ya se sabe de esa foto; vacía = se miró y no se distingue la ropa. null = todavía no la miró la IA. */
+  getPrendas(id: string, fotoId: string): Promise<PrendaDeFoto[] | null>;
+  /** En un solo paso: se fija si hace falta pedírsela a la IA y, si el límite lo permite, la reserva. */
+  reservarFoto(userId: string, id: string, fotoId: string, limite: number): Promise<ReservaDeFoto>;
+  cerrarFoto(reserva: string, cierre: Exclude<CierreDeReserva, 'sin_informacion'>): Promise<void>;
+  /** Si esa foto ya estaba, queda la que había. */
+  guardarPrendas(fila: FilaPrendasDeFoto): Promise<void>;
 }
 
 export class StoreError extends Error {
@@ -112,6 +129,8 @@ const GENERACIONES = 'referente_generaciones';
 const BUSQUEDAS = 'referente_busquedas_fotos';
 const VERSIONES = 'user_referente_versiones';
 const VERSIONES_PEDIDAS = 'referente_versiones_pedidas';
+const PRENDAS_DE_FOTO = 'referente_fotos_prendas';
+const FOTOS_PEDIDAS = 'referente_fotos_pedidas';
 const COLUMNAS_DE_LOOKS = 'looks_web, looks_web_proximo_intento';
 /** Con esta fecha cuenta como vencida: es la de una fila que todavía no tuvo ninguna foto. */
 const NUNCA = new Date(0);
@@ -119,9 +138,19 @@ export const SIN_CANDIDATAS: CandidatasGuardadas = { candidatas: [], fecha: NUNC
 export const SIN_FOTOS: FotosGuardadas = { ...SIN_CANDIDATAS, extra: null, fechaExtra: null, reservadaHasta: null };
 const PROXIMO_INTENTO = 'looks_web_proximo_intento';
 const ESTADOS_SIN_RESERVA = ['existe', 'en_curso', 'sin_informacion', 'limite'] as const;
+const ESTADOS_SIN_RESERVA_DE_FOTO = ['lista', 'en_curso', 'limite'] as const;
 
 function lanzarSiFallo(error: { code?: string; message?: string } | null): void {
   if (error) throw new StoreError(error.code || 'sin código', error.message ?? '');
+}
+
+/** Lo que contestan las funciones SQL que reservan. Nunca se gasta una consulta con una respuesta que no se entiende. */
+function leerReserva<E extends string>(data: unknown, estadosSinReserva: readonly E[]): { estado: 'ok'; id: string } | { estado: E } {
+  const { estado, reserva } = (data ?? {}) as { estado?: unknown; reserva?: unknown };
+  if (estado === 'ok' && typeof reserva === 'string') return { estado, id: reserva };
+  const sinReserva = estadosSinReserva.find((conocido) => conocido === estado);
+  if (!sinReserva) throw new StoreError('reserva', 'La base contestó una reserva que no se entiende.');
+  return { estado: sinReserva };
 }
 
 // La columna `candidatas` ------------------------------------------------------------------------------------------------
@@ -227,11 +256,7 @@ export function createReferentesStore(client: SupabaseClient): ReferentesStore {
         p_limite: limite,
       });
       lanzarSiFallo(error);
-      const { estado, reserva } = (data ?? {}) as { estado?: unknown; reserva?: unknown };
-      if (estado === 'ok' && typeof reserva === 'string') return { estado, id: reserva };
-      const sinReserva = ESTADOS_SIN_RESERVA.find((conocido) => conocido === estado);
-      if (!sinReserva) throw new StoreError('reserva', 'La base contestó una reserva que no se entiende.');
-      return { estado: sinReserva };
+      return leerReserva(data, ESTADOS_SIN_RESERVA);
     },
 
     async guardar(fila, { looks, proximoIntento }) {
@@ -383,6 +408,43 @@ export function createReferentesStore(client: SupabaseClient): ReferentesStore {
       const { error } = await client
         .from(VERSIONES)
         .upsert({ ...version, user_id: userId, updated_at: ahora.toISOString() }, { onConflict: 'user_id,wikidata_id' });
+      lanzarSiFallo(error);
+    },
+
+    async getLooksDeVersion(userId, id) {
+      const { data, error } = await client.from(VERSIONES).select('looks').eq('user_id', userId).eq('wikidata_id', id).maybeSingle();
+      lanzarSiFallo(error);
+      return (data as Pick<FilaVersion, 'looks'> | null)?.looks ?? [];
+    },
+
+    async comprobarPrendas() {
+      await Promise.all([comprobarTabla(PRENDAS_DE_FOTO, 'foto_id'), comprobarTabla(FOTOS_PEDIDAS, 'id')]);
+    },
+
+    async getPrendas(id, fotoId) {
+      const { data, error } = await client.from(PRENDAS_DE_FOTO).select('prendas').eq('wikidata_id', id).eq('foto_id', fotoId).maybeSingle();
+      lanzarSiFallo(error);
+      return (data as Pick<FilaPrendasDeFoto, 'prendas'> | null)?.prendas ?? null;
+    },
+
+    async reservarFoto(userId, id, fotoId, limite) {
+      const { data, error } = await client.rpc('reservar_foto_referente', {
+        p_user_id: userId,
+        p_wikidata_id: id,
+        p_foto_id: fotoId,
+        p_limite: limite,
+      });
+      lanzarSiFallo(error);
+      return leerReserva(data, ESTADOS_SIN_RESERVA_DE_FOTO);
+    },
+
+    async cerrarFoto(reserva, cierre) {
+      const { error } = await client.from(FOTOS_PEDIDAS).update({ estado: cierre }).eq('id', reserva);
+      lanzarSiFallo(error);
+    },
+
+    async guardarPrendas(fila) {
+      const { error } = await client.from(PRENDAS_DE_FOTO).upsert(fila, { onConflict: 'wikidata_id,foto_id', ignoreDuplicates: true });
       lanzarSiFallo(error);
     },
   };

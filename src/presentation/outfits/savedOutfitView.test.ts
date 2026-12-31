@@ -80,6 +80,44 @@ describe('parseSavedOutfits', () => {
   });
 });
 
+describe('un look de "Recreá este look"', () => {
+  const prendas = [garment('campera', 'arriba', '#26262B'), garment('remera', 'arriba', '#EDEAE4'), garment('jean', 'abajo', '#9CC3E6'), garment('zapas', 'calzado', '#EDEAE4')];
+  const closet = new Map(prendas.map((item) => [item.id, item]));
+  const guardado = { id: 'f', garmentIds: prendas.map(({ id }) => id), styleId: null, referente: 'Central Cee' };
+
+  it('con cuatro prendas está completo y las muestra todas', () => {
+    const view = savedOutfitView(guardado, closet)!;
+    expect(view.variant).toMatchObject({ complete: true, top: { id: 'campera' }, bottom: { id: 'jean' }, shoe: { id: 'zapas' } });
+    expect(view.extras.map(({ id }) => id)).toEqual(['remera']);
+    expect(view.origin).toBe('Look de Central Cee');
+  });
+
+  it('si se borra una prenda queda incompleto', () => {
+    const sinRemera = new Map([...closet].filter(([id]) => id !== 'remera'));
+    expect(savedOutfitView(guardado, sinRemera)!.variant.complete).toBe(false);
+  });
+
+  it('de una foto de medio cuerpo, dos de arriba también están completas', () => {
+    expect(savedOutfitView({ ...guardado, garmentIds: ['campera', 'remera'] }, closet)!.variant.complete).toBe(true);
+  });
+
+  it('nunca lleva el aviso "Ya no combina": es fiel a la foto', () => {
+    const tech = { ...garment('tech', 'arriba', '#26262B'), name: 'Campera negra', formalidad: 'deportivo' as const };
+    const sastrero = { ...garment('sastrero', 'abajo', '#26262B'), name: 'Pantalón negro', formalidad: 'clasico' as const };
+    const view = savedOutfitView({ ...guardado, garmentIds: ['tech', 'sastrero'] }, new Map([tech, sastrero].map((item) => [item.id, item])))!;
+    expect(view.conflict).toBeNull();
+  });
+
+  it('está en "Todos", y no en "Por color" ni en "Por estilo"', () => {
+    const view = savedOutfitView(guardado, closet)!;
+    expect((['todos', 'color', 'estilo'] as const).map((filter) => matchesSavedFilter(view, filter))).toEqual([true, false, false]);
+  });
+
+  it('se lee igual que se guardó', () => {
+    expect(parseSavedOutfits(JSON.stringify([guardado]))).toEqual([guardado]);
+  });
+});
+
 describe('Guardados con las reglas actuales', () => {
   const tech: Garment = { ...garment('tech', 'arriba', '#26262B'), name: 'Campera negra', formalidad: 'deportivo' };
   const sastrero: Garment = { ...garment('sastrero', 'abajo', '#26262B'), name: 'Pantalón negro', formalidad: 'clasico' };

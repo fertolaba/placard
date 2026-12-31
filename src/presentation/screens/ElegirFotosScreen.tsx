@@ -267,14 +267,7 @@ export function ElegirFotosScreen() {
 
       <VisorDeLook
         foto={
-          grande
-            ? {
-                ...imagenesDelVisor(grande.foto, grande.version),
-                etiqueta: nombre ? `Look de ${nombre}` : 'Look',
-                look: null,
-                soloEnDisco: true,
-              }
-            : null
+          grande ? { ...imagenesDelVisor(grande.foto, grande.version), etiqueta: nombre ? `Look de ${nombre}` : 'Look' } : null
         }
         onCerrar={() => setGrande(null)}
       />

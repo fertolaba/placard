@@ -38,6 +38,7 @@ const useStyles = makeStyles((colors) => ({
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
     minHeight: 44,
+    paddingVertical: 8,
     paddingHorizontal: 16,
     borderRadius: 22,
     backgroundColor: colors.surface,

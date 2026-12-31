@@ -1,5 +1,5 @@
 import type { Formalidad } from '../entities/Formality';
-import type { CalzadoTipo, Estampado, Garment, GarmentCategory } from '../entities/Garment';
+import type { CalzadoTipo, Estampado, Garment, GarmentCategory, Material, Subtipo } from '../entities/Garment';
 import type { Season } from '../entities/Season';
 import type { GarmentColor } from '../services/garmentColors';
 import type { PhotoStorage } from '../services/PhotoStorage';
@@ -17,6 +17,8 @@ export interface GarmentDraft {
   calzadoTipo?: CalzadoTipo; // solo calzado
   estampado?: Estampado; // sin valor = no se sabe
   formalidad?: Formalidad; // sin valor = se deduce
+  subtipo?: Subtipo; // de su categoría; sin valor = no se sabe
+  material?: Material; // sin valor = no se sabe
   corte?: string;
   photoUri: string | null; // foto recién sacada o elegida (todavía en una carpeta temporal)
 }

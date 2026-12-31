@@ -1,5 +1,12 @@
 import { FORMALIDAD_LABELS } from '../../domain/entities/Formality';
-import { CALZADO_TIPO_LABELS, estampadoTextsFor, type EstampadoTexts, type Garment } from '../../domain/entities/Garment';
+import {
+  CALZADO_TIPO_LABELS,
+  estampadoTextsFor,
+  MATERIAL_LABELS,
+  SUBTIPO_LABELS,
+  type EstampadoTexts,
+  type Garment,
+} from '../../domain/entities/Garment';
 import { SEASONS } from '../../domain/entities/Season';
 import { garmentFitsStyle } from '../../domain/services/garmentFitsSlot';
 import { STYLE_REFERENCES } from '../../domain/services/styleCatalog';
@@ -56,6 +63,13 @@ const VALUE_OF: Record<SheetId, (draft: GarmentDraft) => string | null> = {
 /** El valor de una fila del resumen; null = sin completar (la fila muestra "Elegir"). */
 export const rowValue = (id: SheetId, draft: GarmentDraft): string | null => VALUE_OF[id](draft);
 
+/** Lo mismo, dentro de la hoja: en Tipo suma qué prenda es exactamente y la tela, que en la fila no están. */
+export function sheetValue(id: SheetId, draft: GarmentDraft, conDetalle: boolean): string | null {
+  if (id !== 'tipo' || !conDetalle) return rowValue(id, draft);
+  const { subtipo, material } = draft;
+  return joinParts([typeValue(draft), subtipo ? SUBTIPO_LABELS[subtipo] : null, material ? MATERIAL_LABELS[material] : null]);
+}
+
 /** La prenda como quedaría guardada, para pasarla por las reglas de estilo; null si falta el tipo o el color. */
 function previewGarment(draft: GarmentDraft): Garment | null {
   if (draft.category === null || draft.color === null) return null;
@@ -71,6 +85,8 @@ function previewGarment(draft: GarmentDraft): Garment | null {
     calzadoTipo: draft.calzadoTipo,
     estampado: draft.estampado,
     formalidad: shownFormalidad(draft),
+    subtipo: draft.subtipo,
+    material: draft.material,
     sporty: draft.sporty,
     classic: draft.classic,
     photoRef: null,

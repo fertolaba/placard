@@ -16,9 +16,10 @@ async function readSmallJpeg(photoUri: string): Promise<GeminiImage> {
   const height = Math.max(1, Math.round(image.height() * scale));
   const surface = Skia.Surface.MakeOffscreen(width, height);
   if (!surface) throw new Error('No se pudo preparar la foto.');
-  surface
-    .getCanvas()
-    .drawImageRect(image, Skia.XYWHRect(0, 0, image.width(), image.height()), Skia.XYWHRect(0, 0, width, height), Skia.Paint());
+  const canvas = surface.getCanvas();
+  // Una prenda guardada puede ser un recorte sin fondo, y en JPEG lo transparente sale negro: una campera negra no se distinguiría.
+  canvas.drawColor(Skia.Color('#D9D9D9'));
+  canvas.drawImageRect(image, Skia.XYWHRect(0, 0, image.width(), image.height()), Skia.XYWHRect(0, 0, width, height), Skia.Paint());
   surface.flush();
   return { base64: surface.makeImageSnapshot().encodeToBase64(ImageFormat.JPEG, 80), mimeType: 'image/jpeg' };
 }

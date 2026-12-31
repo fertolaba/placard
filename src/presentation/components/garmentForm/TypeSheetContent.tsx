@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { GarmentCategory } from '../../../domain/entities/Garment';
 import type { Sex } from '../../../domain/entities/Sex';
 import { cutsFor } from '../../../domain/services/garmentCatalog';
@@ -9,6 +10,7 @@ import { SegmentedControl } from '../SegmentedControl';
 import { CalzadoTypeTiles } from './CalzadoTypeTiles';
 import type { SheetContentProps } from './GarmentSheet';
 import { SheetSection } from './SheetSection';
+import { TypeDetailCard } from './TypeDetailCard';
 
 /** Las opciones del perfil; la categoría o el corte de una prenda ya guardada se ofrecen aunque hoy no correspondan. */
 function optionsFor(draft: GarmentDraft, saved: GarmentDraft, sex: Sex | null) {
@@ -21,8 +23,9 @@ function optionsFor(draft: GarmentDraft, saved: GarmentDraft, sex: Sex | null) {
   return { categories, cuts };
 }
 
-export function TypeSheetContent({ draft, saved, sex, onChange }: SheetContentProps) {
+export function TypeSheetContent({ draft, saved, sex, conDetalle, onChange }: SheetContentProps) {
   const { categories, cuts } = optionsFor(draft, saved, sex);
+  const [detalleAlAbrir] = useState(conDetalle); // si se sabe con la hoja ya abierta, no aparece de golpe
   return (
     <>
       <SegmentedControl<GarmentCategory>
@@ -30,6 +33,8 @@ export function TypeSheetContent({ draft, saved, sex, onChange }: SheetContentPr
         value={draft.category}
         onChange={(category) => onChange(changeCategory(draft, category))}
       />
+      {/* Van primero y ocupan dos renglones: el corte sigue a la vista en un iPhone chico. */}
+      {detalleAlAbrir && draft.category ? <TypeDetailCard draft={draft} category={draft.category} onChange={onChange} /> : null}
       {draft.category === 'calzado' ? (
         <SheetSection title="Tipo de calzado" help="Un mocasín o un zapato de vestir va como Baja.">
           <CalzadoTypeTiles value={draft.calzadoTipo} onChange={(calzadoTipo) => onChange({ ...draft, calzadoTipo })} />

@@ -3,6 +3,7 @@
  * (ver scripts/build-referentes-function.js): no puede importar nada de React Native ni de Expo.
  */
 import type { FichaEstilo, ResultadoFicha } from '../../domain/entities/FichaEstilo';
+import type { PrendaDeFoto } from '../../domain/entities/PrendaDeFoto';
 import type { ClaveDeEstilo, GeneroReferente, LookReferente, PrendaClave, ResultadoReferente } from '../../domain/entities/Referente';
 import type { FotoCandidata } from '../../domain/entities/VersionReferente';
 
@@ -11,6 +12,8 @@ export const LIMITE_FICHAS_POR_DIA = 10;
 /** A cuántas personas se les pide todo a Wikidata en una búsqueda: cada una pesa unos 180 KB. También es el máximo de resultados. */
 export const MAX_PERSONAS_POR_BUSQUEDA = 6;
 export const EDAD_MINIMA = 18;
+/** Cuántas fotos que todavía no miró la IA puede pedir cada cuenta por día. Las ya analizadas no cuentan. */
+export const LIMITE_FOTOS_POR_DIA = 20;
 
 /** Cuántas fotos en miniatura se le muestran a la IA para que elija los looks, en una sola consulta. */
 export const MAX_CANDIDATAS_LOOKS = 40;
@@ -33,6 +36,9 @@ export const MIN_LOOKS_PARA_FICHA = 3;
  * devuelve las fotos para elegir: las guardadas o, si vencieron, unas nuevas. 'mas_candidatas' suma las de otra
  * búsqueda, una sola vez por referente entre todas las cuentas. 'version' arma la ficha de la cuenta con las
  * fotos que eligió: `fotos` son ids de FotoCandidata, nunca direcciones.
+ *
+ * 'prendas' dice qué lleva puesto la persona en una foto de ese referente. `foto` es su id (ver idDeFoto), nunca su dirección.
+ * Cada foto la mira la IA una sola vez para todas las cuentas; una lista vacía = se miró y no se distingue la ropa.
  */
 export type PedidoReferentes =
   | { accion: 'buscar'; texto: string; sesion?: string; turno?: number }
@@ -41,7 +47,8 @@ export type PedidoReferentes =
   | { accion: 'puede_elegir' }
   | { accion: 'candidatas'; id: string }
   | { accion: 'mas_candidatas'; id: string }
-  | { accion: 'version'; id: string; fotos: string[] };
+  | { accion: 'version'; id: string; fotos: string[] }
+  | { accion: 'prendas'; id: string; foto: string };
 
 /** Los errores van con un código en el cuerpo; un 404 sin este formato es del propio Supabase: la función no existe. */
 export type CodigoError =
@@ -50,7 +57,7 @@ export type CodigoError =
   | 'no_encontrado'
   | 'sin_informacion'
   | 'limite_diario'
-  | 'foto_desconocida' // alguna de las elegidas no es candidata de ese referente (o ya no)
+  | 'foto_desconocida' // esa foto, o alguna de las elegidas, no es de ese referente (o ya no)
   | 'no_disponible' // faltan las tablas o el secreto GEMINI_API_KEY
   | 'error';
 
@@ -61,6 +68,7 @@ export type RespuestaReferentes =
   | { puedeElegir: boolean }
   | { candidatas: FotoCandidata[]; puedeBuscarMas: boolean }
   | { version: FilaVersion }
+  | { prendas: PrendaDeFoto[] }
   | { error: CodigoError };
 
 /** Una fila de public.referentes_catalogo. La función la escribe y la app la lee: las columnas son estas. */
@@ -157,3 +165,19 @@ export type ElegirLooksYFicha = (
  * Lanza un error si la IA no respondió.
  */
 export type ArmarEstiloDeFotos = (fotos: readonly MiniaturaLook[]) => Promise<ResultadoFicha>;
+
+/** Una fila de public.referente_fotos_prendas: lo que vio la IA en una foto. La función la escribe y la app la lee. */
+export interface FilaPrendasDeFoto {
+  wikidata_id: string;
+  foto_id: string;
+  prendas: PrendaDeFoto[]; // vacía = se miró y no se distingue la ropa
+}
+
+/** 'invalida' = contestó, pero no se entiende: no se guarda y se puede volver a pedir. */
+export type ResultadoPrendas = { tipo: 'prendas'; prendas: PrendaDeFoto[] } | { tipo: 'invalida' };
+
+/**
+ * Qué lleva puesto la persona protagonista de una foto, en UNA consulta. No recibe quién es: solo mira la ropa. Lanza un error si
+ * la IA no respondió.
+ */
+export type MirarPrendas = (foto: MiniaturaLook) => Promise<ResultadoPrendas>;

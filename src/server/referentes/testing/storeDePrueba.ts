@@ -1,5 +1,5 @@
 /** Las tablas en memoria para los tests, con las mismas reglas que las funciones SQL y los updates con condiciones. */
-import type { FilaReferente, FilaVersion } from '../contract';
+import type { FilaPrendasDeFoto, FilaReferente, FilaVersion } from '../contract';
 import {
   conControl,
   SIN_FOTOS,
@@ -18,6 +18,10 @@ interface Pedida {
   estado: 'en_curso' | CierreDeReserva;
 }
 
+interface FotoPedida extends Pedida {
+  foto: string;
+}
+
 /** Como en la tabla: el control va mezclado con las fotos, y al leer hay que separarlo. */
 type Busquedas = FilaDeBusquedas & Pick<FotosGuardadas, 'extra' | 'fechaExtra' | 'reservadaHasta'>;
 
@@ -28,6 +32,8 @@ export function storeEnMemoria() {
   const generaciones: Pedida[] = [];
   const versiones = new Map<string, FilaVersion>(); // por cuenta y referente: "ana Q300"
   const versionesPedidas: Pedida[] = [];
+  const prendas = new Map<string, FilaPrendasDeFoto>(); // por referente y foto: "Q300 0123456789abcd"
+  const fotosPedidas: FotoPedida[] = [];
   const looksDe = (id: string) => looks.get(id) ?? { looks: null, proximoIntento: null };
   const fotosDe = (id: string): FotosGuardadas | undefined => {
     const fila = busquedas.get(id);
@@ -120,6 +126,24 @@ export function storeEnMemoria() {
     },
     cerrarVersion: async (reserva, cierre) => cerrarEn(versionesPedidas, reserva, cierre),
     guardarVersion: async (userId, version) => void versiones.set(`${userId} ${version.wikidata_id}`, version),
+    getLooksDeVersion: async (userId, id) => versiones.get(`${userId} ${id}`)?.looks ?? [],
+
+    comprobarPrendas: async () => undefined,
+    getPrendas: async (id, foto) => prendas.get(`${id} ${foto}`)?.prendas ?? null,
+    async reservarFoto(userId, persona, foto, limite) {
+      if (prendas.has(`${persona} ${foto}`)) return { estado: 'lista' };
+      const laMiraOtro = fotosPedidas.some((una) => una.persona === persona && una.foto === foto && una.estado === 'en_curso');
+      if (laMiraOtro) return { estado: 'en_curso' };
+      if (gastadas(fotosPedidas, userId) >= limite) return { estado: 'limite' };
+      const id = `foto-${fotosPedidas.length + 1}`;
+      fotosPedidas.push({ id, userId, persona, foto, estado: 'en_curso' });
+      return { estado: 'ok', id };
+    },
+    cerrarFoto: async (reserva, cierre) => cerrarEn(fotosPedidas, reserva, cierre),
+    async guardarPrendas(fila) {
+      const clave = `${fila.wikidata_id} ${fila.foto_id}`;
+      if (!prendas.has(clave)) prendas.set(clave, fila);
+    },
   };
   return {
     store,
@@ -133,5 +157,7 @@ export function storeEnMemoria() {
     estados: () => generaciones.map(({ estado }) => estado),
     versiones,
     versionesPedidas,
+    prendas,
+    fotosPedidas,
   };
 }

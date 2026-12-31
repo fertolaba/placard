@@ -1,5 +1,6 @@
 import type { CandidataLook } from './contract';
-import { esIdDeFoto, fotosElegidas, fotosParaElegir, idDeFoto } from './fotosParaElegir';
+import { esIdDeFoto, idDeFoto } from '../../domain/services/idDeFoto';
+import { fotosElegidas, fotosParaElegir } from './fotosParaElegir';
 
 const foto = (nombre: string, cambios: Partial<CandidataLook> = {}): CandidataLook => ({
   titulo: `Bad Bunny ${nombre}`,

@@ -1,5 +1,5 @@
-import { DetectionUnavailableError, type CategoryDetector } from '../../domain/services/CategoryDetector';
-import { detectGarmentCategory, GeminiApiError, type GeminiImage, type GeminiOptions } from './detectGarmentCategory';
+import { DetectionUnavailableError, type CategoryDetector, type DetectionHooks } from '../../domain/services/CategoryDetector';
+import { detectDetalleDePrenda, detectGarmentCategory, GeminiApiError, type GeminiImage, type GeminiOptions } from './detectGarmentCategory';
 
 /** Clave y modelos (vacío = el modelo por defecto; sin alternativo = no se prueba otro). */
 export interface GeminiDetectorConfig {
@@ -13,7 +13,7 @@ export type GeminiDetectorTestOptions = Pick<GeminiOptions, 'fetchImpl' | 'sleep
 
 /**
  * Arma el detector: lee la foto como base64 (cada plataforma lo hace a su manera), la manda a Gemini
- * y devuelve la prenda. Sin clave configurada, queda desactivado. Los errores no incluyen nunca la clave.
+ * y devuelve la prenda, o solo su tela y su subtipo. Sin clave configurada, queda desactivado. Los errores no incluyen nunca la clave.
  * Si no pudo analizarla, lanza DetectionUnavailableError: "saturated" si la IA siguió con mucha demanda, "failed" si no.
  */
 export function createGeminiCategoryDetector(
@@ -21,23 +21,30 @@ export function createGeminiCategoryDetector(
   readImage: (photoUri: string) => Promise<GeminiImage>,
   testOptions: GeminiDetectorTestOptions = {},
 ): CategoryDetector {
+  async function analyze<T>(
+    photoUri: string,
+    hooks: DetectionHooks | undefined,
+    ask: (image: GeminiImage, options: GeminiOptions) => Promise<T>,
+  ): Promise<T | null> {
+    if (!config.apiKey) return null;
+    try {
+      return await ask(await readImage(photoUri), {
+        apiKey: config.apiKey,
+        model: config.model || undefined,
+        fallbackModel: config.fallbackModel || undefined,
+        onRetry: hooks?.onRetry,
+        ...testOptions,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'error desconocido';
+      console.warn('[detección de prenda] no se pudo analizar la foto:', message);
+      const saturated = error instanceof GeminiApiError && error.saturated;
+      throw new DetectionUnavailableError(saturated ? 'saturated' : 'failed', message);
+    }
+  }
+
   return {
-    async detect(photoUri, hooks) {
-      if (!config.apiKey) return null;
-      try {
-        return await detectGarmentCategory(await readImage(photoUri), {
-          apiKey: config.apiKey,
-          model: config.model || undefined,
-          fallbackModel: config.fallbackModel || undefined,
-          onRetry: hooks?.onRetry,
-          ...testOptions,
-        });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'error desconocido';
-        console.warn('[detección de prenda] no se pudo analizar la foto:', message);
-        const saturated = error instanceof GeminiApiError && error.saturated;
-        throw new DetectionUnavailableError(saturated ? 'saturated' : 'failed', message);
-      }
-    },
+    detect: (photoUri, hooks) => analyze(photoUri, hooks, detectGarmentCategory),
+    detectDetalle: (photoUri, category, hooks) => analyze(photoUri, hooks, (image, options) => detectDetalleDePrenda(image, category, options)),
   };
 }

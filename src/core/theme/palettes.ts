@@ -88,10 +88,11 @@ export interface Palette extends ThemeTokens {
   fillMuted: string; // pista de controles segmentados y chips (= soft)
   successText: string;
   successFill: string;
+  successSoft: string; // fondo liso para successText: sobre body, con successFill (translúcido) no llega a 4.5:1
   swatchBorder: string; // borde fino de prendas y puntos de color
 }
 
-function paletteFrom(tokens: ThemeTokens, extra: Pick<Palette, 'successText' | 'successFill' | 'swatchBorder'>): Palette {
+function paletteFrom(tokens: ThemeTokens, extra: Pick<Palette, 'successText' | 'successFill' | 'successSoft' | 'swatchBorder'>): Palette {
   return {
     ...tokens,
     background: tokens.body,
@@ -107,12 +108,14 @@ function paletteFrom(tokens: ThemeTokens, extra: Pick<Palette, 'successText' | '
 export const lightPalette: Palette = paletteFrom(DAY_TOKENS, {
   successText: '#1E7A35',
   successFill: 'rgba(52,199,89,0.15)',
+  successSoft: '#E4F2E2',
   swatchBorder: 'rgba(0,0,0,0.12)',
 });
 
 export const darkPalette: Palette = paletteFrom(NIGHT_TOKENS, {
   successText: '#32D74B',
   successFill: 'rgba(50,215,75,0.20)',
+  successSoft: '#1E3A24',
   swatchBorder: 'rgba(255,255,255,0.18)',
 });
 

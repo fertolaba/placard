@@ -54,14 +54,19 @@ const PAIRS: readonly [keyof Palette, keyof Palette][] = [
   ['sub2', 'tabBar'],
   ['danger', 'background'],
   ['text', 'line'], // "Buscando sus mejores looks…", sobre la tarjeta en espera
-  ['text', 'soft'], // los botones de la foto abierta
+  ['text', 'soft'], // el menú de una foto, al tocar una opción
+  ['danger', 'surface'], // "Borrar foto", en ese menú
+  ['danger', 'soft'],
   ['textMuted', 'tabBar'],
+  ['successText', 'successSoft'], // "Casi igual", en Recreá este look
+  ['chipFg', 'soft'], // "Parecida"
 ];
 
 // [trazo, fondo] que no son texto: para gráficos alcanza 3:1
 const GRAPHIC_PAIRS: readonly [keyof Palette, keyof Palette][] = [
   ['sub2', 'photoSurface'], // punteado de las prendas faltantes en las tarjetas de estilo y de variantes
   ['photoCellDash', 'photoCell'], // punteado de las prendas sin foto en el collage de Guardados
+  ['primary', 'background'], // el borde de la prenda elegida, en la hoja para cambiarla
   ['primary', 'card'], // borde terracota de la carta del mazo al arrastrar para guardar, sobre el fondo del mazo
 ];
 

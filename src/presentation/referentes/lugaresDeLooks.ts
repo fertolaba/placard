@@ -1,12 +1,10 @@
 import { LOOKS_A_LA_VISTA, type LookReferente } from '../../domain/entities/Referente';
+import { medianaDePinterest } from '../../domain/services/fotosDePinterest';
 
 /** Qué imagen de un look se está usando. Cada una entra recién cuando no carga la anterior (ver versionesDe). */
 export type VersionDeLook = 'mediana' | 'original' | 'miniatura';
 
-/** Pinterest publica cada imagen en varios tamaños, que cambian solo en esta parte de la dirección. */
-const CHICA_DE_PINTEREST = /^https:\/\/i\.pinimg\.com\/236x\//;
-const MEDIANA_DE_PINTEREST = 'https://i.pinimg.com/736x/';
-const esDePinterest = ({ miniatura }: LookReferente) => CHICA_DE_PINTEREST.test(miniatura);
+const esDePinterest = ({ miniatura }: LookReferente) => medianaDePinterest(miniatura) !== null;
 
 /** En el orden en que se prueban. La mediana llena la tarjeta y pesa mucho menos que la original; solo la hay en Pinterest. */
 const versionesDe = (look: LookReferente): readonly VersionDeLook[] =>
@@ -21,7 +19,7 @@ export function versionQueSigue(look: LookReferente, version: VersionDeLook): Ve
 }
 
 export function direccionDe(look: LookReferente, version: VersionDeLook): string {
-  if (version === 'mediana') return look.miniatura.replace(CHICA_DE_PINTEREST, MEDIANA_DE_PINTEREST);
+  if (version === 'mediana') return medianaDePinterest(look.miniatura) ?? look.miniatura;
   return version === 'original' ? look.url : look.miniatura;
 }
 

@@ -38,6 +38,7 @@ export const SavedOutfitCard = memo(function SavedOutfitCard({ view, width, onRe
             top={variant.top}
             bottom={variant.bottom}
             shoe={variant.shoe}
+            extras={view.extras}
             styleId={view.saved.styleId}
             cornerRadius={CARD_RADIUS - CARD_BORDER}
           />

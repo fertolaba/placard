@@ -1,6 +1,9 @@
+import type { GarmentCategory } from '../entities/Garment';
 import {
   DetectionUnavailableError,
   type CategoryDetector,
+  type DetalleResult,
+  type DetectionFailure,
   type DetectionHooks,
   type DetectionResult,
 } from '../services/CategoryDetector';
@@ -38,27 +41,36 @@ export class DetectGarmentCategory {
   /**
    * La detección es una ayuda opcional: nunca lanza. Devuelve la prenda (o null si no es una prenda que la app maneje),
    * o por qué no se pudo analizar, para que la pantalla lo explique y ofrezca reintentar.
-   * Los pedidos se encolan: uno por vez, con MIN_PAUSE_BETWEEN_ANALYSES_MS entre uno y otro.
    */
   execute(photoUri: string, hooks?: DetectionHooks): Promise<DetectionResult> {
+    return this.enqueue(async () => ({ status: 'ok' as const, detection: await this.detector.detect(photoUri, hooks) }));
+  }
+
+  /**
+   * Mira solo la tela y el subtipo de una prenda ya cargada con esa categoría. Tampoco lanza, y va en la misma fila que `execute`.
+   * Sin IA configurada es 'failed': no se miró nada.
+   */
+  detallar(photoUri: string, category: GarmentCategory, hooks?: DetectionHooks): Promise<DetalleResult> {
+    return this.enqueue(async () => {
+      const detalle = await this.detector.detectDetalle(photoUri, category, hooks);
+      return detalle ? { status: 'ok' as const, detalle } : { status: 'failed' as const };
+    });
+  }
+
+  /** Una sola fila para todo lo que se le pide a la IA: uno por vez, con MIN_PAUSE_BETWEEN_ANALYSES_MS entre uno y otro. */
+  private enqueue<T>(analyze: () => Promise<T>): Promise<T | { status: DetectionFailure }> {
     const run = this.queue.then(async () => {
       const wait = this.lastFinishedAt + this.minPauseMs - this.now();
       if (wait > 0) await this.sleep(wait);
       try {
-        return await this.analyze(photoUri, hooks);
+        return await analyze();
+      } catch (error) {
+        return { status: error instanceof DetectionUnavailableError ? error.reason : ('failed' as const) };
       } finally {
         this.lastFinishedAt = this.now();
       }
     });
     this.queue = run.catch(() => undefined);
     return run;
-  }
-
-  private async analyze(photoUri: string, hooks?: DetectionHooks): Promise<DetectionResult> {
-    try {
-      return { status: 'ok', detection: await this.detector.detect(photoUri, hooks) };
-    } catch (error) {
-      return { status: error instanceof DetectionUnavailableError ? error.reason : 'failed' };
-    }
   }
 }

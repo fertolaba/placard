@@ -1,5 +1,5 @@
 import { isFormalidad } from '../../domain/entities/Formality';
-import { isCalzadoTipo, isEstampado, type Garment, type GarmentCategory } from '../../domain/entities/Garment';
+import { isCalzadoTipo, isEstampado, isMaterial, isSubtipoDe, type Garment, type GarmentCategory } from '../../domain/entities/Garment';
 import { SEASONS } from '../../domain/entities/Season';
 import { parseSecondaryColors } from './secondaryColors';
 
@@ -15,6 +15,8 @@ export interface GarmentDto {
   calzadoTipo?: unknown; // lo mismo: si llega un tipo válido, se usa
   estampado?: unknown; // lo mismo: si llega un estampado válido, se usa
   formalidad?: unknown; // lo mismo: si llega una formalidad válida, se usa
+  subtipo?: unknown; // lo mismo: si llega uno de su categoría, se usa
+  material?: unknown; // lo mismo: si llega uno de la lista, se usa
   imageUri: string | null;
   createdAt: string;
 }
@@ -27,6 +29,8 @@ export function toGarment(dto: GarmentDto): Garment {
     calzadoTipo: dto.category === 'calzado' && isCalzadoTipo(dto.calzadoTipo) ? dto.calzadoTipo : undefined,
     estampado: isEstampado(dto.estampado) ? dto.estampado : undefined,
     formalidad: isFormalidad(dto.formalidad) ? dto.formalidad : undefined,
+    subtipo: isSubtipoDe(dto.category, dto.subtipo) ? dto.subtipo : undefined,
+    material: isMaterial(dto.material) ? dto.material : undefined,
     photoRef: null,
     seasons: [...SEASONS],
     sporty: false,

@@ -1,4 +1,4 @@
-import type { Garment, NewGarment } from '../../domain/entities/Garment';
+import type { DetalleDePrenda, Garment, GarmentCategory, NewGarment } from '../../domain/entities/Garment';
 import type { GarmentRepository } from '../../domain/repositories/GarmentRepository';
 import type { HttpClient } from '../http/HttpClient';
 import { toGarment, type GarmentDto } from '../mappers/garmentMapper';
@@ -28,4 +28,11 @@ export class ApiGarmentRepository implements GarmentRepository {
   async remove(_id: string): Promise<void> {
     throw new Error('El servidor de ejemplo todavía no permite borrar prendas.');
   }
+
+  /** El servidor de ejemplo todavía no guarda el subtipo ni el material: no se ofrece completarlos. */
+  async guardaDetalle(): Promise<boolean> {
+    return false;
+  }
+
+  async completarDetalle(_id: string, _category: GarmentCategory, _detalle: DetalleDePrenda): Promise<void> {}
 }

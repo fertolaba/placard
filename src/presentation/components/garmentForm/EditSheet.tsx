@@ -21,14 +21,16 @@ const CLOSE_VELOCITY = 800;
 interface Props {
   title: string;
   subtitle: string;
+  doneLabel?: string;
   doneDisabled?: boolean;
   onDone: () => void; // aplica los cambios; la hoja se cierra sola después
   onClosed: () => void; // terminó de bajar, con o sin "Listo"
+  ownScroll?: boolean; // el contenido trae su propia lista: una virtualizada no puede ir dentro de otro scroll
   children: ReactNode;
 }
 
 /** Hoja que sube desde abajo. Solo "Listo" aplica: la X, tocar afuera o deslizar hacia abajo la cierran sin cambios. */
-export function EditSheet({ title, subtitle, doneDisabled = false, onDone, onClosed, children }: Props) {
+export function EditSheet({ title, subtitle, doneLabel = 'Listo', doneDisabled = false, onDone, onClosed, ownScroll = false, children }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -111,9 +113,13 @@ export function EditSheet({ title, subtitle, doneDisabled = false, onDone, onClo
               <Text style={styles.subtitle}>{subtitle}</Text>
             </View>
           </GestureDetector>
-          <ScrollView style={styles.scroll} contentContainerStyle={styles.body} alwaysBounceVertical={false}>
-            {children}
-          </ScrollView>
+          {ownScroll ? (
+            <View style={styles.scroll}>{children}</View>
+          ) : (
+            <ScrollView style={styles.scroll} contentContainerStyle={styles.body} alwaysBounceVertical={false}>
+              {children}
+            </ScrollView>
+          )}
           <Pressable
             onPress={done}
             disabled={doneDisabled}
@@ -122,7 +128,7 @@ export function EditSheet({ title, subtitle, doneDisabled = false, onDone, onClo
             style={[styles.done, doneDisabled && styles.doneDisabled]}
           >
             <Text style={styles.doneLabel} maxFontSizeMultiplier={1.6}>
-              Listo
+              {doneLabel}
             </Text>
           </Pressable>
         </Animated.View>

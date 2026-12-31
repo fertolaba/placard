@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { PrendaDeFoto } from '../../domain/entities/PrendaDeFoto';
 import type { LookReferente } from '../../domain/entities/Referente';
 import { COLUMNAS_DE_FICHA } from './columnas';
 import type { EstiloDeFila, FilaReferente, FilaVersion } from './contract';
@@ -350,5 +351,68 @@ describe('las versiones personales', () => {
     await store.guardarCandidatas('Q615', { ...SIN_CANDIDATAS, control: { ...SIN_INTENTOS, faltan: ['google'] } });
     await store.guardar(FILA, { looks: [LOOK], proximoIntento: null }).catch(() => undefined);
     expect(JSON.stringify(pasos)).not.toMatch(/versiones|candidatas_extra|extra_created_at|reservada_hasta|incompletas_at/);
+  });
+});
+
+describe('las prendas de cada foto', () => {
+  const FOTO = '0123456789abcd';
+  const PRENDAS = [{ lugar: 'arriba', tipo: 'remera' }] as unknown as PrendaDeFoto[];
+
+  it('reservar manda la cuenta, el referente, la foto y el límite, y entiende cada respuesta', async () => {
+    const rpc = jest.fn().mockResolvedValue({ data: { estado: 'ok', reserva: 'abc' }, error: null });
+    const store = createReferentesStore(cliente(rpc));
+    await expect(store.reservarFoto('ana', 'Q615', FOTO, 20)).resolves.toEqual({ estado: 'ok', id: 'abc' });
+    expect(rpc).toHaveBeenCalledWith('reservar_foto_referente', { p_user_id: 'ana', p_wikidata_id: 'Q615', p_foto_id: FOTO, p_limite: 20 });
+    for (const estado of ['lista', 'en_curso', 'limite']) {
+      rpc.mockResolvedValue({ data: { estado }, error: null });
+      await expect(store.reservarFoto('ana', 'Q615', FOTO, 20)).resolves.toEqual({ estado });
+    }
+    for (const data of [null, { estado: 'ok' }, { estado: 'existe' }]) {
+      rpc.mockResolvedValue({ data, error: null });
+      await expect(store.reservarFoto('ana', 'Q615', FOTO, 20)).rejects.toMatchObject({ code: 'reserva' });
+    }
+  });
+
+  it('distingue una foto que nadie miró de una en la que no se distingue la ropa', async () => {
+    const { store, pasos } = tablas({ data: { prendas: PRENDAS } });
+    await expect(store.getPrendas('Q615', FOTO)).resolves.toEqual(PRENDAS);
+    expect(pasos).toEqual([
+      ['from', 'referente_fotos_prendas'],
+      ['select', 'prendas'],
+      ['eq', 'wikidata_id', 'Q615'],
+      ['eq', 'foto_id', FOTO],
+      ['maybeSingle'],
+    ]);
+    await expect(tablas({ data: { prendas: [] } }).store.getPrendas('Q615', FOTO)).resolves.toEqual([]);
+    await expect(tablas().store.getPrendas('Q615', FOTO)).resolves.toBeNull();
+  });
+
+  it('al guardar no pisa la que ya estaba, y cierra la reserva', async () => {
+    const { store, pasos } = tablas();
+    const fila = { wikidata_id: 'Q615', foto_id: FOTO, prendas: PRENDAS };
+    await store.guardarPrendas(fila);
+    await store.cerrarFoto('abc', 'guardada');
+    expect(pasos).toEqual([
+      ['from', 'referente_fotos_prendas'],
+      ['upsert', fila, { onConflict: 'wikidata_id,foto_id', ignoreDuplicates: true }],
+      ['from', 'referente_fotos_pedidas'],
+      ['update', { estado: 'guardada' }],
+      ['eq', 'id', 'abc'],
+    ]);
+  });
+
+  it('las fotos de una versión son las de esa cuenta y ese referente', async () => {
+    const { store, los } = tablas({ data: { looks: [LOOK] } });
+    await expect(store.getLooksDeVersion('ana', 'Q615')).resolves.toEqual([LOOK]);
+    expect(los('from', 'eq')).toEqual([['from', 'user_referente_versiones'], ['eq', 'user_id', 'ana'], ['eq', 'wikidata_id', 'Q615']]);
+    await expect(tablas().store.getLooksDeVersion('ana', 'Q615')).resolves.toEqual([]);
+  });
+
+  it('comprobar mira las dos tablas; sin ellas, avisa que falta la migración', async () => {
+    const { store, los } = tablas();
+    await store.comprobarPrendas();
+    expect(los('from').map(([, tabla]) => tabla)).toEqual(['referente_fotos_prendas', 'referente_fotos_pedidas']);
+    const sinSql = tablas({ error: { code: 'PGRST205', message: 'no existe' } });
+    expect(await sinSql.store.comprobarPrendas().catch((error: unknown) => faltaLaMigracion(error))).toBe(true);
   });
 });

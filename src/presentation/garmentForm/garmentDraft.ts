@@ -1,10 +1,13 @@
 import type { Formalidad } from '../../domain/entities/Formality';
 import {
   GARMENT_CUTS,
+  isSubtipoDe,
   MAX_SECONDARY_COLORS,
   type CalzadoTipo,
   type Estampado,
   type GarmentCategory,
+  type Material,
+  type Subtipo,
 } from '../../domain/entities/Garment';
 import type { Season } from '../../domain/entities/Season';
 import type { GarmentColor } from '../../domain/services/garmentColors';
@@ -13,6 +16,8 @@ import type { GarmentColor } from '../../domain/services/garmentColors';
 export interface GarmentDraft {
   name: string;
   category: GarmentCategory | null;
+  subtipo: Subtipo | undefined; // qué prenda es exactamente, dentro de su categoría
+  material: Material | undefined;
   corte: string | undefined;
   calzadoTipo: CalzadoTipo | undefined;
   sporty: boolean; // camiseta de fútbol
@@ -37,6 +42,8 @@ export interface GarmentFormInitial {
   calzadoTipo?: CalzadoTipo;
   estampado?: Estampado;
   formalidad?: Formalidad;
+  subtipo?: Subtipo;
+  material?: Material;
   sporty: boolean;
   classic: boolean;
   imageUri: string | null;
@@ -50,6 +57,8 @@ export interface GarmentFormValues {
   calzadoTipo?: CalzadoTipo; // solo calzado
   estampado?: Estampado;
   formalidad?: Formalidad;
+  subtipo?: Subtipo;
+  material?: Material;
   sporty: boolean;
   classic: boolean;
   color: GarmentColor;
@@ -60,6 +69,8 @@ export interface GarmentFormValues {
 export const EMPTY_DRAFT: GarmentDraft = {
   name: '',
   category: null,
+  subtipo: undefined,
+  material: undefined,
   corte: undefined,
   calzadoTipo: undefined,
   sporty: false,
@@ -73,10 +84,19 @@ export const EMPTY_DRAFT: GarmentDraft = {
 
 export const DRAFT_FIELDS = Object.keys(EMPTY_DRAFT) as DraftField[];
 
+/**
+ * Los datos que se ven en la ficha. Sin las columnas de `subtipo` y `material` en la base, esos dos no se muestran, no se nombran
+ * ni cuentan como un cambio sin guardar.
+ */
+export const shownFields = (conDetalle: boolean): readonly DraftField[] =>
+  conDetalle ? DRAFT_FIELDS : DRAFT_FIELDS.filter((field) => field !== 'subtipo' && field !== 'material');
+
 export function draftFrom(initial: GarmentFormInitial): GarmentDraft {
   return {
     name: initial.name,
     category: initial.category,
+    subtipo: initial.subtipo,
+    material: initial.material,
     corte: initial.corte,
     calzadoTipo: initial.calzadoTipo,
     sporty: initial.sporty,
@@ -89,12 +109,13 @@ export function draftFrom(initial: GarmentFormInitial): GarmentDraft {
   };
 }
 
-/** Cambia la categoría y limpia lo que ya no le corresponde: el corte, el tipo de calzado y la camiseta de fútbol. */
+/** Cambia la categoría y limpia lo que ya no le corresponde: el subtipo, el corte, el tipo de calzado y la camiseta de fútbol. */
 export function changeCategory(draft: GarmentDraft, category: GarmentCategory): GarmentDraft {
   if (category === draft.category) return draft;
   return {
     ...draft,
     category,
+    subtipo: isSubtipoDe(category, draft.subtipo) ? draft.subtipo : undefined,
     corte: draft.corte !== undefined && GARMENT_CUTS[category].includes(draft.corte) ? draft.corte : undefined,
     calzadoTipo: category === 'calzado' ? draft.calzadoTipo : undefined,
     sporty: category === 'arriba' && draft.sporty,
@@ -165,6 +186,8 @@ export function valuesOf(draft: GarmentDraft, newPhotoUri: string | null): Garme
     calzadoTipo: draft.calzadoTipo,
     estampado: draft.estampado,
     formalidad: shownFormalidad(draft),
+    subtipo: draft.subtipo,
+    material: draft.material,
     sporty: draft.sporty,
     classic: draft.classic,
     color,

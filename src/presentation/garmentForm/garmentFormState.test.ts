@@ -9,6 +9,7 @@ import {
   EMPTY_DRAFT,
   missingFields,
   sameFields,
+  shownFields,
   toggleSecondaryColor,
   valuesOf,
   type GarmentDraft,
@@ -39,9 +40,12 @@ const SHOE: GarmentTypeDetection = {
   classic: false,
   estampado: 'grafico',
   formalidad: 'casual',
+  subtipo: 'zapatilla',
+  material: 'gamuza',
   dominantColor: color('Verde oliva'),
   secondaryColors: [color('Blanco')],
 };
+const JACKET: GarmentTypeDetection = { ...SHOE, type: 'Campera', category: 'arriba', calzadoTipo: null, subtipo: 'campera_de_cuero', material: 'cuero' };
 const SAVED: GarmentFormInitial = {
   name: 'Remera vieja',
   category: 'arriba',
@@ -122,6 +126,11 @@ describe('cambiar de categoría', () => {
     expect(changeCategory(shoe, 'abajo').calzadoTipo).toBeUndefined();
   });
 
+  it('limpia el subtipo, que es de una sola categoría, y deja la tela', () => {
+    const jacket: GarmentDraft = { ...shirt, subtipo: 'campera_de_jean', material: 'jean' };
+    expect(changeCategory(jacket, 'abajo')).toMatchObject({ subtipo: undefined, material: 'jean' });
+  });
+
   it('elegir la misma no toca nada', () => {
     expect(changeCategory(shirt, 'arriba')).toBe(shirt);
   });
@@ -175,7 +184,7 @@ describe('análisis de la foto', () => {
     const state = run(createFormState(SAVED), { type: 'startAnalysis', newPhoto: false }, finish({ status: 'ok', detection }));
     expect(state.draft).toMatchObject({ name: 'Remera vieja', color: { name: 'Negro' }, seasons: ['verano'], sporty: false });
     expect(state.draft).toMatchObject({ formalidad: 'casual', estampado: 'grafico' });
-    expect(hintOf(state, { editing: true, aiAvailable: true, hasPhoto: true })).toMatch(/^La IA completó: .*formalidad/);
+    expect(hintOf(state, { editing: true, aiAvailable: true, hasPhoto: true, conDetalle: true })).toMatch(/^La IA completó: .*formalidad/);
   });
 
   it('marca como detectado solo lo que puso la IA y nadie cambió', () => {
@@ -199,8 +208,72 @@ describe('análisis de la foto', () => {
 
   it('en una hoja cambiada a mano ofrece volver a lo que se vio en la foto', () => {
     const opened = run(analyzed(SHOE), { type: 'openSheet', id: 'tipo' });
-    expect(sheetSuggestion(opened, null)).toMatchObject({ applied: true });
+    expect(sheetSuggestion(opened, null, true)).toMatchObject({ applied: true });
     const changed = run(opened, { type: 'editSheet', draft: changeCategory(opened.draft, 'abajo') });
-    expect(sheetSuggestion(changed, null)).toMatchObject({ applied: false, value: 'Calzado · Baja', draft: { category: 'calzado', calzadoTipo: 'baja' } });
+    expect(sheetSuggestion(changed, null, true)).toMatchObject({
+      applied: false,
+      value: 'Calzado · Baja · Zapatilla · Gamuza',
+      draft: { category: 'calzado', calzadoTipo: 'baja', subtipo: 'zapatilla', material: 'gamuza' },
+    });
+  });
+});
+
+describe('qué prenda es exactamente y la tela', () => {
+  const again: GarmentFormAction = { type: 'startAnalysis', newPhoto: false };
+  const editType = (state: GarmentFormState, change: Partial<GarmentDraft>) =>
+    run(state, { type: 'openSheet', id: 'tipo' }, { type: 'editSheet', draft: { ...state.draft, ...change } }, { type: 'commitSheet' }, { type: 'closeSheet' });
+
+  it('la IA los completa en una prenda nueva, y se guardan', () => {
+    const { draft } = analyzed(JACKET);
+    expect(valuesOf(draft, 'foto.jpg')).toMatchObject({ subtipo: 'campera_de_cuero', material: 'cuero' });
+  });
+
+  it('si no los distingue, quedan sin elegir y se puede guardar igual', () => {
+    const { draft } = analyzed({ ...JACKET, subtipo: null, material: null });
+    expect(draft).toMatchObject({ subtipo: undefined, material: undefined });
+    expect(missingFields(draft)).toEqual([]);
+  });
+
+  it('al editar, lo guardado va y vuelve igual', () => {
+    const { draft } = createFormState({ ...SAVED, subtipo: 'remera', material: 'algodon' });
+    expect(valuesOf(draft, null)).toMatchObject({ subtipo: 'remera', material: 'algodon' });
+  });
+
+  it('volver a analizar no pisa lo guardado: solo completa el que falta', () => {
+    const saved = createFormState({ ...SAVED, subtipo: 'campera_bomber' });
+    const state = run(saved, again, finish({ status: 'ok', detection: JACKET }));
+    expect(state.draft).toMatchObject({ subtipo: 'campera_bomber', material: 'cuero' });
+  });
+
+  it('otra foto no pisa la tela elegida a mano', () => {
+    const state = run(editType(analyzed(JACKET), { material: 'gamuza' }), start, finish({ status: 'ok', detection: { ...JACKET, subtipo: 'campera_bomber' } }));
+    expect(state.draft).toMatchObject({ subtipo: 'campera_bomber', material: 'gamuza' });
+  });
+
+  it('el subtipo no se completa si la IA vio otra categoría; la tela sí', () => {
+    const state = run(createFormState({ ...SAVED, category: 'abajo' }), again, finish({ status: 'ok', detection: JACKET }));
+    expect(state.draft).toMatchObject({ category: 'abajo', subtipo: undefined, material: 'cuero' });
+    // Un perfil masculino no tiene "top": la prenda va a "arriba", donde ese subtipo no existe.
+    const top: GarmentTypeDetection = { ...JACKET, category: 'top', subtipo: 'corset', material: 'satinado' };
+    const mapped = run(createFormState(undefined), start, { type: 'finishAnalysis', result: { status: 'ok', detection: top }, sex: 'masculino', aiAvailable: true });
+    expect(mapped.draft).toMatchObject({ category: 'arriba', subtipo: undefined, material: 'satinado' });
+  });
+
+  it('si se cambia uno a mano, la hoja ofrece volver a lo de la foto', () => {
+    const changed = run(analyzed(JACKET), { type: 'openSheet', id: 'tipo' }, { type: 'editSheet', draft: { ...analyzed(JACKET).draft, material: undefined } });
+    expect(sheetSuggestion(changed, null, true)).toMatchObject({ applied: false, value: 'Arriba · Campera de cuero · Cuero o símil', draft: { material: 'cuero' } });
+  });
+
+  it('sin las columnas en la base no se nombran ni se ofrecen, y no cuentan como un cambio', () => {
+    const complete = createFormState({ ...SAVED, corte: 'regular', formalidad: 'casual', estampado: 'liso', secondaryColors: [color('Blanco')] });
+    const state = run(complete, again, finish({ status: 'ok', detection: JACKET }));
+    const options = { editing: true, aiAvailable: true, hasPhoto: true };
+    expect(hintOf(state, { ...options, conDetalle: true })).toBe('La IA completó: tipo de prenda y tela');
+    expect(hintOf(state, { ...options, conDetalle: false })).toBe('La IA no sumó datos nuevos');
+    expect(sameFields(state.draft, state.baseline, shownFields(true))).toBe(false);
+    expect(sameFields(state.draft, state.baseline, shownFields(false))).toBe(true);
+
+    const byHand = run(state, { type: 'openSheet', id: 'tipo' }, { type: 'editSheet', draft: { ...state.draft, material: 'lona' } });
+    expect(sheetSuggestion(byHand, null, false)).toMatchObject({ applied: true, value: 'Arriba · Regular', draft: { material: 'lona' } });
   });
 });

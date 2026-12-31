@@ -1,0 +1,63 @@
+import { InMemoryGarmentRepository } from '../../data/repositories/InMemoryGarmentRepository';
+import { AddGarment } from './AddGarment';
+import { AddGarmentWithPhoto, type GarmentDraft } from './AddGarmentWithPhoto';
+import { UpdateGarment, type GarmentEdit } from './UpdateGarment';
+
+const BORRADOR: GarmentDraft = {
+  name: 'Campera negra',
+  category: 'arriba',
+  colorHex: '#26262B',
+  colorName: 'Negro',
+  secondaryColors: [],
+  seasons: ['invierno'],
+  sporty: false,
+  classic: false,
+  photoUri: null,
+};
+
+it('al cargar y al editar, el subtipo y el material llegan a la base; cambiar de categoría descarta solo el subtipo', async () => {
+  const repository = new InMemoryGarmentRepository(async () => 'ana');
+  const photos = { save: async (uri: string) => uri, remove: async () => undefined };
+  const { photoUri: _photoUri, ...campos } = BORRADOR;
+
+  const { id } = await new AddGarmentWithPhoto(new AddGarment(repository), photos).execute({ ...BORRADOR, subtipo: 'campera_de_cuero', material: 'cuero' });
+  await expect(repository.getById(id)).resolves.toMatchObject({ subtipo: 'campera_de_cuero', material: 'cuero' });
+
+  const editar = new UpdateGarment(repository, photos);
+  await editar.execute({ ...campos, id, subtipo: 'blazer', material: 'lana', detalleAlAbrir: { subtipo: 'campera_de_cuero', material: 'cuero' }, newPhotoUri: null });
+  await expect(repository.getById(id)).resolves.toMatchObject({ subtipo: 'blazer', material: 'lana' });
+
+  await editar.execute({ ...campos, id, category: 'top', subtipo: 'blazer', material: 'lana', detalleAlAbrir: { subtipo: 'blazer', material: 'lana' }, newPhotoUri: null });
+  const movida = await repository.getById(id);
+  expect([movida?.subtipo, movida?.material]).toEqual([undefined, 'lana']);
+});
+
+describe('una ficha abierta desde antes de "Completar datos de mis prendas"', () => {
+  const abrir = async () => {
+    const repository = new InMemoryGarmentRepository(async () => 'ana');
+    const { photoUri: _photoUri, ...campos } = BORRADOR;
+    const { id } = await repository.add({ ...campos, photoRef: 'campera.jpg' });
+    await repository.completarDetalle(id, 'arriba', { subtipo: 'campera_de_cuero', material: 'cuero' }); // con la ficha ya abierta
+    const editar = new UpdateGarment(repository, { save: async (uri) => uri, remove: async () => undefined });
+    const guardar = (cambios: Partial<GarmentEdit>) => editar.execute({ ...campos, id, detalleAlAbrir: {}, newPhotoUri: null, ...cambios });
+    return { guardar };
+  };
+
+  it('al guardar otro cambio no borra lo que se completó', async () => {
+    const { guardar } = await abrir();
+    await expect(guardar({ name: 'La de Berlín' })).resolves.toMatchObject({ name: 'La de Berlín', subtipo: 'campera_de_cuero', material: 'cuero' });
+  });
+
+  it('lo que la persona eligió en la ficha gana, y lo que quitó queda vacío', async () => {
+    const { guardar } = await abrir();
+    await expect(guardar({ material: 'gamuza' })).resolves.toMatchObject({ subtipo: 'campera_de_cuero', material: 'gamuza' });
+    const quitado = await guardar({ material: undefined, detalleAlAbrir: { subtipo: undefined, material: 'gamuza' } });
+    expect([quitado.subtipo, quitado.material]).toEqual(['campera_de_cuero', undefined]);
+  });
+
+  it('si cambió la categoría, el subtipo completado no va', async () => {
+    const { guardar } = await abrir();
+    const movida = await guardar({ category: 'top' });
+    expect([movida.subtipo, movida.material]).toEqual([undefined, 'cuero']);
+  });
+});

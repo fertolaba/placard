@@ -71,6 +71,120 @@ export const estampadoTextsFor = (category: GarmentCategory): EstampadoTexts =>
 export const isEstampado = (value: unknown): value is Estampado =>
   typeof value === 'string' && (ESTAMPADOS as readonly string[]).includes(value);
 
+/** De qué tela es la prenda. Cómo se reconoce cada una está en GARMENT_MATERIAL_DEFINITIONS (garmentDefinitions.ts). */
+export const MATERIALES = [
+  'cuero', // o símil
+  'gamuza',
+  'jean',
+  'algodon',
+  'frisa',
+  'punto',
+  'lana', // paño
+  'tecnico', // nylon, poliéster deportivo
+  'corderoy',
+  'satinado',
+  'sastrero',
+  'lona',
+] as const;
+export type Material = (typeof MATERIALES)[number];
+export const MATERIAL_LABELS: Record<Material, string> = {
+  cuero: 'Cuero o símil',
+  gamuza: 'Gamuza',
+  jean: 'Jean',
+  algodon: 'Algodón',
+  frisa: 'Frisa',
+  punto: 'Punto',
+  lana: 'Lana o paño',
+  tecnico: 'Técnico',
+  corderoy: 'Corderoy',
+  satinado: 'Satinado',
+  sastrero: 'Sastrero',
+  lona: 'Lona',
+};
+
+export const isMaterial = (value: unknown): value is Material =>
+  typeof value === 'string' && (MATERIALES as readonly string[]).includes(value);
+
+/** Qué prenda es exactamente, según la categoría. Cada valor está en una sola. En una pollera es el largo: la forma ya la dice el corte. */
+export const GARMENT_SUBTIPOS = {
+  arriba: [
+    'remera',
+    'musculosa',
+    'camiseta_deportiva',
+    'camisa',
+    'chomba',
+    'sweater',
+    'buzo',
+    'buzo_con_capucha',
+    'campera_bomber',
+    'campera_de_cuero',
+    'campera_de_jean',
+    'campera_puffer',
+    'campera_deportiva',
+    'rompeviento',
+    'campera_universitaria',
+    'blazer',
+    'tapado',
+    'piloto',
+    'chaleco',
+  ],
+  top: ['top_de_tiras', 'crop_top', 'strapless', 'corset', 'body', 'top_deportivo'],
+  abajo: ['jean', 'pantalon_de_vestir', 'chino', 'cargo', 'jogger', 'pantalon_deportivo', 'short', 'bermuda', 'calza'],
+  pollera: ['pollera_corta', 'pollera_midi', 'pollera_larga', 'pollera_short'],
+  calzado: ['zapatilla', 'zapato', 'mocasin', 'borcego', 'bota', 'sandalia', 'botin'],
+} as const satisfies Record<GarmentCategory, readonly string[]>;
+export type Subtipo = (typeof GARMENT_SUBTIPOS)[GarmentCategory][number];
+export const SUBTIPO_LABELS: Record<Subtipo, string> = {
+  remera: 'Remera',
+  musculosa: 'Musculosa',
+  camiseta_deportiva: 'Camiseta deportiva',
+  camisa: 'Camisa',
+  chomba: 'Chomba',
+  sweater: 'Sweater',
+  buzo: 'Buzo',
+  buzo_con_capucha: 'Buzo con capucha',
+  campera_bomber: 'Campera bomber',
+  campera_de_cuero: 'Campera de cuero',
+  campera_de_jean: 'Campera de jean',
+  campera_puffer: 'Campera puffer',
+  campera_deportiva: 'Campera deportiva',
+  rompeviento: 'Rompeviento',
+  campera_universitaria: 'Campera universitaria',
+  blazer: 'Blazer',
+  tapado: 'Tapado',
+  piloto: 'Piloto',
+  chaleco: 'Chaleco',
+  top_de_tiras: 'Top de tiras',
+  crop_top: 'Crop top',
+  strapless: 'Strapless',
+  corset: 'Corset',
+  body: 'Body',
+  top_deportivo: 'Top deportivo',
+  jean: 'Jean',
+  pantalon_de_vestir: 'Pantalón de vestir',
+  chino: 'Chino',
+  cargo: 'Cargo',
+  jogger: 'Jogger',
+  pantalon_deportivo: 'Pantalón deportivo',
+  short: 'Short',
+  bermuda: 'Bermuda',
+  calza: 'Calza',
+  pollera_corta: 'Corta',
+  pollera_midi: 'Midi',
+  pollera_larga: 'Larga',
+  pollera_short: 'Pollera short',
+  zapatilla: 'Zapatilla',
+  zapato: 'Zapato',
+  mocasin: 'Mocasín',
+  borcego: 'Borcego',
+  bota: 'Bota',
+  sandalia: 'Sandalia',
+  botin: 'Botín de fútbol', // igual que en `sporty`: en la app los botines son los de jugar
+};
+
+export const isSubtipoDe = (category: GarmentCategory, value: unknown): value is Subtipo =>
+  typeof value === 'string' && (GARMENT_SUBTIPOS[category] as readonly string[]).includes(value);
+
 /** Cuántos colores secundarios se guardan como máximo por prenda. */
 export const MAX_SECONDARY_COLORS = 3;
 
@@ -89,12 +203,17 @@ export interface Garment {
   calzadoTipo?: CalzadoTipo; // solo calzado; sin valor = prenda vieja o no se sabe (no la excluye de ningún estilo)
   estampado?: Estampado; // sin valor = prenda vieja o no se sabe (neutra: no la excluye de ningún referente)
   formalidad?: Formalidad; // clásico, casual o deportivo; sin valor = se deduce del nombre, el corte y los flags (ver garmentFormality)
+  subtipo?: Subtipo; // uno de GARMENT_SUBTIPOS[category]; sin valor = no se sabe
+  material?: Material; // sin valor = no se sabe
   sporty: boolean; // camiseta de fútbol (la IA también marca shorts de fútbol y botines): en los estilos solo se usa en Blokecore
   classic: boolean; // prenda clásica o formal: camisa, chomba, sweater fino, pantalón de vestir o sastrero, mocasines
   photoRef: string | null; // referencia de la foto en PhotoStorage (es lo que se guarda)
   imageUri: string | null; // dirección lista para mostrar la foto (se calcula desde photoRef)
   createdAt: Date;
 }
+
+/** Los dos datos que se pueden completar después con la foto de una prenda ya cargada. */
+export type DetalleDePrenda = Pick<Garment, 'subtipo' | 'material'>;
 
 /** Datos editables de una prenda (el id, la fecha y la dirección de la foto los resuelve el repositorio). */
 export type NewGarment = Omit<Garment, 'id' | 'createdAt' | 'imageUri'>;

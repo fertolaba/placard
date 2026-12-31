@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import { memo, useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
-import type { BodyZone, Garment } from '../../../domain/entities/Garment';
+import { CATEGORY_ZONE, type BodyZone, type Garment } from '../../../domain/entities/Garment';
 import type { StyleId } from '../../../domain/entities/StyleReference';
 import { useOutfitsTheme } from '../../outfits/outfitsTheme';
 import { Silhouette } from '../outfits/GarmentSilhouettes';
@@ -54,15 +54,19 @@ interface Props {
   top: Garment | null;
   bottom: Garment | null;
   shoe: Garment | null;
+  extras: readonly Garment[]; // las demás capas del look de una foto
   styleId: StyleId | null; // elige la silueta punteada de las prendas sin foto
   cornerRadius: number; // el radio interno de la carta: las esquinas de arriba siguen las suyas
 }
 
+/** Las capas de más van al lado de la prenda de su zona. */
+const enZona = (extras: readonly Garment[], zone: BodyZone) => extras.filter((garment) => CATEGORY_ZONE[garment.category] === zone);
+
 /**
  * Parte de arriba de la carta de Guardados: arriba y abajo lado a lado, y el calzado a todo el ancho debajo.
- * Sin calzado, las dos prendas ocupan todo el alto. Las esquinas de arriba siguen el radio interno de la carta.
+ * Sin calzado, las dos prendas ocupan todo el alto. Con más capas, la fila se reparte entre todas. Las esquinas de arriba siguen el radio interno de la carta.
  */
-export const SavedOutfitCollage = memo(function SavedOutfitCollage({ top, bottom, shoe, styleId, cornerRadius }: Props) {
+export const SavedOutfitCollage = memo(function SavedOutfitCollage({ top, bottom, shoe, extras, styleId, cornerRadius }: Props) {
   return (
     <View
       style={[styles.collage, { borderTopLeftRadius: cornerRadius, borderTopRightRadius: cornerRadius }]}
@@ -70,7 +74,13 @@ export const SavedOutfitCollage = memo(function SavedOutfitCollage({ top, bottom
     >
       <View style={styles.mainRow}>
         <CollageCell zone="torso" garment={top} styleId={styleId} style={styles.half} />
+        {enZona(extras, 'torso').map((garment) => (
+          <CollageCell key={garment.id} zone="torso" garment={garment} styleId={styleId} style={styles.half} />
+        ))}
         <CollageCell zone="piernas" garment={bottom} styleId={styleId} style={styles.half} />
+        {enZona(extras, 'piernas').map((garment) => (
+          <CollageCell key={garment.id} zone="piernas" garment={garment} styleId={styleId} style={styles.half} />
+        ))}
       </View>
       {shoe ? <CollageCell zone="pies" garment={shoe} styleId={styleId} style={styles.shoeRow} /> : null}
     </View>

@@ -4,8 +4,10 @@
  */
 import type { FichaEstilo } from '../../domain/entities/FichaEstilo';
 import { esIdDeWikidata, type FotoReferente, type LookReferente } from '../../domain/entities/Referente';
+import { esIdDeFoto } from '../../domain/services/idDeFoto';
 import { esSeleccionValida } from '../../domain/services/versionReferente';
 import { MIN_LETRAS_BUSQUEDA } from '../../domain/usecases/BuscarReferentes';
+import { createPrendas } from './analizarPrendas';
 import type { BuscadorDeFotos } from './buscadorDeFotos';
 import { aLook, primeroLosLooks } from './candidatasLooks';
 import { aEstilo } from './columnas';
@@ -20,13 +22,13 @@ import {
   type FilaReferente,
   type GenerarEstilo,
   type LooksYFicha,
+  type MirarPrendas,
   type PedidoReferentes,
   type PersonaPublica,
 } from './contract';
 import { atarA } from './cortes';
 import { crearCronometro, type Cronometro } from './cronometro';
 import { bloqueoDe, ESPERA_SI_FALLA_MS } from './esperas';
-import { esIdDeFoto } from './fotosParaElegir';
 import { crearMemoria } from './memoria';
 import { bajarMiniaturas } from './miniaturas';
 import { fallo, registrar, type RespuestaDelManejador } from './respuestas';
@@ -60,6 +62,8 @@ export interface DependenciasReferentes {
   elegirLooks: ElegirLooksYFicha | null;
   /** null = falta el secreto con la clave de Gemini. */
   armarEstiloDeFotos: ArmarEstiloDeFotos | null;
+  /** null = falta el secreto con la clave de Gemini: se contestan solo las fotos ya analizadas. */
+  mirarPrendas: MirarPrendas | null;
   /** null = falta el secreto con la clave del buscador: las fichas van sin fotos. */
   buscadorDeFotos: BuscadorDeFotos | null;
   /** Si una miniatura está en un servidor permitido: solo se bajan esas. Va aparte del buscador porque no necesita la clave. */
@@ -104,7 +108,7 @@ const conLooks = (looks: LookReferente[], ficha: FilaReferente | null, proximoIn
 });
 
 function leerPedido(body: unknown): PedidoReferentes | null {
-  const { accion, texto, id, sesion, turno, fotos } = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>;
+  const { accion, texto, id, sesion, turno, fotos, foto } = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>;
   switch (accion) {
     case 'puede_elegir':
       return { accion };
@@ -118,6 +122,8 @@ function leerPedido(body: unknown): PedidoReferentes | null {
       const eleccionValida = Array.isArray(fotos) && esSeleccionValida(fotos) && fotos.every(esIdDeFoto);
       return esIdDeWikidata(id) && eleccionValida ? { accion, id, fotos } : null;
     }
+    case 'prendas':
+      return esIdDeWikidata(id) && esIdDeFoto(foto) ? { accion, id, foto } : null; // acá tampoco
     case 'buscar': {
       const limpio = typeof texto === 'string' ? texto.trim().replace(/\s+/g, ' ') : '';
       if (limpio.length < MIN_LETRAS_BUSQUEDA || limpio.length > MAX_LETRAS_BUSQUEDA) return null;
@@ -175,6 +181,7 @@ export function createManejador({
   generarEstilo,
   elegirLooks,
   armarEstiloDeFotos,
+  mirarPrendas,
   buscadorDeFotos,
   esMiniaturaPropia,
   fetchImpl = fetch,
@@ -191,6 +198,7 @@ export function createManejador({
   const { pasaron, quedan } = crearReloj(now);
   const tandas = crearTandas(store, now);
   const versiones = createVersiones({ store, wikimedia, armarEstiloDeFotos, buscador: buscadorDeFotos, esMiniaturaPropia, fetchImpl, now, sleep });
+  const { prendas } = createPrendas({ store, mirarPrendas, esMiniaturaPropia, fetchImpl, now, sleep });
 
   /** Si faltan las tablas, el buscador lo dice de entrada y no recién al tocar un resultado. */
   async function comprobarTablas(): Promise<void> {
@@ -505,6 +513,8 @@ export function createManejador({
         return versiones.masCandidatas(pedido.id, inicio);
       case 'version':
         return versiones.version(userId, pedido.id, pedido.fotos, inicio);
+      case 'prendas':
+        return prendas(userId, pedido.id, pedido.foto, inicio);
       default:
         return fallo('pedido_invalido');
     }

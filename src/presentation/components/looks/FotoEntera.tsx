@@ -4,11 +4,11 @@ import { PixelRatio, StyleSheet, View, type StyleProp, type ViewStyle } from 're
 import type { LookReferente } from '../../../domain/entities/Referente';
 import { direccionDe, sirveEnElCuadro, type VersionDeLook } from '../../referentes/lugaresDeLooks';
 import { makeStyles } from '../../theme/makeStyles';
+import { FondoDeFoto } from './FondoDeFoto';
 import { LOOK_HEIGHT, LOOK_RADIUS, LOOK_WIDTH } from './medidas';
 
 /** El de la ficha: "Elegir fotos" decide con la misma medida, para que toda la que se elija después se vea en "Looks". */
 const CUADRO = { ancho: LOOK_WIDTH, alto: LOOK_HEIGHT };
-const DESENFOQUE = 14;
 
 interface Foto {
   look: LookReferente;
@@ -31,9 +31,7 @@ export function FotoEntera({ look, version, onCargada, onCaida, conMiniatura = f
   const [seVe, setSeVe] = useState(false);
   return (
     <View style={[styles.cuadro, style]}>
-      <View style={styles.fondo}>
-        <Image source={{ uri: look.miniatura }} contentFit="cover" blurRadius={DESENFOQUE} transition={150} style={StyleSheet.absoluteFill} />
-      </View>
+      <FondoDeFoto source={{ uri: look.miniatura }} />
       {conMiniatura && !seVe ? <Image source={{ uri: look.miniatura }} contentFit="contain" style={StyleSheet.absoluteFill} /> : null}
       <FotoComprobada
         key={version}
@@ -73,6 +71,4 @@ const oculta = { opacity: 0 };
 
 const useStyles = makeStyles((colors) => ({
   cuadro: { borderRadius: LOOK_RADIUS, overflow: 'hidden', backgroundColor: colors.surface },
-  // Más grande que el cuadro, para que el borde del desenfoque quede afuera.
-  fondo: { position: 'absolute', top: -DESENFOQUE, left: -DESENFOQUE, right: -DESENFOQUE, bottom: -DESENFOQUE, opacity: 0.6 },
 }));

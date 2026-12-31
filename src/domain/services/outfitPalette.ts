@@ -89,7 +89,7 @@ export function accentGroups(garments: readonly Garment[]): AccentGroup[] {
 type HueFamily = 'rojo' | 'naranja' | 'amarillo' | 'verde' | 'azul' | 'violeta' | 'rosa';
 
 /** Familia de un tono, como se nombran en la ropa (el círculo HSL pone el rojo y el verde a solo ~130°). */
-function hueFamily(h: number): HueFamily {
+export function hueFamily(h: number): HueFamily {
   if (h < 15 || h >= 350) return 'rojo';
   if (h < 40) return 'naranja';
   if (h < 70) return 'amarillo';

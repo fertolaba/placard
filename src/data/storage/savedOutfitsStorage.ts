@@ -11,7 +11,8 @@ export function parseSavedOutfits(text: string | null): SavedOutfit[] {
       if (typeof item?.id !== 'string' || !Array.isArray(item.garmentIds)) return [];
       const styleId = STYLE_IDS.find((id) => id === item.styleId) ?? null;
       const title = typeof item.title === 'string' ? { title: item.title } : {};
-      return [{ id: item.id, garmentIds: item.garmentIds.filter((id) => typeof id === 'string'), styleId, ...title }];
+      const referente = typeof item.referente === 'string' ? { referente: item.referente } : {};
+      return [{ id: item.id, garmentIds: item.garmentIds.filter((id) => typeof id === 'string'), styleId, ...title, ...referente }];
     });
   } catch {
     return [];

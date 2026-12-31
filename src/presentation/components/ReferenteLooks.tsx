@@ -1,16 +1,16 @@
+import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { FlatList, Platform, useWindowDimensions, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
-import { esIdDeWikidata, type LookReferente } from '../../domain/entities/Referente';
+import { esIdDeWikidata } from '../../domain/entities/Referente';
 import type { VersionReferente } from '../../domain/entities/VersionReferente';
 import { useAnnouncement } from '../hooks/useAnnouncement';
 import { usePhotoPicker } from '../hooks/usePhotoPicker';
 import { usePulso } from '../hooks/usePulso';
 import { vistaDeLooks, type TarjetaDeLooks } from '../referentes/carruselLooks';
-import { imagenesDelVisor } from '../referentes/lugaresDeLooks';
+import { claveDeFoto, sourceDePropia, type TarjetaConFoto } from '../referentes/fotosDeLaFicha';
 import {
   avisoDeBorrado,
-  avisoDeOcultar,
   avisoDeReintento,
   avisoDeSubida,
   BUSCANDO_LOOKS,
@@ -19,7 +19,7 @@ import {
   TODAVIA_NO_HAY_LOOKS,
 } from '../referentes/mensajes';
 import { busquedaEnPinterest } from '../referentes/pinterest';
-import type { FotoPropiaVista, FotosPropias } from '../state/fotosPropias';
+import type { FotosPropias } from '../state/fotosPropias';
 import type { LooksDeLaFicha } from '../state/looksReferente';
 import { abrirAfuera } from '../utils/abrirEnlace';
 import { confirmDestructive } from '../utils/confirm';
@@ -30,7 +30,6 @@ import { LookWebCard } from './looks/LookWebCard';
 import { altoConSitio, LOOK_GAP, LOOK_WIDTH, SUMAR_SIZE } from './looks/medidas';
 import { SumarFotoCard } from './looks/SumarFotoCard';
 import { TituloDeLooks } from './looks/TituloDeLooks';
-import { VisorDeLook } from './looks/VisorDeLook';
 import { contentPositionOf, getReferenteImages } from './referenteImages';
 
 const LOOK_INTERVAL = LOOK_WIDTH + LOOK_GAP;
@@ -51,27 +50,6 @@ interface Props {
   onAviso: (mensaje: string) => void;
 }
 
-type TarjetaConFoto = Extract<TarjetaDeLooks, { tipo: 'propia' | 'proyecto' | 'web' }>;
-
-const esFoto = (tarjeta: TarjetaDeLooks): tarjeta is TarjetaConFoto => ['propia', 'proyecto', 'web'].includes(tarjeta.tipo);
-
-/** La foto que se abre a pantalla completa. */
-function originalDe(tarjeta: TarjetaConFoto) {
-  switch (tarjeta.tipo) {
-    case 'propia':
-      return { source: sourceDePropia(tarjeta.foto) };
-    case 'proyecto':
-      return { source: tarjeta.original };
-    case 'web':
-      return imagenesDelVisor(tarjeta.look, tarjeta.version);
-  }
-}
-
-/** La dirección firmada cambia cada vez que se pide: con el id, la foto ya descargada se sigue usando. */
-function sourceDePropia({ uri, foto }: FotoPropiaVista) {
-  return foto && foto.uri === uri ? { uri, cacheKey: foto.id } : { uri };
-}
-
 /**
  * Los looks de un referente, cargado a mano o del buscador: primero las fotos propias, después las suyas y al final la
  * tarjeta para sumar más. Sin el SQL de las fotos propias no se ofrece sumar y, si tampoco hay looks, no se muestra.
@@ -80,8 +58,8 @@ export function ReferenteLooks({ referenteId, nombre, sidePadding, propias, look
   const reducedMotion = useReducedMotion();
   const { fontScale } = useWindowDimensions();
   const { pickMany } = usePhotoPicker();
+  const router = useRouter();
   const lista = useRef<FlatList<TarjetaDeLooks>>(null);
-  const [abierta, setAbierta] = useState<string | null>(null); // la clave de su tarjeta
 
   const vista = vistaDeLooks({ propias: propias.estado, proyecto: getReferenteImages(referenteId), web: looks.estado });
   const tarjetas = vista.tipo === 'carrusel' ? vista.tarjetas : [];
@@ -112,17 +90,13 @@ export function ReferenteLooks({ referenteId, nombre, sidePadding, propias, look
 
   const borrar = async (clave: string) => {
     if (!(await confirmDestructive('¿Borrar esta foto?', 'No se puede deshacer.', 'Borrar'))) return;
-    setAbierta(null);
     const motivo = await propias.quitar(clave);
     if (motivo) onAviso(avisoDeBorrado(motivo));
   };
 
-  const ocultar = async (look: LookReferente) => {
-    setAbierta(null); // al volver al carrusel ya se ve la que entró en su lugar
-    onAviso(avisoDeOcultar(null));
-    const motivo = await looks.ocultar(look);
-    if (motivo) onAviso(avisoDeOcultar(motivo));
-  };
+  // navigate y no push: con dos toques seguidos se abre una sola vez.
+  const abrir = (tarjeta: TarjetaConFoto) =>
+    router.navigate({ pathname: '/look/[id]', params: { id: referenteId, foto: claveDeFoto(tarjeta), nombre } });
 
   const reintentar = async () => {
     const quedo = await looks.reintentar();
@@ -149,8 +123,8 @@ export function ReferenteLooks({ referenteId, nombre, sidePadding, propias, look
   const cuantasPropias = propias.estado.fotos.length;
   const etiquetaDe = (tarjeta: TarjetaConFoto) => {
     const lugar = tarjetas.indexOf(tarjeta) + 1;
-    if (tarjeta.tipo === 'propia') return `Ver tu foto ${lugar} de ${cuantasPropias} a pantalla completa`;
-    const look = `Ver el look ${lugar - cuantasPropias} de ${nombre} a pantalla completa`;
+    if (tarjeta.tipo === 'propia') return `Ver tu foto ${lugar} de ${cuantasPropias}`;
+    const look = `Ver el look ${lugar - cuantasPropias} de ${nombre}`;
     return tarjeta.tipo === 'web' ? `${look}. Foto de ${tarjeta.look.sitio}` : look;
   };
   const sePuedeBorrar = (tarjeta: TarjetaConFoto) => tarjeta.tipo === 'propia' && tarjeta.foto.foto !== null;
@@ -179,7 +153,7 @@ export function ReferenteLooks({ referenteId, nombre, sidePadding, propias, look
             look={item.look}
             version={item.version}
             etiqueta={etiquetaDe(item)}
-            onPress={() => setAbierta(item.clave)}
+            onPress={() => abrir(item)}
             onCaida={(version) => looks.caido(item.look.url, version)}
           />
         );
@@ -191,14 +165,12 @@ export function ReferenteLooks({ referenteId, nombre, sidePadding, propias, look
             encuadre={item.tipo === 'propia' ? 'top' : contentPositionOf(item.miniatura)}
             etiqueta={etiquetaDe(item)}
             subiendo={item.tipo === 'propia' && item.foto.foto === null}
-            onPress={() => setAbierta(item.clave)}
+            onPress={() => abrir(item)}
             onBorrar={sePuedeBorrar(item) ? () => void borrar(item.clave) : undefined}
           />
         );
     }
   };
-
-  const enElVisor = tarjetas.find((tarjeta): tarjeta is TarjetaConFoto => tarjeta.clave === abierta && esFoto(tarjeta));
 
   return (
     <>
@@ -238,17 +210,6 @@ export function ReferenteLooks({ referenteId, nombre, sidePadding, propias, look
           }}
         />
       )}
-
-      <VisorDeLook
-        foto={
-          enElVisor
-            ? { ...originalDe(enElVisor), etiqueta: etiquetaDe(enElVisor), look: enElVisor.tipo === 'web' ? enElVisor.look : null }
-            : null
-        }
-        onCerrar={() => setAbierta(null)}
-        onBorrar={ES_WEB && enElVisor && sePuedeBorrar(enElVisor) ? () => void borrar(enElVisor.clave) : undefined}
-        onOcultar={(look) => void ocultar(look)}
-      />
     </>
   );
 }

@@ -1,6 +1,7 @@
 import { ApiGarmentRepository } from '../../data/repositories/ApiGarmentRepository';
 import { InMemoryGarmentRepository } from '../../data/repositories/InMemoryGarmentRepository';
 import { createSqliteGarmentRepository } from '../../data/repositories/createSqliteGarmentRepository';
+import { AsyncStorageFotosSinDetalleRepository } from '../../data/repositories/AsyncStorageFotosSinDetalleRepository';
 import { AsyncStorageProfileRepository } from '../../data/repositories/AsyncStorageProfileRepository';
 import { AsyncStorageRecientesRepository } from '../../data/repositories/AsyncStorageRecientesRepository';
 import { AsyncStorageReferenteRepository } from '../../data/repositories/AsyncStorageReferenteRepository';
@@ -12,11 +13,14 @@ import { SupabaseGarmentRepository } from '../../data/repositories/SupabaseGarme
 import { SupabaseOutfitFeedbackRepository } from '../../data/repositories/SupabaseOutfitFeedbackRepository';
 import { DisabledOutfitFeedbackRepository } from '../../data/repositories/DisabledOutfitFeedbackRepository';
 import { DisabledFotosPropiasRepository } from '../../data/repositories/DisabledFotosPropiasRepository';
+import { DisabledPrendasDeFotoRepository } from '../../data/repositories/DisabledPrendasDeFotoRepository';
 import { DisabledReferenteCatalogRepository } from '../../data/repositories/DisabledReferenteCatalogRepository';
 import { DisabledVersionesReferenteRepository } from '../../data/repositories/DisabledVersionesReferenteRepository';
 import { SupabaseFotosPropiasRepository } from '../../data/repositories/SupabaseFotosPropiasRepository';
+import { SupabasePrendasDeFotoRepository } from '../../data/repositories/SupabasePrendasDeFotoRepository';
 import { SupabaseReferenteCatalogRepository } from '../../data/repositories/SupabaseReferenteCatalogRepository';
 import { SupabaseVersionesReferenteRepository } from '../../data/repositories/SupabaseVersionesReferenteRepository';
+import { PRENDAS_DE_FOTOS } from '../../data/seed/prendasDeFotos';
 import { newUuid } from '../../data/ids/newUuid';
 import { SupabasePhotoStorage } from '../../data/supabase/SupabasePhotoStorage';
 import { UnconfiguredAuthRepository } from '../../data/repositories/UnconfiguredAuthRepository';
@@ -31,6 +35,7 @@ import type { AuthRepository, CurrentUserId } from '../../domain/repositories/Au
 import type { FotosPropiasRepository } from '../../domain/repositories/FotosPropiasRepository';
 import type { GarmentRepository } from '../../domain/repositories/GarmentRepository';
 import type { OutfitFeedbackRepository } from '../../domain/repositories/OutfitFeedbackRepository';
+import type { PrendasDeFotoRepository } from '../../domain/repositories/PrendasDeFotoRepository';
 import type { ReferenteCatalogRepository } from '../../domain/repositories/ReferenteCatalogRepository';
 import type { VersionesReferenteRepository } from '../../domain/repositories/VersionesReferenteRepository';
 import type { PhotoStorage } from '../../domain/services/PhotoStorage';
@@ -39,6 +44,7 @@ import { AddGarment } from '../../domain/usecases/AddGarment';
 import { AddGarmentWithPhoto } from '../../domain/usecases/AddGarmentWithPhoto';
 import { BuscarReferentes } from '../../domain/usecases/BuscarReferentes';
 import { ClearSessionData } from '../../domain/usecases/ClearSessionData';
+import { CompletarDatosDePrendas, SePuedeGuardarDetalle } from '../../domain/usecases/CompletarDatosDePrendas';
 import { DeleteAccount } from '../../domain/usecases/DeleteAccount';
 import { DeleteGarment } from '../../domain/usecases/DeleteGarment';
 import { GetFavoriteStyles, SetFavoriteStyles } from '../../domain/usecases/FavoriteStyles';
@@ -61,6 +67,7 @@ import { GetStyleMatches } from '../../domain/usecases/GetStyleMatches';
 import { GetThemeMode } from '../../domain/usecases/GetThemeMode';
 import { GetWardrobeStats } from '../../domain/usecases/GetWardrobeStats';
 import { AgregarReferente, GetMisReferentes, QuitarReferente } from '../../domain/usecases/MisReferentes';
+import { GetPrendasAnalizadas, MirarPrendasDeFoto } from '../../domain/usecases/PrendasDeFoto';
 import { AgregarReciente, BorrarRecientes, GetRecientes, QuitarReciente } from '../../domain/usecases/Recientes';
 import { RemoveGarmentBackground } from '../../domain/usecases/RemoveGarmentBackground';
 import { SetProfilePhoto } from '../../domain/usecases/SetProfilePhoto';
@@ -132,6 +139,8 @@ const recientesRepository = new AsyncStorageRecientesRepository(currentUserId);
 const themePreferenceRepository = new AsyncStorageThemePreferenceRepository();
 const seasonPreferenceRepository = new AsyncStorageSeasonPreferenceRepository();
 const addGarment = new AddGarment(garmentRepository);
+// Uno solo para toda la app: es el que pone en fila los pedidos a la IA.
+const detectGarmentCategory = new DetectGarmentCategory(categoryDetector);
 const savedOutfitRepository = new AsyncStorageSavedOutfitRepository(currentUserId);
 const favoriteStylesRepository = new AsyncStorageFavoriteStylesRepository(currentUserId);
 const setProfilePhoto = new SetProfilePhoto(profileRepository, localPhotoStorage);
@@ -166,6 +175,16 @@ function createVersionesReferenteRepository(): VersionesReferenteRepository {
 }
 const versionesReferenteRepository = createVersionesReferenteRepository();
 
+/** Qué lleva puesto la persona en cada foto. En las que vienen con la app ya está en el proyecto: anda también sin Supabase. */
+function createPrendasDeFotoRepository(): PrendasDeFotoRepository {
+  if (!supabase) return new DisabledPrendasDeFotoRepository();
+  const repository = new SupabasePrendasDeFotoRepository(supabase, currentUserId);
+  sessionCaches.push(repository);
+  return repository;
+}
+const prendasDeFotoRepository = createPrendasDeFotoRepository();
+const getPrendasAnalizadas = new GetPrendasAnalizadas(prendasDeFotoRepository, PRENDAS_DE_FOTOS);
+
 /** Las fotos que cada cuenta suma a las fichas de los referentes. */
 function createFotosPropiasRepository(): FotosPropiasRepository {
   if (!supabase) return new DisabledFotosPropiasRepository();
@@ -183,7 +202,13 @@ export const container = {
   updateGarment: new UpdateGarment(garmentRepository, photoStorage),
   deleteGarment: new DeleteGarment(garmentRepository, photoStorage),
   detectGarmentColor: new DetectGarmentColor(colorDetector),
-  detectGarmentCategory: new DetectGarmentCategory(categoryDetector),
+  detectGarmentCategory,
+  completarDatosDePrendas: new CompletarDatosDePrendas(
+    garmentRepository,
+    detectGarmentCategory,
+    new AsyncStorageFotosSinDetalleRepository(currentUserId),
+  ),
+  sePuedeGuardarDetalle: new SePuedeGuardarDetalle(garmentRepository),
   removeGarmentBackground: new RemoveGarmentBackground(createBackgroundRemover(env.bgRemoverUrl)),
   suggestOutfits: new SuggestOutfits(garmentRepository, outfitFeedbackRepository),
   recordOutfitFeedback: new RecordOutfitFeedback(outfitFeedbackRepository),
@@ -214,6 +239,8 @@ export const container = {
   getCandidatasReferente: new GetCandidatasReferente(versionesReferenteRepository, referenteCatalogRepository),
   armarVersionReferente: new ArmarVersionReferente(versionesReferenteRepository),
   volverALaOriginal: new VolverALaOriginal(versionesReferenteRepository),
+  getPrendasAnalizadas,
+  mirarPrendasDeFoto: new MirarPrendasDeFoto(prendasDeFotoRepository, getPrendasAnalizadas),
   getMisReferentes: new GetMisReferentes(referenteCatalogRepository),
   agregarReferente: new AgregarReferente(referenteCatalogRepository),
   quitarReferente: new QuitarReferente(referenteCatalogRepository),

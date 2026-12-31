@@ -8,7 +8,10 @@
     "scheme": "pilchapp",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "infoPlist": {
+        "NSPhotoLibraryAddUsageDescription": "Para guardar en tus fotos la imagen de tu look."
+      }
     },
     "android": {
       "adaptiveIcon": {

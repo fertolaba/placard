@@ -1,5 +1,5 @@
 import type { Formalidad } from '../entities/Formality';
-import type { CalzadoTipo, Estampado, GarmentCategory } from '../entities/Garment';
+import type { CalzadoTipo, DetalleDePrenda, Estampado, GarmentCategory, Material, Subtipo } from '../entities/Garment';
 import type { Season } from '../entities/Season';
 import type { GarmentColor } from './garmentColors';
 
@@ -18,6 +18,8 @@ export interface GarmentTypeDetection {
   classic: boolean; // prenda clásica o formal (viene de "es_clasica", ya filtrado)
   estampado: Estampado | null; // liso, logo chico o estampa grande (de "estampado"); null = no lo dijo o dijo otra cosa
   formalidad: Formalidad | null; // clásico, casual o deportivo (de "formalidad"); null = no lo dijo o dijo otra cosa
+  subtipo: Subtipo | null; // uno de GARMENT_SUBTIPOS[category]; null = no se distingue
+  material: Material | null; // null = no se distingue
   dominantColor: GarmentColor | null; // el color que ocupa más superficie de la prenda (de "color_dominante"); null = no lo dijo
   secondaryColors: GarmentColor[]; // colores de detalles (de "colores_secundarios"), sin el dominante; vacío si es lisa
 }
@@ -45,7 +47,15 @@ export class DetectionUnavailableError extends Error {
 /** Lo que devuelve el caso de uso: la detección (null = no es una prenda que la app maneje) o por qué no la hubo. */
 export type DetectionResult = { status: 'ok'; detection: GarmentTypeDetection | null } | { status: DetectionFailure };
 
+/** Lo mismo, para completar los datos de una prenda ya cargada. */
+export type DetalleResult = { status: 'ok'; detalle: DetalleDePrenda } | { status: DetectionFailure };
+
 /** Mira una foto y dice qué prenda es (null si no es una prenda que la app maneje). Lanza DetectionUnavailableError si no pudo mirarla. */
 export interface CategoryDetector {
   detect(photoUri: string, hooks?: DetectionHooks): Promise<GarmentTypeDetection | null>;
+  /**
+   * Mira solo la tela y el subtipo de una prenda que ya está cargada con esa categoría. Lo que no se distingue no viene. null = sin
+   * IA configurada. Lanza DetectionUnavailableError si no pudo mirarla.
+   */
+  detectDetalle(photoUri: string, category: GarmentCategory, hooks?: DetectionHooks): Promise<DetalleDePrenda | null>;
 }

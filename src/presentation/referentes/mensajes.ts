@@ -251,3 +251,53 @@ export function avisoDeVolver(motivo: MotivoReferentes): string {
   if (motivo === 'no-disponible') return 'No disponible por ahora. Probá más adelante.';
   return `No pudimos volver a la original. ${comoSeguir(motivo)}`;
 }
+
+/** Mientras se mira qué ropa hay en una foto. */
+export const MIRANDO_PRENDAS = 'Mirando qué lleva puesto…';
+
+const SIN_ROPA: MensajeReferentes = {
+  titulo: 'En esta foto no se distingue bien la ropa',
+  detalle: 'Probá con otra.',
+  accion: 'volver',
+};
+
+/** Por qué no se sabe qué lleva puesto en una foto. 'sin-informacion' = se miró, pero no hay ninguna prenda clara. */
+export const MENSAJES_PRENDAS: Record<MotivoReferentes, MensajeReferentes> = {
+  'no-disponible': {
+    titulo: 'No disponible por ahora',
+    detalle: 'Todavía no podemos comparar esta foto con tu ropa. Probá más adelante.',
+    accion: 'volver',
+  },
+  'sin-conexion': {
+    titulo: 'Estás sin conexión',
+    detalle: 'Conectate a internet para ver qué lleva puesto.',
+    accion: 'reintentar',
+  },
+  'limite-diario': {
+    titulo: 'Hoy ya miramos 20 fotos nuevas', // LIMITE_FOTOS_POR_DIA: es de la función (el test avisa si cambia)
+    detalle: 'Mañana podés seguir.',
+    accion: 'volver',
+  },
+  'sin-informacion': SIN_ROPA,
+  'no-encontrado': {
+    titulo: 'No pudimos mirar esta foto',
+    detalle: 'Probá con otra.',
+    accion: 'volver',
+  },
+  error: {
+    titulo: 'No pudimos ver qué lleva puesto',
+    detalle: 'Algo falló de nuestro lado. Probá de nuevo.',
+    accion: 'reintentar',
+  },
+};
+
+/** La foto se ocultó, se borró o dejó de cargar mientras estaba abierta. */
+export const FOTO_QUE_NO_ESTA: MensajeReferentes = {
+  titulo: 'Esta foto ya no está',
+  detalle: 'Volvé para ver las demás.',
+  accion: 'volver',
+};
+
+export const LOOK_GUARDADO = 'Listo, ya está en Guardados.';
+export const NO_HAY_OTRA_COMBINACION = 'Con tu ropa no hay otra combinación para este look.';
+export const NO_SE_PUDO_COMPARTIR = 'No pudimos armar la imagen. Probá de nuevo.';

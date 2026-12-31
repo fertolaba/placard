@@ -60,12 +60,14 @@ export function fillFromDetection(
       filled.push('category');
     }
     fill('name', detection.type);
-    // El corte, el tipo de calzado y la camiseta de fútbol valen para la categoría que vio la IA.
+    // El subtipo, el corte, el tipo de calzado y la camiseta de fútbol valen para la categoría que vio la IA.
     if (detection.category === next.category) {
+      fill('subtipo', detection.subtipo);
       fill('corte', detection.cut && cutsFor(next.category, sex).includes(detection.cut) ? detection.cut : null);
       fill('calzadoTipo', detection.calzadoTipo);
       if (canFill('sporty')) next = { ...next, sporty: detection.sporty };
     }
+    fill('material', detection.material);
     fill('seasons', detection.seasons);
     fill('estampado', detection.estampado);
     if (canFill('formalidad')) {

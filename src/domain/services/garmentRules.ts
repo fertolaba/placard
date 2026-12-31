@@ -1,6 +1,6 @@
 import { normalizeSeasons } from '../entities/Season';
 import { isFormalidad } from '../entities/Formality';
-import { GARMENT_CUTS, isCalzadoTipo, isEstampado, MAX_SECONDARY_COLORS, type NewGarment } from '../entities/Garment';
+import { GARMENT_CUTS, isCalzadoTipo, isEstampado, isMaterial, isSubtipoDe, MAX_SECONDARY_COLORS, type NewGarment } from '../entities/Garment';
 import type { GarmentColor } from './garmentColors';
 
 export const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -34,5 +34,8 @@ export function normalizeGarmentData(input: NewGarment): NewGarment {
   const calzadoTipo = input.category === 'calzado' && isCalzadoTipo(input.calzadoTipo) ? input.calzadoTipo : undefined;
   const estampado = isEstampado(input.estampado) ? input.estampado : undefined; // un valor fuera de la lista no se guarda
   const formalidad = isFormalidad(input.formalidad) ? input.formalidad : undefined;
-  return { ...input, name, seasons, corte, calzadoTipo, estampado, formalidad, secondaryColors };
+  // El subtipo es de una sola categoría: si la prenda cambió de categoría, se descarta.
+  const subtipo = isSubtipoDe(input.category, input.subtipo) ? input.subtipo : undefined;
+  const material = isMaterial(input.material) ? input.material : undefined;
+  return { ...input, name, seasons, corte, calzadoTipo, estampado, formalidad, subtipo, material, secondaryColors };
 }

@@ -1,4 +1,4 @@
-import type { Garment, NewGarment } from '../../domain/entities/Garment';
+import { isMaterial, isSubtipoDe, type DetalleDePrenda, type Garment, type GarmentCategory, type NewGarment } from '../../domain/entities/Garment';
 import type { CurrentUserId } from '../../domain/repositories/AuthRepository';
 import type { GarmentRepository } from '../../domain/repositories/GarmentRepository';
 import { SAMPLE_GARMENTS } from '../seed/sampleGarments';
@@ -82,6 +82,25 @@ export class InMemoryGarmentRepository implements GarmentRepository {
     this.recordsByUser.set(
       userId,
       records.filter((item) => item.id !== id),
+    );
+  }
+
+  async guardaDetalle(): Promise<boolean> {
+    return true;
+  }
+
+  async completarDetalle(id: string, category: GarmentCategory, { subtipo, material }: DetalleDePrenda): Promise<void> {
+    const { userId, records } = await this.records();
+    this.recordsByUser.set(
+      userId,
+      records.map((item) => {
+        if (item.id !== id || item.category !== category) return item;
+        return {
+          ...item,
+          subtipo: item.subtipo ?? (isSubtipoDe(category, subtipo) ? subtipo : undefined),
+          material: item.material ?? (isMaterial(material) ? material : undefined),
+        };
+      }),
     );
   }
 }

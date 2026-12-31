@@ -8,17 +8,18 @@ import {
   draftFrom,
   EMPTY_DRAFT,
   sameFields,
+  shownFields,
   shownFormalidad,
   type DraftField,
   type GarmentDraft,
   type GarmentFormInitial,
 } from './garmentDraft';
-import { estampadoTextsOf, joinList, rowValue, type SheetId } from './garmentSummary';
+import { estampadoTextsOf, joinList, sheetValue, type SheetId } from './garmentSummary';
 
 /** Qué datos edita cada hoja. Entre las cuatro, más el nombre, están todos los de la ficha. */
 export const SHEET_FIELDS: Record<SheetId, readonly DraftField[]> = {
   colores: ['color', 'secondaryColors'],
-  tipo: ['category', 'corte', 'calzadoTipo', 'sporty'],
+  tipo: ['category', 'subtipo', 'material', 'corte', 'calzadoTipo', 'sporty'],
   clima: ['seasons'],
   estilo: ['formalidad', 'classic', 'estampado'],
 };
@@ -124,12 +125,12 @@ export interface SheetSuggestion {
   applied: boolean; // la hoja ya tiene lo mismo que se vio en la foto
 }
 
-export function sheetSuggestion(state: GarmentFormState, sex: Sex | null): SheetSuggestion | null {
+export function sheetSuggestion(state: GarmentFormState, sex: Sex | null, conDetalle: boolean): SheetSuggestion | null {
   const { sheet, detection, pixelColor } = state;
   if (!sheet) return null;
-  const fields = SHEET_FIELDS[sheet.id];
+  const fields = SHEET_FIELDS[sheet.id].filter((field) => shownFields(conDetalle).includes(field));
   const { draft, filled } = fillFromDetection(sheet.draft, { detection, pixelColor }, sex, (field) => fields.includes(field));
-  const value = rowValue(sheet.id, draft);
+  const value = sheetValue(sheet.id, draft, conDetalle);
   if (filled.length === 0 || value === null) return null;
   // Se compara lo que dice `value`: "clásica" y "camiseta de fútbol" no están, y la formalidad va como se muestra.
   const visible = fields.filter((field) => field !== 'classic' && field !== 'sporty' && field !== 'formalidad');
@@ -145,6 +146,8 @@ export function detectedFields({ sheet, filled, detection, pixelColor }: Garment
 }
 
 const FIELD_LABELS: Partial<Record<DraftField, string>> = {
+  subtipo: 'tipo de prenda',
+  material: 'tela',
   corte: 'corte',
   calzadoTipo: 'tipo de calzado',
   formalidad: 'formalidad',
@@ -152,11 +155,15 @@ const FIELD_LABELS: Partial<Record<DraftField, string>> = {
 };
 
 /** La línea de debajo del nombre: qué hizo la IA y que cada dato se puede tocar. */
-export function hintOf(state: GarmentFormState, options: { editing: boolean; aiAvailable: boolean; hasPhoto: boolean }): string {
-  const { phase, draft, filled } = state;
+export function hintOf(
+  state: GarmentFormState,
+  options: { editing: boolean; aiAvailable: boolean; hasPhoto: boolean; conDetalle: boolean },
+): string {
+  const { phase, draft } = state;
   if (options.editing) {
     if (phase === 'unrecognized') return 'No reconocimos una prenda en la foto';
     if (phase !== 'completed') return 'Tocá un dato para cambiarlo';
+    const filled = state.filled.filter((field) => shownFields(options.conDetalle).includes(field));
     const names = filled.flatMap((field) => (field === 'estampado' ? [estampadoTextsOf(draft).title.toLowerCase()] : (FIELD_LABELS[field] ?? [])));
     return names.length > 0 ? `La IA completó: ${joinList(names)}` : 'La IA no sumó datos nuevos';
   }

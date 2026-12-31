@@ -13,8 +13,10 @@ export interface SavedOutfitView {
   saved: SavedOutfit;
   garments: Garment[];
   variant: StyleVariant;
+  /** Las que no entran en `variant`, que lleva una por zona: el look de una foto puede tener dos capas arriba. */
+  extras: Garment[];
   title: string;
-  origin: string; // "Por color" o el nombre del estilo
+  origin: string; // "Por color", el nombre del estilo o "Look de …"
   /** Calificación con las reglas actuales (coherencia y paleta); null si al look le falta arriba o abajo. */
   rating: OutfitRating | null;
   /** Por qué ya no combina con las reglas actuales; null si combina o si está incompleto. Nunca se borra solo. */
@@ -35,32 +37,37 @@ export function savedOutfitView(saved: SavedOutfit, wardrobe: ReadonlyMap<string
   const bottom = inZone('piernas');
 
   const shoe = inZone('pies');
+  const { referente } = saved;
   const rating = top && bottom ? rateOutfit(top, bottom, shoe) : null;
 
   const styleName = STYLE_REFERENCES.find((reference) => reference.id === saved.styleId)?.name;
   return {
     saved,
     garments,
+    extras: garments.filter((item) => item !== top && item !== bottom && item !== shoe),
     variant: {
       id: saved.id,
       top,
       bottom,
       shoe,
-      complete: garments.length === 3,
+      // El de una foto tiene las que se veían en ella: está completo si no se borró ninguna.
+      complete: referente === undefined ? garments.length === 3 : garments.length === saved.garmentIds.length,
       // Sin arriba o abajo no hay coherencia que medir: queda solo el color, como antes.
       matchPercent: rating?.matchPercent ?? Math.min(100, scoreOutfit(garments.map((item) => item.colorHex)) + echoBonus(garments)),
     },
     // Si solo queda el calzado, no hay arriba ni abajo para nombrar el look.
     title: saved.title ?? ([top, bottom].flatMap((item) => (item ? [item.name] : [])).join(' + ') || garments[0].name),
-    origin: styleName ?? 'Por color',
+    origin: referente === undefined ? (styleName ?? 'Por color') : `Look de ${referente}`,
     rating,
-    conflict: rating?.conflict ?? null,
+    // El de una foto copia el look de otra persona: nunca "dejó" de combinar.
+    conflict: referente === undefined ? (rating?.conflict ?? null) : null,
   };
 }
 
 export function matchesSavedFilter(view: SavedOutfitView, filter: SavedFilter): boolean {
   if (filter === 'todos') return true;
-  return filter === 'estilo' ? view.saved.styleId !== null : view.saved.styleId === null;
+  if (filter === 'estilo') return view.saved.styleId !== null;
+  return view.saved.styleId === null && view.saved.referente === undefined;
 }
 
 /** Lo que necesita la ventana "Ver por qué", la misma de Outfits. */

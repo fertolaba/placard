@@ -2,7 +2,7 @@ import { GARMENT_COLORS } from '../../domain/services/garmentColors';
 import { STYLE_REFERENCES } from '../../domain/services/styleCatalog';
 import { FREQUENT_COUNT, frequentColors } from './colorOptions';
 import { EMPTY_DRAFT, type GarmentDraft } from './garmentDraft';
-import { joinList, rowValue, SHEET_IDS, stylesLine } from './garmentSummary';
+import { joinList, rowValue, SHEET_IDS, sheetValue, stylesLine } from './garmentSummary';
 
 const color = (name: string) => GARMENT_COLORS.find((item) => item.name === name)!;
 const SHOE: GarmentDraft = {
@@ -32,6 +32,14 @@ describe('valor de cada fila', () => {
     expect(rowValue('tipo', { ...EMPTY_DRAFT, category: 'abajo' })).toBe('Abajo');
     expect(rowValue('clima', { ...SHOE, seasons: ['entretiempo', 'verano'] })).toBe('Verano, Entretiempo');
     expect(rowValue('estilo', { ...SHOE, estampado: undefined })).toBe('Casual');
+  });
+
+  it('qué prenda es y la tela se leen adentro de la hoja, no en la fila', () => {
+    const jacket: GarmentDraft = { ...EMPTY_DRAFT, category: 'arriba', corte: 'boxy', subtipo: 'campera_de_cuero', material: 'cuero' };
+    expect(rowValue('tipo', jacket)).toBe('Arriba · Boxy');
+    expect(sheetValue('tipo', jacket, true)).toBe('Arriba · Boxy · Campera de cuero · Cuero o símil');
+    expect(sheetValue('tipo', jacket, false)).toBe('Arriba · Boxy');
+    expect(sheetValue('clima', SHOE, true)).toBe('Todo el año');
   });
 
   it('una prenda vieja clásica y sin formalidad se muestra como Clásico', () => {

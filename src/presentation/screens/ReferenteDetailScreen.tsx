@@ -4,7 +4,7 @@ import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ESTILO_OUTFIT, esIdDeWikidata, type Referente } from '../../domain/entities/Referente';
+import { esIdDeWikidata, type Referente } from '../../domain/entities/Referente';
 import { calcularMatch } from '../../domain/services/calcularMatch';
 import { aplicarVersion } from '../../domain/services/versionReferente';
 import { FichaCreditos } from '../components/FichaCreditos';
@@ -22,9 +22,11 @@ import { useAviso } from '../hooks/useAviso';
 import { useFichaReferente } from '../hooks/useFichaReferente';
 import { useReferentes } from '../hooks/useReferentes';
 import { toggleReferenteGuardado, useReferentesGuardados } from '../hooks/useReferentesGuardados';
+import { armarLookInspirado } from '../referentes/armarLookInspirado';
 import { descripcionDeClave } from '../referentes/claves';
 import { fotoDeParametro } from '../referentes/fotoReferente';
 import { avisoDeArmar, avisoDeCambio, ETIQUETA_ACCION, mensajeDeCambio, MENSAJES_FICHA } from '../referentes/mensajes';
+import { escucharAvisosDeFicha } from '../state/avisosDeFicha';
 import { useFotosPropias } from '../state/fotosPropias';
 import { useLooksReferente } from '../state/looksReferente';
 import { agregarMiReferente, quitarMiReferente } from '../state/misReferentes';
@@ -81,6 +83,8 @@ export function ReferenteDetailScreen() {
   };
 
   const { aviso, avisar } = useAviso();
+  // Al ocultar o borrar una foto desde su pantalla se vuelve acá, y acá se avisa cómo salió.
+  useEffect(() => escucharAvisosDeFicha(id, avisar), [id, avisar]);
 
   // Si se cerró "Elegir fotos" y después falló, se dice acá. Con esa pantalla abierta, lo dice ella.
   const navigation = useNavigation();
@@ -100,13 +104,6 @@ export function ReferenteDetailScreen() {
   };
 
   const elegirFotos = () => router.push({ pathname: '/elegir-fotos/[id]', params: { id, nombre: item?.referente.nombre ?? '' } });
-
-  const armarLook = () => {
-    if (!item) return;
-    const estilo = ESTILO_OUTFIT[item.referente.estilo];
-    // Con el referente, Outfits arma las variantes solo con prendas que van con su formalidad y su estampado.
-    router.navigate({ pathname: '/outfits', params: estilo ? { estilo, referente: item.referente.id } : {} });
-  };
 
   return (
     <View style={styles.screen}>
@@ -231,7 +228,7 @@ export function ReferenteDetailScreen() {
 
           <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
             <Pressable
-              onPress={armarLook}
+              onPress={() => armarLookInspirado(router, item.referente)}
               accessibilityRole="button"
               accessibilityHint="Abre Outfits con este estilo preseleccionado"
               style={({ pressed }) => [styles.cta, pressed && styles.pressed]}

@@ -1,4 +1,5 @@
 import { ReferentesError, type MotivoReferentes } from '../../domain/repositories/ReferenteCatalogRepository';
+import { LIMITE_FOTOS_POR_DIA } from '../../server/referentes/contract';
 import {
   AVISOS_DEBAJO,
   avisoDeArmar,
@@ -15,6 +16,7 @@ import {
   MENSAJES_BUSQUEDA,
   MENSAJES_CANDIDATAS,
   MENSAJES_FICHA,
+  MENSAJES_PRENDAS,
   motivoDe,
   SIN_RESULTADOS,
   YA_HAY_SEIS,
@@ -155,6 +157,28 @@ describe('mensajes del buscador de referentes', () => {
         for (const proximo of [null, enMinutos(8), enMinutos(20 * 60)]) {
           expect(avisoDeReintento(motivo, proximo, AHORA)).not.toMatch(/error|servidor|función|cupo|intento|límite|serpapi|supabase/i);
         }
+      }
+    });
+  });
+
+  describe('qué lleva puesto', () => {
+    it('el límite del día dice el mismo número que la función, y no invita a reintentar', () => {
+      expect(MENSAJES_PRENDAS['limite-diario'].titulo).toBe(`Hoy ya miramos ${LIMITE_FOTOS_POR_DIA} fotos nuevas`);
+      expect(MENSAJES_PRENDAS['limite-diario'].detalle).toBe('Mañana podés seguir.');
+      expect(MENSAJES_PRENDAS['limite-diario'].accion).not.toBe('reintentar');
+    });
+
+    it('si falló, se puede reintentar', () => {
+      expect(MENSAJES_PRENDAS.error.accion).toBe('reintentar');
+      expect(MENSAJES_PRENDAS['sin-conexion'].accion).toBe('reintentar');
+    });
+
+    it('siempre dice algo, sin palabras técnicas', () => {
+      for (const motivo of MOTIVOS) {
+        const { titulo, detalle, accion } = MENSAJES_PRENDAS[motivo];
+        expect(titulo).not.toBe('');
+        expect(accion).toBeDefined();
+        expect(`${titulo} ${detalle}`).not.toMatch(/error|servidor|función|cupo|límite|gemini|supabase|\bIA\b/i);
       }
     });
   });

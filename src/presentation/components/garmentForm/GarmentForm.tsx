@@ -186,6 +186,7 @@ export function GarmentForm({ title, submitLabel, busyLabel = 'Guardando…', in
           sex={form.sex}
           suggestion={form.suggestion}
           detected={form.detected}
+          conDetalle={form.conDetalle}
           onChange={(next) => dispatch({ type: 'editSheet', draft: next })}
           onDone={() => dispatch({ type: 'commitSheet' })}
           onClosed={() => dispatch({ type: 'closeSheet' })}

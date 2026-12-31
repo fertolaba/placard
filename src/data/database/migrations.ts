@@ -2,7 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { SEASONS } from '../../domain/entities/Season';
 import { SAMPLE_GARMENTS } from '../seed/sampleGarments';
 
-export const LATEST_VERSION = 12;
+export const LATEST_VERSION = 13;
 
 /**
  * Lleva la base a la última versión. La versión se guarda en la propia base (PRAGMA user_version),
@@ -102,6 +102,14 @@ export async function runMigrations(db: SQLiteDatabase): Promise<void> {
       await db.execAsync(
         "ALTER TABLE garments ADD COLUMN formalidad TEXT CHECK (formalidad IS NULL OR formalidad IN ('clasico', 'casual', 'deportivo'))",
       );
+    }
+    if (version < 13) {
+      // Qué prenda es exactamente y de qué tela. Las prendas que ya existían quedan en NULL: no se sabe.
+      // Sin CHECK: SQLite no deja cambiarlo después, y la app ya descarta al guardar y al leer lo que no está en sus listas.
+      await db.execAsync(`
+        ALTER TABLE garments ADD COLUMN subtipo TEXT;
+        ALTER TABLE garments ADD COLUMN material TEXT;
+      `);
     }
     await db.execAsync(`PRAGMA user_version = ${LATEST_VERSION}`);
   });

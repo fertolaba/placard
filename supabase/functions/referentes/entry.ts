@@ -8,6 +8,7 @@ import { createArmarEstiloDeFotos } from '../../../src/server/referentes/armarVe
 import { createElegirLooksYFicha } from '../../../src/server/referentes/elegirLooks';
 import { createGenerarEstilo } from '../../../src/server/referentes/generarEstilo';
 import { createManejador } from '../../../src/server/referentes/handler';
+import { createMirarPrendas } from '../../../src/server/referentes/mirarPrendas';
 import { createSerpApi, esMiniaturaDeSerpApi } from '../../../src/server/referentes/serpApi';
 import { createReferentesStore } from '../../../src/server/referentes/store';
 import { createWikimedia } from '../../../src/server/referentes/wikimedia';
@@ -37,7 +38,8 @@ if (!contacto) console.warn('[referentes] Falta el secreto WIKIMEDIA_CONTACTO: W
 const claveDeFotos = Deno.env.get('SERPAPI_KEY')?.trim();
 if (!claveDeFotos) console.warn('[referentes] Falta el secreto SERPAPI_KEY: las fichas van sin fotos en "Looks".');
 
-// null = falta la clave. La ficha, la elección de los looks y las versiones personales usan los mismos modelos.
+// null = falta la clave. La ficha, la elección de los looks, las versiones personales y las prendas de cada foto usan los mismos
+// modelos.
 const gemini = apiKey
   ? {
       apiKey,
@@ -57,6 +59,7 @@ const manejar = createManejador({
   generarEstilo: gemini && createGenerarEstilo(gemini),
   elegirLooks: gemini && createElegirLooksYFicha(gemini),
   armarEstiloDeFotos: gemini && createArmarEstiloDeFotos(gemini),
+  mirarPrendas: gemini && createMirarPrendas(gemini),
   buscadorDeFotos: claveDeFotos ? createSerpApi({ apiKey: claveDeFotos }) : null,
   esMiniaturaPropia: esMiniaturaDeSerpApi,
 });

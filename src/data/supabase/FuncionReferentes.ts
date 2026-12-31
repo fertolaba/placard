@@ -10,7 +10,7 @@ const TIEMPO_COMPROBACION_MS = 8_000;
 const FALLA_INMEDIATA_MS = 10_000;
 
 /** Lo que la app pide sola, sin que nadie toque nada. */
-const SE_PIDEN_SOLOS: readonly PedidoReferentes['accion'][] = ['looks', 'puede_elegir'];
+const SE_PIDEN_SOLOS: readonly PedidoReferentes['accion'][] = ['looks', 'puede_elegir', 'prendas'];
 
 const MOTIVO_DE_CODIGO: Record<CodigoError, MotivoReferentes> = {
   no_autorizado: 'error',
@@ -41,7 +41,8 @@ export type RespuestaCruda = Partial<
     | 'puedeElegir'
     | 'candidatas'
     | 'puedeBuscarMas'
-    | 'version',
+    | 'version'
+    | 'prendas',
     unknown
   >
 >;
@@ -77,7 +78,10 @@ export class FuncionReferentes {
     }
     // No hubo respuesta. En la web también pasa cuando la función no existe: el navegador corta antes, por CORS.
     if (!(await this.hayInternet())) return new ReferentesError('sin-conexion');
-    return new ReferentesError(this.respondio || duracion > FALLA_INMEDIATA_MS ? 'error' : 'no-disponible');
+    // Con la ropa de una foto no se adivina: una falla de red dejaría sin el botón hasta reabrir la app. Y a esa altura la función
+    // existe, porque el referente lo guardó ella.
+    const existe = this.respondio || duracion > FALLA_INMEDIATA_MS || accion === 'prendas';
+    return new ReferentesError(existe ? 'error' : 'no-disponible');
   }
 
   /** Una lectura mínima: cualquier respuesta de Supabase, incluso "no existe la tabla", quiere decir que hay internet. */

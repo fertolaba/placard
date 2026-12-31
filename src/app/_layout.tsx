@@ -56,6 +56,8 @@ function ThemedStack() {
             <Stack.Screen name="garment/[id]" options={{ presentation: 'modal' }} />
             <Stack.Screen name="inspiracion/[id]" />
             <Stack.Screen name="elegir-fotos/[id]" />
+            <Stack.Screen name="look/[id]" />
+            <Stack.Screen name="recrear/[id]" />
             <Stack.Screen name="buscar-referente" />
             <Stack.Screen name="perfil" dangerouslySingular />
           </Stack.Protected>

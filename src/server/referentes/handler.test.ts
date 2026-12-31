@@ -80,6 +80,7 @@ function montar(extra: Partial<DependenciasReferentes> = {}, generar: GenerarEst
     generarEstilo,
     elegirLooks: null,
     armarEstiloDeFotos: null,
+    mirarPrendas: null,
     buscadorDeFotos: null,
     esMiniaturaPropia: esMiniaturaDePrueba,
     fetchImpl: (async () => respuestaDeImagen().respuesta) as typeof fetch,

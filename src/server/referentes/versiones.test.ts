@@ -5,7 +5,7 @@ import { BuscadorDeFotosError, type BuscadorDeFotos } from './buscadorDeFotos';
 import { masLooksEnPinterest } from './busquedasDeLooks';
 import type { ArmarEstiloDeFotos, CandidataLook, FilaReferente, FilaVersion } from './contract';
 import { SIN_INTENTOS } from './esperas';
-import { idDeFoto } from './fotosParaElegir';
+import { idDeFoto } from '../../domain/services/idDeFoto';
 import { createManejador, type DependenciasReferentes } from './handler';
 import type { RespuestaDelManejador } from './respuestas';
 import { StoreError, type ReferentesStore } from './store';
@@ -73,6 +73,7 @@ function montar({ buscador = crearBuscadorDePrueba(), armar, base = storeEnMemor
     generarEstilo: async () => ({ tipo: 'ficha', ficha: DEL_CATALOGO }),
     elegirLooks: async () => ({ elegidas: [2, 0, 1], ficha: DEL_CATALOGO }),
     armarEstiloDeFotos,
+    mirarPrendas: null,
     buscadorDeFotos: buscador,
     esMiniaturaPropia: esMiniaturaDePrueba,
     // El contenido de cada miniatura es su dirección: así se ve cuáles le llegaron a la IA.

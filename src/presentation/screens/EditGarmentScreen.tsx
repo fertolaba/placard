@@ -40,6 +40,9 @@ export function EditGarmentScreen() {
         calzadoTipo: values.calzadoTipo,
         estampado: values.estampado,
         formalidad: values.formalidad,
+        subtipo: values.subtipo,
+        material: values.material,
+        detalleAlAbrir: { subtipo: garment.subtipo, material: garment.material },
         newPhotoUri: values.newPhotoUri,
       });
       notifyDataChanged();
@@ -112,6 +115,8 @@ export function EditGarmentScreen() {
         calzadoTipo: garment.calzadoTipo,
         estampado: garment.estampado,
         formalidad: garment.formalidad,
+        subtipo: garment.subtipo,
+        material: garment.material,
         imageUri: garment.imageUri,
       }}
       submitting={submitting}
