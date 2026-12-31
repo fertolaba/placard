@@ -1,0 +1,218 @@
+import type { Garment, GarmentCategory } from '../../domain/entities/Garment';
+import type { SavedOutfit } from '../../domain/entities/SavedOutfit';
+import { claveDeCombinacion, filasDeRopa, leerCombinacion, SIN_REPETIR, type FilasDeRopa } from '../../domain/services/armarOutfit';
+import {
+  combinacionDe,
+  empezarDePropio,
+  empezarNuevo,
+  nombreALaVista,
+  nombreMientrasSeEscribe,
+  nombreParaGuardar,
+  ponerAlDia,
+  prendasDe,
+  reducirArmado,
+  sePuedeArmar,
+  sePuedeMezclar,
+  seRecuerda,
+  type Armado,
+} from './armado';
+
+function prenda(id: string, category: GarmentCategory, colorHex: string, colorName: string, resto: Partial<Garment> = {}): Garment {
+  return {
+    id,
+    name: id,
+    category,
+    colorHex,
+    colorName,
+    secondaryColors: [],
+    seasons: ['verano'],
+    sporty: false,
+    classic: false,
+    formalidad: 'casual',
+    photoRef: null,
+    imageUri: null,
+    createdAt: new Date(0),
+    ...resto,
+  };
+}
+
+const blanca = prenda('remera blanca', 'arriba', '#F2F2F2', 'Blanco');
+const roja = prenda('remera roja', 'arriba', '#C8202B', 'Rojo');
+const negra = prenda('remera negra', 'arriba', '#26262B', 'Negro');
+const jean = prenda('jean', 'abajo', '#5B7AA0', 'Azul jean', { corte: 'straight' });
+const beige = prenda('bermuda', 'abajo', '#CDB99A', 'Beige');
+const zapas = prenda('zapas blancas', 'calzado', '#F2F2F2', 'Blanco');
+const rojas = prenda('zapas rojas', 'calzado', '#C8202B', 'Rojo');
+
+const placard = [blanca, roja, negra, jean, beige, zapas, rojas];
+const filas = filasDeRopa(placard, 'masculino');
+const random = () => 0;
+
+const armado = (cambios: Partial<Armado> = {}): Armado => ({
+  eleccion: { arriba: blanca.id, abajo: jean.id, calzado: zapas.id },
+  fijas: [],
+  vistas: [],
+  nombre: null,
+  cambio: false,
+  ...cambios,
+});
+const ids = (uno: Armado, conFilas: FilasDeRopa = filas) => prendasDe(combinacionDe(uno.eleccion, conFilas));
+
+it('al volver a entrar, uno nuevo sigue como estaba aunque no se haya tocado; al editar, solo si se cambió algo', () => {
+  expect(seRecuerda(armado(), false)).toBe(true);
+  expect(seRecuerda(armado(), true)).toBe(false);
+  expect(seRecuerda(armado({ cambio: true }), true)).toBe(true);
+  expect(seRecuerda(null, false)).toBe(false);
+});
+
+describe('elegir', () => {
+  it('cambia la fila y anota la combinación', () => {
+    const nuevo = reducirArmado(armado(), { tipo: 'elegir', fila: 'arriba', id: negra.id }, filas);
+    expect(ids(nuevo)).toEqual([negra.id, jean.id, zapas.id]);
+    expect(nuevo.vistas).toEqual([claveDeCombinacion(combinacionDe(nuevo.eleccion, filas))]);
+    expect(nuevo.cambio).toBe(true);
+  });
+
+  it('"Sin calzado" es una opción más', () => {
+    const nuevo = reducirArmado(armado(), { tipo: 'elegir', fila: 'calzado', id: null }, filas);
+    expect(ids(nuevo)).toEqual([blanca.id, jean.id]);
+  });
+
+  it('una fila fijada no cambia, y elegir la misma no cuenta como un cambio', () => {
+    const fijada = armado({ fijas: ['arriba'] });
+    expect(reducirArmado(fijada, { tipo: 'elegir', fila: 'arriba', id: negra.id }, filas)).toBe(fijada);
+    const uno = armado();
+    expect(reducirArmado(uno, { tipo: 'elegir', fila: 'arriba', id: blanca.id }, filas)).toBe(uno);
+  });
+
+  it('una prenda que ya se borró no se puede elegir', () => {
+    const uno = armado();
+    expect(reducirArmado(uno, { tipo: 'elegir', fila: 'abajo', id: 'borrada' }, filas)).toBe(uno);
+  });
+});
+
+describe('mezclar', () => {
+  it('solo mueve las filas libres, aunque la idea traiga otra cosa', () => {
+    const idea = { arriba: negra, abajo: beige, calzado: rojas };
+    const nuevo = reducirArmado(armado({ fijas: ['abajo'] }), { tipo: 'mezcla', combinacion: idea }, filas);
+    expect(ids(nuevo)).toEqual([negra.id, jean.id, rojas.id]);
+  });
+
+  it('recuerda la que se ve y las cinco de antes, sin repetidas', () => {
+    let uno = armado();
+    const pasos = [negra, roja, blanca, negra].flatMap((arriba) => [jean, beige].map((abajo) => ({ arriba, abajo, calzado: zapas })));
+    for (const combinacion of pasos) uno = reducirArmado(uno, { tipo: 'mezcla', combinacion }, filas);
+    expect(uno.vistas).toHaveLength(SIN_REPETIR + 1);
+    expect(new Set(uno.vistas).size).toBe(SIN_REPETIR + 1);
+    expect(uno.vistas.at(-1)).toBe(claveDeCombinacion(pasos.at(-1)!));
+  });
+
+  it('se apaga con las tres fijas, o si en las libres no hay otra cosa', () => {
+    expect(sePuedeMezclar([], filas)).toBe(true);
+    expect(sePuedeMezclar(['arriba', 'abajo', 'calzado'], filas)).toBe(false);
+    const una = filasDeRopa([blanca, jean], 'masculino');
+    expect(sePuedeMezclar([], una)).toBe(false); // sin calzado cargado, en esa fila solo está "Sin calzado"
+    const conCalzado = filasDeRopa([blanca, jean, zapas], 'masculino');
+    expect(sePuedeMezclar([], conCalzado)).toBe(true);
+    expect(sePuedeMezclar(['calzado'], conCalzado)).toBe(false);
+  });
+});
+
+it('el candado fija y suelta', () => {
+  const fijada = reducirArmado(armado(), { tipo: 'candado', fila: 'calzado' }, filas);
+  expect(fijada.fijas).toEqual(['calzado']);
+  expect(reducirArmado(fijada, { tipo: 'candado', fila: 'calzado' }, filas).fijas).toEqual([]);
+});
+
+describe('cuando cambia el placard', () => {
+  it('si no falta nada elegido, queda igual', () => {
+    const uno = armado();
+    expect(ponerAlDia(uno, filasDeRopa([prenda('nueva', 'arriba', '#26262B', 'Negro'), ...placard], 'masculino'))).toBe(uno);
+  });
+
+  it('la prenda borrada se reemplaza y su fila se suelta; las demás siguen fijas', () => {
+    const sinBlanca = filasDeRopa(placard.filter((item) => item !== blanca), 'masculino');
+    const uno = ponerAlDia(armado({ fijas: ['arriba', 'abajo'] }), sinBlanca);
+    expect(ids(uno, sinBlanca)).toEqual([roja.id, jean.id, zapas.id]);
+    expect(uno.fijas).toEqual(['abajo']);
+  });
+
+  it('el calzado borrado queda "Sin calzado"', () => {
+    const sinZapas = filasDeRopa(placard.filter((item) => item !== zapas), 'masculino');
+    expect(ids(ponerAlDia(armado(), sinZapas), sinZapas)).toEqual([blanca.id, jean.id]);
+  });
+});
+
+describe('empezar uno nuevo', () => {
+  it('abre con una idea que combina, con calzado si hay', () => {
+    const combinacion = combinacionDe(empezarNuevo(filas, { random }).eleccion, filas);
+    expect(leerCombinacion(combinacion).aviso).toBeNull();
+    expect(combinacion.calzado).not.toBeNull();
+  });
+
+  it('sin calzado cargado, y con una sola prenda por fila', () => {
+    const una = filasDeRopa([blanca, jean], 'masculino');
+    expect(ids(empezarNuevo(una, { random }), una)).toEqual([blanca.id, jean.id]);
+    const conCalzado = filasDeRopa([blanca, jean, zapas], 'masculino');
+    expect(ids(empezarNuevo(conCalzado, { random }), conCalzado)).toEqual([blanca.id, jean.id, zapas.id]);
+  });
+
+  it('necesita una de arriba y una de abajo', () => {
+    expect(sePuedeArmar(filas)).toBe(true);
+    expect(sePuedeArmar(filasDeRopa([blanca, zapas], 'masculino'))).toBe(false);
+    expect(sePuedeArmar(filasDeRopa([], null))).toBe(false);
+  });
+});
+
+describe('editar uno propio', () => {
+  const propio = (garmentIds: string[], title?: string): SavedOutfit => ({
+    id: 'propio-1',
+    garmentIds,
+    styleId: null,
+    propioDesde: '2026-12-31T12:00:00.000Z',
+    ...(title ? { title } : {}),
+  });
+
+  it('abre con sus prendas, con o sin calzado', () => {
+    expect(ids(empezarDePropio(propio([roja.id, beige.id, rojas.id]), filas, { random }))).toEqual([roja.id, beige.id, rojas.id]);
+    expect(ids(empezarDePropio(propio([roja.id, beige.id]), filas, { random }))).toEqual([roja.id, beige.id]);
+  });
+
+  it('si se borró una, arranca con las que quedan', () => {
+    const [, abajo, calzado] = ids(empezarDePropio(propio(['borrada', jean.id, zapas.id]), filas, { random }));
+    expect([abajo, calzado]).toEqual([jean.id, zapas.id]);
+    expect(ids(empezarDePropio(propio([roja.id, beige.id, 'borradas']), filas, { random }))).toEqual([roja.id, beige.id]);
+  });
+
+  it('una prenda que cambió de categoría aparece en su fila nueva', () => {
+    const otras = filasDeRopa([blanca, { ...roja, category: 'abajo' }, zapas], 'masculino');
+    expect(ids(empezarDePropio(propio([roja.id, jean.id]), otras, { random }), otras)).toEqual([blanca.id, roja.id]);
+  });
+
+  it('conserva el nombre que eligió la persona; el que puso la app sigue al título', () => {
+    expect(empezarDePropio(propio([roja.id, beige.id, rojas.id], 'Cumple de Juli'), filas).nombre).toBe('Cumple de Juli');
+    expect(empezarDePropio(propio([roja.id, beige.id, rojas.id], 'Rojo de arriba a abajo'), filas).nombre).toBeNull();
+  });
+});
+
+describe('el nombre', () => {
+  const TITULO = 'Rojo de arriba a abajo';
+
+  it('sigue al título hasta que la persona lo toca', () => {
+    expect(nombreALaVista(armado(), TITULO)).toBe(TITULO);
+    const suyo = reducirArmado(armado(), { tipo: 'nombre', nombre: 'Para el sábado' }, filas);
+    expect(nombreALaVista(suyo, TITULO)).toBe('Para el sábado');
+    expect(nombreParaGuardar(suyo, TITULO)).toBe('Para el sábado');
+  });
+
+  it('mientras lo borra se ve vacío, pero no se guarda sin nombre', () => {
+    const vacio = armado({ nombre: '  ' });
+    expect(nombreALaVista(vacio, TITULO)).toBe('  ');
+    expect(nombreParaGuardar(vacio, TITULO)).toBe(TITULO);
+  });
+
+  it('no deja pasar las 40 letras, y deja escribir el espacio entre dos palabras', () => {
+    expect(nombreMientrasSeEscribe('Para ')).toBe('Para ');
+    expect(nombreMientrasSeEscribe('a'.repeat(41))).toBe('a'.repeat(40));
+  });
+});

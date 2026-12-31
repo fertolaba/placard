@@ -6,6 +6,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, useWindowDimensions, Vi
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { PrendaDeFoto } from '../../domain/entities/PrendaDeFoto';
+import { guardadoConEstasPrendas } from '../../domain/services/outfitsPropios';
 import { fotoMasCercana } from '../../domain/services/recrearLook';
 import { BarraDeAtras } from '../components/BarraDeAtras';
 import { FotoDelLook } from '../components/looks/FotoDelLook';
@@ -79,7 +80,7 @@ function VersionAbierta({ id, clave, nombreDeRuta }: { id: string; clave: string
 
   const guardados = useSavedOutfits();
   const paraGuardar = useMemo(() => look && lookParaGuardar(look, nombre), [look, nombre]);
-  const guardado = paraGuardar !== null && guardados.some((outfit) => outfit.id === paraGuardar.id);
+  const guardado = paraGuardar !== null && guardadoConEstasPrendas(guardados, paraGuardar.garmentIds) !== null;
 
   const { aviso, avisar } = useAviso();
   const [cambiando, setCambiando] = useState<number | null>(null); // el lugar de la prenda, con la hoja abierta
@@ -130,7 +131,7 @@ function VersionAbierta({ id, clave, nombreDeRuta }: { id: string; clave: string
   const guardar = async () => {
     if (!paraGuardar) return;
     // toggle lo quitaría. Se mira en el momento: dos toques seguidos llegan antes de que la pantalla se dibuje de nuevo.
-    if (savedOutfitsSnapshot().some((outfit) => outfit.id === paraGuardar.id)) return avisar(ALREADY_SAVED_MESSAGE);
+    if (guardadoConEstasPrendas(savedOutfitsSnapshot(), paraGuardar.garmentIds)) return avisar(ALREADY_SAVED_MESSAGE);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
     avisar((await toggleSavedOutfit(paraGuardar)) ? LOOK_GUARDADO : SAVE_ERROR_MESSAGE);
   };

@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Outfit } from '../../domain/entities/Outfit';
 import type { SavedOutfit } from '../../domain/entities/SavedOutfit';
 import { STYLE_IDS, type StyleId } from '../../domain/entities/StyleReference';
+import { guardadoConEstasPrendas, propioConEstasPrendas } from '../../domain/services/outfitsPropios';
 import { garmentsForReferente } from '../../domain/services/referenteFit';
 import { OutfitExplanationModal } from '../components/OutfitExplanationModal';
 import { OutfitDeck, type DeckDecision } from '../components/outfits/OutfitDeck';
@@ -146,12 +147,12 @@ export function OutfitsScreen() {
         outfits.findIndex((item) => item.id === outfit.id),
       );
       setUndo(null); // cualquier decisión nueva cierra el "Deshacer" anterior
-      void saveDeckDecision(outfit, decision, (id) => savedIds.has(id), toggleSavedOutfit).then((result) => {
+      void saveDeckDecision(outfit, decision, (garmentIds) => guardadoConEstasPrendas(saved, garmentIds) !== null, toggleSavedOutfit).then((result) => {
         if (result === 'failed') setNotice(SAVE_ERROR_MESSAGE);
         if (result === 'already') setNotice(ALREADY_SAVED_MESSAGE);
       });
     },
-    [outfits, savedIds],
+    [outfits, saved],
   );
   const advance = useCallback(() => {
     setDeckIndex((index) => index + 1);
@@ -177,10 +178,13 @@ export function OutfitsScreen() {
 
   const toggleVariant = useCallback(
     (outfit: SavedOutfit) => {
-      if (!savedIds.has(outfit.id)) saveHaptic();
+      if (!savedIds.has(outfit.id)) {
+        if (propioConEstasPrendas(saved, outfit.garmentIds)) return setNotice(ALREADY_SAVED_MESSAGE);
+        saveHaptic();
+      }
       void toggleSavedOutfit(outfit).then(reportSave);
     },
-    [savedIds, reportSave],
+    [saved, savedIds, reportSave],
   );
 
   const ideaNumber = Math.min(deckIndex + 1, outfits.length);

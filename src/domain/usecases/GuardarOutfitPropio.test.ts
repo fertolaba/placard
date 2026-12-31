@@ -1,0 +1,91 @@
+import type { SavedOutfit } from '../entities/SavedOutfit';
+import { GuardarOutfitPropio } from './GuardarOutfitPropio';
+
+const ANTES = '2026-12-01T10:00:00.000Z';
+const AHORA = '2026-12-31T12:00:00.000Z';
+
+const delMazo: SavedOutfit = { id: 'remera-jean', garmentIds: ['remera', 'jean'], styleId: null, title: 'Base neutra' };
+const deFoto: SavedOutfit = { id: 'f', garmentIds: ['campera', 'remera', 'jean'], styleId: null, referente: 'Central Cee' };
+const variante: SavedOutfit = { id: 'v', garmentIds: ['camisa', 'jean', 'zapas'], styleId: 'old-money' };
+const propio: SavedOutfit = { id: 'propio-1', garmentIds: ['buzo', 'jean'], styleId: null, title: 'Mío', propioDesde: ANTES };
+
+function preparar(lista: SavedOutfit[]) {
+  const repository = { getAll: jest.fn(async () => [...lista]), setAll: jest.fn(async (_: SavedOutfit[]) => undefined) };
+  const guardar = new GuardarOutfitPropio(repository, () => 'uuid', () => new Date(AHORA));
+  return { guardar, escrito: () => repository.setAll.mock.calls.map(([outfits]) => outfits) };
+}
+
+it('uno nuevo va primero, y los que ya estaban quedan igual', async () => {
+  const viejos = [delMazo, deFoto, variante, propio];
+  const { guardar, escrito } = preparar(viejos);
+  const { estado, outfit, lista } = await guardar.execute({ garmentIds: ['buzo', 'bermuda', 'zapas'], nombre: ' Para  el sábado ' });
+  expect(estado).toBe('guardado');
+  expect(outfit).toEqual({
+    id: 'propio-uuid',
+    garmentIds: ['buzo', 'bermuda', 'zapas'],
+    styleId: null,
+    title: 'Para el sábado',
+    propioDesde: AHORA,
+  });
+  expect(lista).toEqual([outfit, ...viejos]);
+  expect(escrito()).toEqual([lista]);
+  expect(JSON.stringify(escrito()[0].slice(1))).toBe(JSON.stringify(viejos)); // byte a byte
+});
+
+it('editar cambia ese, en su lugar y con el mismo id; al cambiar las prendas renueva la fecha', async () => {
+  const { guardar, escrito } = preparar([delMazo, propio, variante]);
+  const { estado, outfit } = await guardar.execute({ id: 'propio-1', garmentIds: ['buzo', 'bermuda'], nombre: 'Otro' });
+  expect(estado).toBe('guardado');
+  expect(outfit).toEqual({ id: 'propio-1', garmentIds: ['buzo', 'bermuda'], styleId: null, title: 'Otro', propioDesde: AHORA });
+  expect(escrito()).toEqual([[delMazo, outfit, variante]]);
+});
+
+it('cambiarle solo el nombre conserva la fecha, aunque una variante tenga las mismas prendas', async () => {
+  const igual = { ...variante, garmentIds: propio.garmentIds };
+  const { guardar, escrito } = preparar([igual, propio]);
+  const { estado } = await guardar.execute({ id: 'propio-1', garmentIds: ['jean', 'buzo'], nombre: 'Otro' });
+  expect(estado).toBe('guardado');
+  expect(escrito()).toEqual([[igual, { ...propio, garmentIds: ['jean', 'buzo'], title: 'Otro' }]]);
+});
+
+it.each([
+  ['del mazo, en otro orden', delMazo, ['jean', 'remera']],
+  ['de una variante', variante, ['zapas', 'camisa', 'jean']],
+  ['propio', propio, ['jean', 'buzo']],
+])('si ya hay uno %s, devuelve ese y no escribe', async (_, existente, garmentIds) => {
+  const { guardar, escrito } = preparar([delMazo, variante, propio]);
+  expect(await guardar.execute({ garmentIds, nombre: 'Nuevo' })).toMatchObject({ estado: 'ya-estaba', outfit: existente });
+  expect(escrito()).toEqual([]);
+});
+
+it('editar hasta llegar a otro que ya está tampoco escribe', async () => {
+  const { guardar, escrito } = preparar([propio, delMazo]);
+  expect(await guardar.execute({ id: 'propio-1', garmentIds: ['remera', 'jean'], nombre: 'Mío' })).toMatchObject({ estado: 'ya-estaba', outfit: delMazo });
+  expect(escrito()).toEqual([]);
+});
+
+it('si borraron el que se editaba, se guarda como nuevo', async () => {
+  const { guardar, escrito } = preparar([delMazo]);
+  const { estado, outfit } = await guardar.execute({ id: 'propio-1', garmentIds: propio.garmentIds, nombre: 'Mío' });
+  expect(estado).toBe('guardado');
+  expect(outfit).toEqual({ ...propio, id: 'propio-uuid', propioDesde: AHORA });
+  expect(escrito()).toEqual([[outfit, delMazo]]);
+});
+
+it('nunca pisa uno que no armó la persona', async () => {
+  const { guardar, escrito } = preparar([delMazo]);
+  const { outfit } = await guardar.execute({ id: delMazo.id, garmentIds: ['buzo', 'jean'], nombre: 'Mío' });
+  expect(outfit.id).toBe('propio-uuid');
+  expect(escrito()).toEqual([[outfit, delMazo]]);
+});
+
+it('sin nombre, el que se edita conserva el suyo y uno nuevo queda sin título', async () => {
+  const { guardar } = preparar([propio]);
+  expect((await guardar.execute({ id: 'propio-1', garmentIds: ['buzo', 'bermuda'], nombre: '  ' })).outfit.title).toBe('Mío');
+  expect((await guardar.execute({ garmentIds: ['camisa', 'bermuda'], nombre: '  ' })).outfit).not.toHaveProperty('title');
+});
+
+it('si no se puede escribir, el error llega a quien lo pidió', async () => {
+  const guardar = new GuardarOutfitPropio({ getAll: async () => [], setAll: async () => Promise.reject(new Error('disco lleno')) }, () => 'uuid');
+  await expect(guardar.execute({ garmentIds: ['buzo', 'jean'], nombre: 'Mío' })).rejects.toThrow('disco lleno');
+});

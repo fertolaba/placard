@@ -26,7 +26,14 @@ export interface ThemeTokens {
   photoSurface: string; // zona de fotos de la carta del mazo y de las tarjetas de estilo: cálida, apenas distinta de card
   photoCell: string; // cada celda del collage de Guardados: el fondo claro de las tarjetas de Pilchapp (card de día)
   photoCellDash: string; // punteado de la silueta de una prenda sin foto sobre photoCell
+  // "Armá tu outfit": el lienzo es claro en los dos modos, así que lo que va encima tampoco cambia.
+  lienzo: string; // casi blanco: en Android 9 o menos las fotos no se funden, y el rectángulo blanco apenas se nota
+  lienzoTexto: string;
+  lienzoSub: string; // "Sin calzado", el candado abierto y los punteados
+  lienzoLinea: string; // bordes suaves: no llega a 3:1, no alcanza para algo que haya que ver
 }
+
+const LIENZO = { lienzo: '#FFFBF6', lienzoTexto: '#2B1810', lienzoSub: '#6E5446', lienzoLinea: '#DDC4AA' } as const;
 
 export const NIGHT_TOKENS: ThemeTokens = {
   body: '#1A1210',
@@ -51,6 +58,7 @@ export const NIGHT_TOKENS: ThemeTokens = {
   photoSurface: '#382820', // apenas más clara que card
   photoCell: '#FFFFFF', // claro también de noche: la foto se ve como en Pilchapp de día
   photoCellDash: '#7A6455',
+  ...LIENZO,
 };
 
 export const DAY_TOKENS: ThemeTokens = {
@@ -76,6 +84,7 @@ export const DAY_TOKENS: ThemeTokens = {
   photoSurface: '#F7EDE1', // card ya es blanco: un crema apenas más cálido, para que la zona de fotos se distinga
   photoCell: '#FFFFFF', // = card
   photoCellDash: '#7A6455', // = sub2
+  ...LIENZO,
 };
 
 /** Los tokens más los nombres que ya usaban las pantallas, todos derivados de los tokens. */

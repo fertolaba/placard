@@ -13,15 +13,17 @@ export function savedFromDeck(outfit: Outfit): SavedOutfit {
 
 /**
  * Lo que pasa al decidir una carta (corazón o deslizar a la derecha = 'save'). Si ya estaba guardada no la quita:
- * el mazo solo agrega. `save` es la escritura (devuelve false si falló).
+ * el mazo solo agrega. `isSaved` mira la combinación y no el id: una armada a mano tiene otro. `save` es la escritura
+ * (devuelve false si falló).
  */
 export async function saveDeckDecision(
   outfit: Outfit,
   decision: 'save' | 'skip',
-  isSaved: (id: string) => boolean,
+  isSaved: (garmentIds: readonly string[]) => boolean,
   save: (outfit: SavedOutfit) => Promise<boolean>,
 ): Promise<DeckSaveResult> {
   if (decision !== 'save') return 'skipped';
-  if (isSaved(outfit.id)) return 'already';
-  return (await save(savedFromDeck(outfit))) ? 'saved' : 'failed';
+  const toSave = savedFromDeck(outfit);
+  if (isSaved(toSave.garmentIds)) return 'already';
+  return (await save(toSave)) ? 'saved' : 'failed';
 }

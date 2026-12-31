@@ -12,7 +12,9 @@ export function parseSavedOutfits(text: string | null): SavedOutfit[] {
       const styleId = STYLE_IDS.find((id) => id === item.styleId) ?? null;
       const title = typeof item.title === 'string' ? { title: item.title } : {};
       const referente = typeof item.referente === 'string' ? { referente: item.referente } : {};
-      return [{ id: item.id, garmentIds: item.garmentIds.filter((id) => typeof id === 'string'), styleId, ...title, ...referente }];
+      const propioDesde = typeof item.propioDesde === 'string' ? { propioDesde: item.propioDesde } : {};
+      const garmentIds = item.garmentIds.filter((id) => typeof id === 'string');
+      return [{ id: item.id, garmentIds, styleId, ...title, ...referente, ...propioDesde }];
     });
   } catch {
     return [];

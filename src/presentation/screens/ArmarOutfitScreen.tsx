@@ -1,0 +1,260 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useRef, useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { estaEnBlanco, HojaDeGuardar } from '../components/armar/HojaDeGuardar';
+import { LienzoDeOutfit } from '../components/armar/LienzoDeOutfit';
+import { ALTO_DEL_TEXTO, altoDelLienzo, SEPARACION } from '../components/armar/medidasDelLienzo';
+import { vibrarSuave } from '../components/armar/vibracion';
+import { BarraDeAtras } from '../components/BarraDeAtras';
+import { StateMessage } from '../components/StateMessage';
+import { Toast } from '../components/Toast';
+import { useAnuncioDeArmado } from '../hooks/useAnuncioDeArmado';
+import { useArmarOutfit } from '../hooks/useArmarOutfit';
+import { useAviso } from '../hooks/useAviso';
+import { nombreALaVista } from '../outfits/armado';
+import { SAVE_ERROR_MESSAGE } from '../outfits/deckSave';
+import { makeStyles } from '../theme/makeStyles';
+import { useTheme } from '../theme/ThemeProvider';
+
+const MAX_CONTENT_WIDTH = 480;
+const LADO = 16; // el lienzo no llega al borde: ahí empieza el gesto de volver del iPhone
+/** Lo que tarda en bajar la hoja: recién después se cambia de pantalla. */
+const HOJA_MS = 320;
+
+/** "Armá tu outfit": la persona combina a mano sus prendas. Con `id`, edita uno propio. */
+export function ArmarOutfitScreen() {
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  return <Armar key={id ?? ''} propioId={id ? id : null} />;
+}
+
+function Armar({ propioId }: { propioId: string | null }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const { width, fontScale } = useWindowDimensions();
+  const reducedMotion = useReducedMotion();
+  const { pantalla, mezclas, puedeMezclar, reintentar, elegir, alternarCandado, nombrar, otraIdea, guardar } = useArmarOutfit(propioId);
+
+  const [altoLibre, setAltoLibre] = useState(0); // 0 = todavía no se midió
+  const [hoja, setHoja] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saliendo, setSaliendo] = useState(false);
+  const enCurso = useRef(false); // dos toques seguidos llegan antes de que el botón se dibuje apagado
+  const { aviso, avisar } = useAviso();
+
+  const listo = pantalla.fase === 'listo' ? pantalla : null;
+  const prendas = listo ? [listo.combinacion.arriba.name, listo.combinacion.abajo.name, listo.combinacion.calzado?.name ?? 'Sin calzado'].join(', ') : '';
+  const dicho = listo && (listo.lectura.aviso ? `${listo.lectura.titulo}. ${listo.lectura.aviso}` : listo.lectura.titulo);
+  useAnuncioDeArmado(dicho, prendas, mezclas);
+
+  const volver = () => (router.canGoBack() ? router.back() : router.replace('/guardados'));
+  const agregarPrenda = () => router.push('/add-garment'); // al guardarla, el placard se vuelve a leer y la pantalla cambia sola
+
+  const mezclar = () => {
+    if (otraIdea()) vibrarSuave(); // una sola para las tres filas
+    else avisar('Con lo que fijaste no hay otra combinación.');
+  };
+
+  const cerrarHoja = () => {
+    setHoja(false);
+    setError(null);
+    if (listo?.armado.nombre != null && estaEnBlanco(listo.armado.nombre)) nombrar(null);
+  };
+
+  const guardarOutfit = async () => {
+    if (enCurso.current) return;
+    enCurso.current = true;
+    setGuardando(true);
+    setError(null);
+    const resultado = await guardar();
+    setGuardando(false);
+    if (resultado.estado === 'error') {
+      enCurso.current = false;
+      setError(SAVE_ERROR_MESSAGE);
+      return;
+    }
+    const { estado, outfit } = resultado;
+    setSaliendo(true);
+    setHoja(false);
+    setTimeout(
+      () => router.dismissTo({ pathname: '/guardados', params: estado === 'guardado' ? { guardado: outfit.id } : { abrir: outfit.id } }),
+      reducedMotion ? 0 : HOJA_MS,
+    );
+  };
+
+  const barra = (
+    <BarraDeAtras onAtras={volver}>
+      <Text style={styles.encabezado} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.4}>
+        Armá tu outfit
+      </Text>
+    </BarraDeAtras>
+  );
+
+  if (!listo) {
+    return (
+      <View style={styles.screen}>
+        {barra}
+        {pantalla.fase === 'cargando' ? <ActivityIndicator style={styles.loader} color={colors.link} accessibilityLabel="Cargando tu ropa" /> : null}
+        {pantalla.fase === 'falla' ? (
+          <StateMessage
+            title="No pudimos cargar tu ropa"
+            detail="Revisá tu conexión a internet y probá de nuevo."
+            actionLabel="Reintentar"
+            onAction={reintentar}
+          />
+        ) : null}
+        {pantalla.fase === 'faltan-prendas' ? (
+          <StateMessage
+            title="Cargá una prenda de arriba y una de abajo para armar tu primer outfit"
+            actionLabel="Agregar una prenda"
+            onAction={agregarPrenda}
+          />
+        ) : null}
+        {pantalla.fase === 'no-esta' ? (
+          <StateMessage title="Ese outfit ya no está en Guardados" actionLabel="Volver" onAction={volver} />
+        ) : null}
+      </View>
+    );
+  }
+
+  const { filas, armado, combinacion, lectura } = listo;
+  const repetido = saliendo ? null : listo.repetido; // recién guardado, ya es uno de los guardados
+  const ancho = Math.min(width, MAX_CONTENT_WIDTH) - LADO * 2;
+
+  return (
+    <View style={styles.screen}>
+      {barra}
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.contenido}
+        alwaysBounceVertical={false}
+        showsVerticalScrollIndicator={false}
+        onLayout={({ nativeEvent }) => setAltoLibre(Math.floor(nativeEvent.layout.height))}
+      >
+        {altoLibre > 0 ? (
+          <>
+            <LienzoDeOutfit
+              filas={filas}
+              armado={armado}
+              mezclas={mezclas}
+              ancho={ancho}
+              alto={altoDelLienzo(altoLibre, fontScale)}
+              onElegir={elegir}
+              onCandado={alternarCandado}
+            />
+            {/* En iPhone lo dice useAnuncioDeArmado. */}
+            <View
+              style={[styles.texto, { minHeight: ALTO_DEL_TEXTO * fontScale }]}
+              accessibilityLiveRegion={Platform.OS === 'ios' ? undefined : 'polite'}
+            >
+              <Text style={styles.titulo}>{lectura.titulo}</Text>
+              <Text style={styles.detalle}>{lectura.detalle}</Text>
+              {lectura.aviso ? <Text style={styles.aviso}>{lectura.aviso}</Text> : null}
+            </View>
+          </>
+        ) : null}
+      </ScrollView>
+
+      <View style={[styles.pie, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <Pressable
+          onPress={mezclar}
+          disabled={!puedeMezclar}
+          accessibilityRole="button"
+          accessibilityLabel="Mezclar"
+          accessibilityHint={puedeMezclar ? 'Cambia las prendas que no fijaste' : undefined}
+          accessibilityState={{ disabled: !puedeMezclar }}
+          style={({ pressed }) => [styles.mezclar, !puedeMezclar && styles.apagado, pressed && styles.apretado]}
+        >
+          <Ionicons name="shuffle" size={22} color={colors.link} />
+          <Text style={styles.mezclarTexto} maxFontSizeMultiplier={MAX_ESCALA}>
+            Mezclar
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={() => (repetido ? router.dismissTo({ pathname: '/guardados', params: { abrir: repetido.id } }) : setHoja(true))}
+          accessibilityRole="button"
+          accessibilityHint={repetido ? 'Lo abre en Guardados' : undefined}
+          style={({ pressed }) => [styles.guardar, repetido && styles.yaEsta, pressed && styles.apretado]}
+        >
+          {repetido ? <Ionicons name="checkmark" size={18} color={colors.link} /> : null}
+          <Text style={[styles.guardarTexto, repetido && styles.yaEstaTexto]} maxFontSizeMultiplier={MAX_ESCALA}>
+            {repetido ? 'Ya lo tenés guardado' : 'Guardar'}
+          </Text>
+        </Pressable>
+      </View>
+
+      <HojaDeGuardar
+        visible={hoja}
+        editando={propioId !== null}
+        combinacion={combinacion}
+        nombre={nombreALaVista(armado, lectura.titulo)}
+        nombreDeLaApp={armado.nombre === null}
+        guardando={guardando}
+        error={error}
+        onNombre={nombrar}
+        onGuardar={() => void guardarOutfit()}
+        onCerrar={cerrarHoja}
+      />
+      {aviso ? <Toast key={aviso.vez} message={aviso.texto} placement="top" /> : null}
+    </View>
+  );
+}
+
+const MAX_ESCALA = 1.6; // más grande, los botones le sacarían lugar al lienzo en un iPhone chico
+const BOTON = 50;
+const ANCHO_DE_ATRAS = 75; // para que el título quede en el medio de la pantalla
+
+const useStyles = makeStyles((colors) => ({
+  screen: { flex: 1, backgroundColor: colors.background },
+  loader: { marginTop: 40 },
+  encabezado: { flex: 1, fontSize: 17, fontWeight: '700', color: colors.text, textAlign: 'center', paddingRight: ANCHO_DE_ATRAS },
+  scroll: { flex: 1 },
+  contenido: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center', paddingHorizontal: LADO, paddingTop: SEPARACION / 2 },
+  texto: { marginTop: SEPARACION, marginBottom: SEPARACION / 2 },
+  titulo: { fontSize: 22, lineHeight: 28, fontWeight: '700', color: colors.text },
+  detalle: { fontSize: 15, lineHeight: 20, color: colors.textMuted, marginTop: 2 },
+  aviso: { fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.link, marginTop: 2 },
+  pie: {
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: LADO,
+    paddingTop: 8,
+  },
+  mezclar: {
+    minHeight: BOTON,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 16,
+    borderRadius: 16,
+    backgroundColor: colors.primaryFill,
+  },
+  mezclarTexto: { fontSize: 17, fontWeight: '600', color: colors.link },
+  apagado: { opacity: 0.4 },
+  apretado: { opacity: 0.7 },
+  guardar: {
+    flex: 1,
+    minHeight: BOTON,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    backgroundColor: colors.primary,
+  },
+  guardarTexto: { flexShrink: 1, fontSize: 17, fontWeight: '600', color: colors.onPrimary, textAlign: 'center' },
+  yaEsta: { backgroundColor: colors.primaryFill },
+  yaEstaTexto: { fontSize: 15, color: colors.link },
+}));

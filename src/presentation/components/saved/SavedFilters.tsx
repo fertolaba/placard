@@ -1,16 +1,19 @@
-import { memo, useEffect } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { memo, useEffect, useRef } from 'react';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import type { SavedFilter } from '../../outfits/savedOutfitView';
 import { useOutfitsTheme } from '../../outfits/outfitsTheme';
+import { FILTER_GAP, FILTER_PADDING, filterOffset, filterRow, MAX_ROW_WIDTH } from './filterRow';
 
 // Arranca rápido y frena suave sin pasarse del destino (antes era un spring sub-amortiguado que rebotaba).
 const GROW_TIMING = { duration: 250, easing: Easing.out(Easing.cubic) };
 const SELECTED_SHADOW = '0px 8px 18px rgba(200,67,43,0.35)';
+const SHADOW_ROOM = 12;
 
 const FILTERS: { value: SavedFilter; label: string; icon: string }[] = [
   { value: 'todos', label: 'Todos', icon: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z' },
+  { value: 'tuyos', label: 'Tuyos', icon: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3' },
   { value: 'color', label: 'Por color', icon: 'M9 4a5 5 0 1 0 0 10a5 5 0 1 0 0-10zM15 10a5 5 0 1 0 0 10a5 5 0 1 0 0-10z' },
   { value: 'estilo', label: 'Por estilo', icon: 'M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z' },
 ];
@@ -94,17 +97,39 @@ interface Props {
 }
 
 export const SavedFilters = memo(function SavedFilters({ value, counts, onChange }: Props) {
+  const { reducedMotion } = useOutfitsTheme();
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+  const scrollRef = useRef<ScrollViewInstance>(null);
+
+  const { rowWidth, blockWidth } = filterRow(windowWidth, fontScale, FILTERS.length);
+  const viewport = Math.min(windowWidth, MAX_ROW_WIDTH);
+  // El elegido queda a la vista entero, con un pedazo del de al lado, para que se note que hay más.
+  const offset = filterOffset(FILTERS.findIndex((filter) => filter.value === value), blockWidth, rowWidth, viewport);
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ x: offset, animated: !reducedMotion });
+  }, [offset, reducedMotion]);
+
   return (
-    <View style={styles.row}>
-      {FILTERS.map((filter) => (
-        <FilterBlock key={filter.value} {...filter} count={counts[filter.value]} selected={value === filter.value} onSelect={onChange} />
-      ))}
-    </View>
+    <ScrollView
+      ref={scrollRef}
+      horizontal
+      scrollEnabled={rowWidth > viewport}
+      showsHorizontalScrollIndicator={false}
+      style={styles.scroll}
+    >
+      <View style={[styles.row, { width: rowWidth }]}>
+        {FILTERS.map((filter) => (
+          <FilterBlock key={filter.value} {...filter} count={counts[filter.value]} selected={value === filter.value} onSelect={onChange} />
+        ))}
+      </View>
+    </ScrollView>
   );
 });
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', gap: 8, paddingHorizontal: 20, paddingTop: 4, paddingBottom: 16 },
+  // El margen negativo deja lugar para la sombra del elegido, que si no se cortaría, sin correr lo que sigue.
+  scroll: { flexGrow: 0, marginBottom: -SHADOW_ROOM },
+  row: { flexDirection: 'row', gap: FILTER_GAP, paddingHorizontal: FILTER_PADDING, paddingTop: 4, paddingBottom: 16 + SHADOW_ROOM },
   onTop: { zIndex: 1 },
   block: { height: 64, borderRadius: 20, borderWidth: 1, paddingHorizontal: 12, justifyContent: 'center', gap: 2 },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

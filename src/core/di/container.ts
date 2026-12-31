@@ -29,6 +29,8 @@ import { AsyncStorageSeasonPreferenceRepository } from '../../data/repositories/
 import { AsyncStorageThemePreferenceRepository } from '@/domain/repositories/AsyncStorageThemePreferenceRepository';
 import { createColorDetector } from '../../data/color/createColorDetector';
 import { createBackgroundRemover } from '../../data/imaging/createBackgroundRemover';
+import { createDetectorDeFondo } from '../../data/imaging/createDetectorDeFondo';
+import { DetectorDeFondoConMemoria } from '../../data/imaging/DetectorDeFondoConMemoria';
 import { createPhotoStorage } from '../../data/photos/createPhotoStorage';
 import { HttpClient } from '../../data/http/HttpClient';
 import type { AuthRepository, CurrentUserId } from '../../domain/repositories/AuthRepository';
@@ -50,6 +52,7 @@ import { DeleteGarment } from '../../domain/usecases/DeleteGarment';
 import { GetFavoriteStyles, SetFavoriteStyles } from '../../domain/usecases/FavoriteStyles';
 import { GetSavedOutfits } from '../../domain/usecases/GetSavedOutfits';
 import { ToggleSavedOutfit } from '../../domain/usecases/ToggleSavedOutfit';
+import { GuardarOutfitPropio } from '../../domain/usecases/GuardarOutfitPropio';
 import { AgregarFotoPropia, GetFotosPropias, QuitarFotoPropia } from '../../domain/usecases/FotosPropias';
 import { DetectGarmentColor } from '../../domain/usecases/DetectGarmentColor';
 import { GetArtistas } from '../../domain/usecases/GetArtistas';
@@ -211,7 +214,8 @@ export const container = {
   ),
   sePuedeGuardarDetalle: new SePuedeGuardarDetalle(garmentRepository),
   removeGarmentBackground: new RemoveGarmentBackground(createBackgroundRemover(env.bgRemoverUrl)),
-  suggestOutfits: new SuggestOutfits(garmentRepository, outfitFeedbackRepository),
+  detectorDeFondo: new DetectorDeFondoConMemoria(createDetectorDeFondo(), currentUserId),
+  suggestOutfits: new SuggestOutfits(garmentRepository, outfitFeedbackRepository, undefined, savedOutfitRepository),
   recordOutfitFeedback: new RecordOutfitFeedback(outfitFeedbackRepository),
   removeOutfitFeedback: new RemoveOutfitFeedback(outfitFeedbackRepository),
   newEventId: newUuid,
@@ -257,6 +261,7 @@ export const container = {
   clearSessionData: new ClearSessionData(sessionCaches),
   getSavedOutfits: new GetSavedOutfits(savedOutfitRepository),
   toggleSavedOutfit: new ToggleSavedOutfit(savedOutfitRepository),
+  guardarOutfitPropio: new GuardarOutfitPropio(savedOutfitRepository, newUuid),
   getFavoriteStyles: new GetFavoriteStyles(favoriteStylesRepository),
   setFavoriteStyles: new SetFavoriteStyles(favoriteStylesRepository),
   deleteAccount: new DeleteAccount(authRepository, new AsyncStorageAccountLocalData(currentUserId, () => setProfilePhoto.execute(null))),

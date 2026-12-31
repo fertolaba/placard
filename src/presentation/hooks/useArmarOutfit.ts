@@ -1,0 +1,171 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { container } from '../../core/di/container';
+import type { SavedOutfit } from '../../domain/entities/SavedOutfit';
+import {
+  filasDeRopa,
+  leerCombinacion,
+  mezclar,
+  type Combinacion,
+  type Fila,
+  type FilasDeRopa,
+  type LecturaDeCombinacion,
+} from '../../domain/services/armarOutfit';
+import type { OutfitPreferences } from '../../domain/services/outfitPreferences';
+import { esPropio, guardadoConEstasPrendas } from '../../domain/services/outfitsPropios';
+import { useAuth } from '../auth/AuthProvider';
+import {
+  combinacionDe,
+  empezarDePropio,
+  empezarNuevo,
+  nombreParaGuardar,
+  ponerAlDia,
+  prendasDe,
+  reducirArmado,
+  sePuedeArmar,
+  sePuedeMezclar,
+  seRecuerda,
+  type AccionDeArmado,
+  type Armado,
+} from '../outfits/armado';
+import { escribirBorrador, leerBorrador, olvidarBorrador, useBorradorDeOutfit } from '../state/borradorDeOutfit';
+import { guardarOutfitPropio, useSavedOutfits, type ResultadoDeGuardar } from '../state/savedOutfits';
+import { useEsperaLarga } from './useEsperaLarga';
+import { useGarments } from './useGarments';
+
+/** Los guardados se leen del teléfono: si en este rato no aparece el que se quería editar, es que ya no está. */
+const ESPERA_AL_PROPIO_MS = 2500;
+
+interface Listo {
+  fase: 'listo';
+  filas: FilasDeRopa;
+  armado: Armado;
+  combinacion: Combinacion;
+  lectura: LecturaDeCombinacion;
+  repetido: SavedOutfit | null; // otro guardado que ya tiene justo estas prendas
+}
+/** 'no-esta' = el outfit que se quería editar ya no existe. */
+export type PantallaDeArmar = Listo | { fase: 'cargando' | 'falla' | 'no-esta' | 'faltan-prendas' };
+
+/** "Armá tu outfit": uno nuevo, o el propio que se edita. Lo que se va haciendo queda en el borrador de la sesión. */
+export function useArmarOutfit(propioId: string | null) {
+  const { user } = useAuth();
+  const cuenta = user?.id ?? null;
+  const sex = user?.sex ?? null;
+  const { garments, status, reload } = useGarments('todo');
+  const guardados = useSavedOutfits();
+  const borrador = useBorradorDeOutfit(cuenta, propioId);
+
+  const filas = useMemo(() => filasDeRopa(garments, sex), [garments, sex]);
+  // Si falla una relectura, se sigue con la ropa que ya estaba.
+  const hayPlacard = status === 'ready' || garments.length > 0;
+  const alcanza = hayPlacard && sePuedeArmar(filas);
+
+  const propio = propioId === null ? null : (guardados.find((outfit) => outfit.id === propioId && esPropio(outfit)) ?? null);
+  const buscandolo = propioId !== null && propio === null;
+  const noEsta = useEsperaLarga(buscandolo, ESPERA_AL_PROPIO_MS);
+
+  // Lo aprendido, para "Mezclar". No se espera: hasta que llega, mezcla sin eso.
+  const preferencias = useRef<OutfitPreferences | undefined>(undefined);
+  useEffect(() => {
+    let cancelled = false;
+    container.suggestOutfits
+      .preferencias()
+      .then((leidas) => {
+        if (!cancelled) preferencias.current = leidas;
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [cuenta]);
+
+  const empieza = alcanza && !buscandolo && borrador === null;
+  useEffect(() => {
+    if (!empieza) return;
+    const azar = { preferencias: preferencias.current };
+    escribirBorrador(cuenta, propioId, propio ? empezarDePropio(propio, filas, azar) : empezarNuevo(filas, azar));
+  }, [empieza, cuenta, propioId, propio, filas]);
+
+  // Lo guardado se olvida recién al salir: antes, la pantalla quedaría vacía al irse.
+  const guardado = useRef(false);
+  useEffect(() => {
+    guardado.current = false;
+    return () => {
+      if (guardado.current || !seRecuerda(leerBorrador(cuenta, propioId), propioId !== null)) olvidarBorrador(cuenta, propioId);
+    };
+  }, [cuenta, propioId]);
+
+  const armado = useMemo(() => (borrador && alcanza ? ponerAlDia(borrador, filas) : null), [borrador, alcanza, filas]);
+  const eleccion = armado?.eleccion ?? null;
+  const combinacion = useMemo(() => (eleccion && alcanza ? combinacionDe(eleccion, filas) : null), [eleccion, alcanza, filas]);
+  const lectura = useMemo(() => combinacion && leerCombinacion(combinacion), [combinacion]);
+  const repetido = useMemo(
+    () => combinacion && guardadoConEstasPrendas(guardados, prendasDe(combinacion), propioId ?? undefined),
+    [combinacion, guardados, propioId],
+  );
+
+  // Siempre sobre lo último, y no sobre lo que se dibujó: el freno de una fila puede llegar junto con otro toque.
+  const actuar = useCallback(
+    (accion: AccionDeArmado) => {
+      const actual = leerBorrador(cuenta, propioId);
+      if (actual && alcanza) escribirBorrador(cuenta, propioId, reducirArmado(ponerAlDia(actual, filas), accion, filas));
+    },
+    [cuenta, propioId, alcanza, filas],
+  );
+  const elegir = useCallback((fila: Fila, id: string | null) => actuar({ tipo: 'elegir', fila, id }), [actuar]);
+  const alternarCandado = useCallback((fila: Fila) => actuar({ tipo: 'candado', fila }), [actuar]);
+  const nombrar = useCallback((nombre: string | null) => actuar({ tipo: 'nombre', nombre }), [actuar]);
+
+  const [mezclas, setMezclas] = useState(0);
+  /** false = con lo que está fijo no hay otra combinación. */
+  const otraIdea = (): boolean => {
+    const actual = leerBorrador(cuenta, propioId);
+    if (!actual || !alcanza) return false;
+    const { eleccion: ahora, fijas, vistas } = ponerAlDia(actual, filas);
+    const idea = mezclar({
+      filas,
+      actual: combinacionDe(ahora, filas),
+      fijas: new Set(fijas),
+      ultimas: vistas,
+      preferencias: preferencias.current,
+    });
+    if (!idea) return false;
+    actuar({ tipo: 'mezcla', combinacion: idea });
+    setMezclas((van) => van + 1);
+    return true;
+  };
+
+  const guardar = async (): Promise<ResultadoDeGuardar> => {
+    if (!armado || !combinacion || !lectura) return { estado: 'error' };
+    const resultado = await guardarOutfitPropio({
+      ...(propioId === null ? {} : { id: propioId }),
+      garmentIds: prendasDe(combinacion),
+      nombre: nombreParaGuardar(armado, lectura.titulo),
+    });
+    if (resultado.estado === 'guardado') guardado.current = true;
+    return resultado;
+  };
+
+  const pantalla: PantallaDeArmar =
+    noEsta
+      ? { fase: 'no-esta' }
+      : status === 'error' && !hayPlacard
+        ? { fase: 'falla' }
+        : hayPlacard && !alcanza
+          ? { fase: 'faltan-prendas' }
+          : armado && combinacion && lectura && !buscandolo
+            ? { fase: 'listo', filas, armado, combinacion, lectura, repetido }
+            : { fase: 'cargando' };
+
+  return {
+    pantalla,
+    mezclas,
+    puedeMezclar: armado !== null && sePuedeMezclar(armado.fijas, filas),
+    reintentar: reload,
+    elegir,
+    alternarCandado,
+    nombrar,
+    otraIdea,
+    guardar,
+  };
+}

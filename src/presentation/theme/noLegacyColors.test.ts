@@ -60,6 +60,8 @@ const PAIRS: readonly [keyof Palette, keyof Palette][] = [
   ['textMuted', 'tabBar'],
   ['successText', 'successSoft'], // "Casi igual", en Recreá este look
   ['chipFg', 'soft'], // "Parecida"
+  ['lienzoTexto', 'lienzo'], // "Armá tu outfit"
+  ['lienzoSub', 'lienzo'], // "Sin calzado", y también el candado abierto y los punteados
 ];
 
 // [trazo, fondo] que no son texto: para gráficos alcanza 3:1
@@ -68,6 +70,7 @@ const GRAPHIC_PAIRS: readonly [keyof Palette, keyof Palette][] = [
   ['photoCellDash', 'photoCell'], // punteado de las prendas sin foto en el collage de Guardados
   ['primary', 'background'], // el borde de la prenda elegida, en la hoja para cambiarla
   ['primary', 'card'], // borde terracota de la carta del mazo al arrastrar para guardar, sobre el fondo del mazo
+  ['primary', 'lienzo'], // el candado de una fila fijada, en "Armá tu outfit"
 ];
 
 describe.each([
@@ -86,5 +89,17 @@ describe.each([
     const ratio = contrastRatio(palette.photoSurface, palette.card);
     expect(ratio).toBeGreaterThan(1.05);
     expect(ratio).toBeLessThan(1.5);
+  });
+});
+
+describe('el lienzo de "Armá tu outfit"', () => {
+  it('es el mismo de día y de noche, con todo lo que va encima', () => {
+    const lienzo = (Object.keys(lightPalette) as (keyof Palette)[]).filter((token) => token.startsWith('lienzo'));
+    expect(lienzo).toContain('lienzo');
+    for (const token of lienzo) expect([token, darkPalette[token]]).toEqual([token, lightPalette[token]]);
+  });
+
+  it('es casi blanco: donde las fotos no se pueden fundir, su fondo blanco apenas se nota', () => {
+    expect(contrastRatio('#FFFFFF', lightPalette.lienzo)).toBeLessThan(1.05);
   });
 });

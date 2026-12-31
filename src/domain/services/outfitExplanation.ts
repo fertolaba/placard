@@ -212,8 +212,10 @@ function contrastText(dominants: Dominant[]): string | null {
   return null;
 }
 
-function shortDescription(rule: ColorRule, colorful: Dominant[], hasEchoes: boolean): string {
-  const base: Record<ColorRule, string> = {
+/** La idea del look en una línea corta. */
+function shortIdea({ colorful, repeated }: LookColors): string {
+  if (repeated) return 'El color de arriba vuelve en los pies';
+  const ideas: Record<ColorRule, string> = {
     neutros: 'Neutros que no compiten entre sí',
     acento: `Un toque de ${lower(colorful[0]?.name ?? 'color')} sobre neutros`,
     monocromo: 'Un mismo tono en distintas intensidades',
@@ -222,11 +224,21 @@ function shortDescription(rule: ColorRule, colorful: Dominant[], hasEchoes: bool
     triada: 'Contraste vibrante y equilibrado',
     contraste: 'Una mezcla atrevida',
   };
-  return hasEchoes ? `${base[rule]}, con detalles que se repiten` : base[rule];
+  return ideas[pickRule(colorful).rule];
+}
+
+/** La idea de los colores de un look en una línea corta: la de la carta del mazo, sin los detalles. */
+export const colorIdea = (garments: readonly Garment[]): string => shortIdea(readColors(garments));
+
+interface LookColors {
+  dominants: Dominant[];
+  neutrals: Dominant[];
+  colorful: Dominant[];
+  repeated: RepeatedColor | null;
 }
 
 /** Los colores de un look separados en neutros y vivos, y el que se repite arriba y en el calzado. */
-function readColors(garments: readonly Garment[]) {
+function readColors(garments: readonly Garment[]): LookColors {
   const dominants: Dominant[] = garments.map((garment) => ({ garment, name: garment.colorName, hsl: hexToHsl(garment.colorHex) }));
   const isNeutral = ({ garment, hsl }: Dominant) => isNeutralIn(garment, hsl);
   const neutrals = dominants
@@ -252,8 +264,10 @@ export function colorRuleOf(garments: readonly Garment[]): ColorRule {
 
 /** Explica por qué combinan las prendas de un look: la regla de color de los dominantes y los detalles que se repiten. */
 export function explainOutfit(garments: readonly Garment[]): OutfitExplanation {
-  const { dominants, neutrals, colorful, repeated } = readColors(garments);
+  const colors = readColors(garments);
+  const { dominants, neutrals, colorful, repeated } = colors;
   const echoes = detailEchoes(garments);
+  const description = `${shortIdea(colors)}${echoes.length > 0 ? ', con detalles que se repiten' : ''}`;
   const light = dominants.length > 0 ? contrastText(dominants) : null;
   if (repeated) {
     return {
@@ -262,7 +276,7 @@ export function explainOutfit(garments: readonly Garment[]): OutfitExplanation {
       ruleText: repeatedText(repeated, colorful, neutrals),
       echoes,
       contrastText: light,
-      description: `El color de arriba vuelve en los pies${echoes.length > 0 ? ', con detalles que se repiten' : ''}`,
+      description,
     };
   }
   const { rule, distance } = pickRule(colorful);
@@ -272,6 +286,6 @@ export function explainOutfit(garments: readonly Garment[]): OutfitExplanation {
     ruleText: ruleText(rule, Math.round(distance), colorful, neutrals),
     echoes,
     contrastText: light,
-    description: shortDescription(rule, colorful, echoes.length > 0),
+    description,
   };
 }

@@ -1,8 +1,8 @@
 import { CATEGORY_ZONE, type Garment } from '../entities/Garment';
 import type { Outfit } from '../entities/Outfit';
-import type { OutfitFeedback } from '../entities/OutfitFeedback';
 import type { GarmentRepository } from '../repositories/GarmentRepository';
 import type { OutfitFeedbackRepository } from '../repositories/OutfitFeedbackRepository';
+import type { SavedOutfitRepository } from '../repositories/SavedOutfitRepository';
 import { evaluateOutfitCoherence, lookFormalityLabel, PENALTY_HEM_CHUNKY, type OutfitCoherence } from '../services/outfitCoherence';
 import { arrangeDeck } from '../services/outfitDeck';
 import { colorMatch, colorRuleOf, detailEchoes, explainOutfit } from '../services/outfitExplanation';
@@ -10,7 +10,9 @@ import { evaluatePalette, OFF_RULE_MAX_MATCH, type PaletteEvaluation } from '../
 import {
   buildPreferences,
   isExcluded,
+  likesDePropios,
   NO_PREFERENCES,
+  outfitKey,
   preferenceAdjustment,
   type OutfitPreferences,
 } from '../services/outfitPreferences';
@@ -29,7 +31,7 @@ export const MIN_COHERENCE = 0.4;
 export const REPEATED_COLOR_LEAD = 9;
 /** Un poco más si entre los dos también se repite un color secundario. */
 export const REPEATED_DETAIL_LEAD = 1;
-/** Lo máximo que el mazo espera los swipes guardados antes de salir sin aprendizaje. */
+/** Lo máximo que el mazo espera los swipes (y lo guardado) antes de salir sin ese aprendizaje. */
 export const FEEDBACK_READ_TIMEOUT_MS = 3000;
 
 /** Match final de 0 a 100: solo llega a 100 si el color y la coherencia son perfectos. */
@@ -39,7 +41,7 @@ export function finalMatch(colorPercent: number, coherence: number): number {
 }
 
 /** El título sale de los acentos del look, contando los secundarios vivos: "Rojo con neutros" incluye el rojo de unas zapatillas. El que se repite arriba y en los pies manda. */
-function describe(garments: Garment[], { groups, repeated }: PaletteEvaluation): Pick<Outfit, 'title' | 'summary'> {
+export function describeLook(garments: Garment[], { groups, repeated }: PaletteEvaluation): Pick<Outfit, 'title' | 'summary'> {
   const summary = garments.map((garment) => garment.colorName).join(' + ');
   if (repeated) return { title: `${repeated.name} de arriba a abajo`, summary };
   if (groups.length === 0) return { title: 'Base neutra', summary };
@@ -59,14 +61,16 @@ export interface OutfitRating {
   lookFormality: string | null; // "Look casual", "Look clásico con toques casuales"
 }
 
+const lookOf = (top: Garment, bottom: Garment, shoe: Garment | null): Garment[] => (shoe ? [top, bottom, shoe] : [top, bottom]);
+
 export function rateOutfit(
   top: Garment,
   bottom: Garment,
   shoe: Garment | null,
   coherence: OutfitCoherence = evaluateOutfitCoherence(top, bottom, shoe),
+  palette: PaletteEvaluation = evaluatePalette(lookOf(top, bottom, shoe)),
 ): OutfitRating {
-  const garments = shoe ? [top, bottom, shoe] : [top, bottom];
-  const palette = evaluatePalette(garments);
+  const garments = lookOf(top, bottom, shoe);
   const match = finalMatch(colorMatch(garments), coherence.score);
   const sharedStyle = STYLE_REFERENCES.find((reference) => reference.id === coherence.sharedStyles[0])?.name;
   return {
@@ -87,11 +91,14 @@ interface RankedLook {
   rank: number; // el match que se muestra no cambia
 }
 
-const isCoherent = ({ hardConflict, score }: OutfitCoherence) => !hardConflict && score >= MIN_COHERENCE;
+export const isCoherent = ({ hardConflict, score }: OutfitCoherence) => !hardConflict && score >= MIN_COHERENCE;
+
+/** Los filtros duros: true = las prendas no combinan (coherencia, o una paleta que no se sostiene) y el mazo no las propone. */
+export const choca = ({ coherence, palette }: Pick<OutfitRating, 'coherence' | 'palette'>): boolean => !isCoherent(coherence) || palette.discard;
 
 /**
- * null si las prendas no combinan (coherencia, o una paleta que no se sostiene) o si la combinación se descartó hace poco. `clothes` es
- * la coherencia de la misma ropa sin calzado.
+ * null si las prendas chocan (salvo que la persona haya armado justo esa combinación: `propia`) o si la combinación se descartó hace
+ * poco. `clothes` es la coherencia de la misma ropa sin calzado.
  */
 function rankLook(
   top: Garment,
@@ -99,12 +106,14 @@ function rankLook(
   shoe: Garment | null,
   clothes: OutfitCoherence,
   preferences: OutfitPreferences,
+  propia: boolean,
 ): RankedLook | null {
   const coherence = shoe ? evaluateOutfitCoherence(top, bottom, shoe) : clothes;
-  if (!isCoherent(coherence)) return null;
-  const rating = rateOutfit(top, bottom, shoe, coherence);
-  const { palette, garments } = rating;
-  if (palette.discard || isExcluded(preferences, { garments })) return null;
+  if (!propia && !isCoherent(coherence)) return null; // antes de mirar los colores: es más lento
+  const garments = lookOf(top, bottom, shoe);
+  const palette = evaluatePalette(garments);
+  if ((!propia && choca({ coherence, palette })) || isExcluded(preferences, { garments })) return null;
+  const rating = rateOutfit(top, bottom, shoe, coherence, palette);
   const learned =
     preferences === NO_PREFERENCES
       ? 0
@@ -119,13 +128,29 @@ function rankLook(
 /**
  * Las ideas de un arriba + abajo, una por cada calzado que va. Primero pasan los filtros duros: el aprendizaje solo ordena ideas
  * válidas. Si no va ninguno (por ejemplo, solo botas para un jogger, o el único se descartó hace poco), el par sale sin calzado,
- * como cuando no hay calzado cargado: así un descarte no lo hace perder.
+ * como cuando no hay calzado cargado: así un descarte no lo hace perder. Una combinación que armó la persona sale además de esas, aunque
+ * choque o vaya sin calzado, y no cambia cuáles salen.
+ *
+ * Las da de a una, para que "Mezclar" pueda cortar antes; null = probó una y no va.
  */
-function looksFor(top: Garment, bottom: Garment, shoes: readonly Garment[], preferences: OutfitPreferences): RankedLook[] {
+export function* looksFor(top: Garment, bottom: Garment, shoes: Iterable<Garment>, preferences: OutfitPreferences): Generator<RankedLook | null> {
   const clothes = evaluateOutfitCoherence(top, bottom);
-  if (!isCoherent(clothes)) return []; // un calzado nunca la mejora: no hace falta probarlos
-  const withShoe = shoes.flatMap((shoe) => rankLook(top, bottom, shoe, clothes, preferences) ?? []);
-  return withShoe.length > 0 ? withShoe : [rankLook(top, bottom, null, clothes, preferences) ?? []].flat();
+  const clothesFit = isCoherent(clothes);
+  const propios = preferences.propios.get(outfitKey([top.id, bottom.id]));
+  const look = (shoe: Garment | null) => rankLook(top, bottom, shoe, clothes, preferences, propios?.has(shoe?.id ?? null) ?? false);
+
+  if (propios?.has(null)) yield look(null);
+  let someShoeFits = false;
+  // Un calzado nunca mejora la ropa: si no va, solo queda probar los que eligió la persona.
+  if (clothesFit || propios) {
+    for (const shoe of shoes) {
+      if (!clothesFit && !propios?.has(shoe.id)) continue;
+      const withShoe = look(shoe);
+      someShoeFits ||= withShoe !== null && !choca(withShoe.rating);
+      yield withShoe;
+    }
+  }
+  if (!someShoeFits && !propios?.has(null)) yield look(null);
 }
 
 function toOutfit({ garments, rating }: RankedLook): Outfit {
@@ -139,7 +164,7 @@ function toOutfit({ garments, rating }: RankedLook): Outfit {
     ...(sharedStyle ? { sharedStyle } : {}),
     ...(sharedStyleId ? { sharedStyleId } : {}),
     ...(lookFormality ? { lookFormality } : {}),
-    ...describe(garments, palette),
+    ...describeLook(garments, palette),
     description: explanation.description,
     explanation,
   };
@@ -147,46 +172,67 @@ function toOutfit({ garments, rating }: RankedLook): Outfit {
 
 export class SuggestOutfits {
   /**
-   * `feedback` son los swipes del mazo (sin repositorio, el mazo no aprende). `now` se puede fijar en las pruebas.
+   * `feedback` son los swipes del mazo y `guardados`, de donde salen los outfits armados a mano (sin repositorios, el mazo no aprende).
+   * `now` se puede fijar en las pruebas.
    */
   constructor(
     private readonly repository: GarmentRepository,
     private readonly feedback?: OutfitFeedbackRepository,
     private readonly now: () => Date = () => new Date(),
+    private readonly guardados?: Pick<SavedOutfitRepository, 'getAll'>,
   ) {}
+
+  /** Lo aprendido, para que "Mezclar" lo tenga en cuenta. Nunca falla: sin datos, NO_PREFERENCES. */
+  async preferencias(): Promise<OutfitPreferences> {
+    try {
+      return (await this.read()).preferences;
+    } catch {
+      return NO_PREFERENCES; // no se pudieron leer las prendas
+    }
+  }
 
   /**
    * Arma looks con una prenda de torso (de "arriba" o un "top"), una de piernas (de "abajo" o una "pollera") y un
    * calzado. Descarta las que no combinan entre sí (corte, tipo, estilo, bocamanga con calzado y colores) y puntúa el
-   * resto por el match final (mitad color, mitad coherencia), el color que se repite y lo que se guardó y descartó en el
-   * mazo (ver outfitPreferences). Cuáles salen y en qué orden, para que haya variedad, lo decide outfitDeck.
+   * resto por el match final (mitad color, mitad coherencia), el color que se repite, lo que se guardó y descartó en el
+   * mazo y lo que la persona armó a mano (ver outfitPreferences). Cuáles salen y en qué orden, para que haya variedad, lo decide outfitDeck.
    */
   async execute(limit = 5): Promise<Outfit[]> {
-    const [garments, history] = await Promise.all([this.repository.getAll(), this.recentFeedback()]);
+    const { garments, preferences } = await this.read();
     const tops = garments.filter((garment) => CATEGORY_ZONE[garment.category] === 'torso');
     const bottoms = garments.filter((garment) => CATEGORY_ZONE[garment.category] === 'piernas');
     const shoes = garments.filter((garment) => CATEGORY_ZONE[garment.category] === 'pies');
     if (tops.length === 0 || bottoms.length === 0) return [];
 
-    const preferences = history.length > 0 ? buildPreferences(history, this.now()) : NO_PREFERENCES;
-    const looks = tops.flatMap((top) => bottoms.flatMap((bottom) => looksFor(top, bottom, shoes, preferences)));
+    const looks = tops.flatMap((top) => bottoms.flatMap((bottom) => [...looksFor(top, bottom, shoes, preferences)].filter((look) => look !== null)));
     // sort es estable: a igual puntaje y match, queda el orden de las prendas.
     looks.sort((a, b) => b.rank - a.rank || b.rating.matchPercent - a.rating.matchPercent);
     return arrangeDeck(looks, limit).map(toOutfit);
   }
 
+  /** Las prendas y lo aprendido. */
+  private async read(): Promise<{ garments: Garment[]; preferences: OutfitPreferences }> {
+    const [garments, history, guardados] = await Promise.all([
+      this.repository.getAll(),
+      this.orNothing(async () => this.feedback?.listRecent()),
+      this.orNothing(async () => this.guardados?.getAll()),
+    ]);
+    const propios = likesDePropios(guardados, garments);
+    const preferences = history.length + propios.length > 0 ? buildPreferences(history, this.now(), propios) : NO_PREFERENCES;
+    return { garments, preferences };
+  }
+
   /**
-   * Si no se pueden leer los swipes, o tardan más de FEEDBACK_READ_TIMEOUT_MS (red lenta), el mazo sale igual, sin
-   * aprendizaje: lo que llegue tarde queda en memoria para la próxima carga.
+   * Si no se puede leer algo de lo aprendido, o tarda más de FEEDBACK_READ_TIMEOUT_MS (red lenta), el mazo sale igual, sin
+   * eso: lo que llegue tarde queda en memoria para la próxima carga.
    */
-  private async recentFeedback(): Promise<OutfitFeedback[]> {
-    if (!this.feedback) return [];
+  private async orNothing<T>(leer: () => Promise<T[] | undefined>): Promise<T[]> {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<OutfitFeedback[]>((resolve) => {
+    const timeout = new Promise<T[]>((resolve) => {
       timer = setTimeout(() => resolve([]), FEEDBACK_READ_TIMEOUT_MS);
     });
     try {
-      return await Promise.race([this.feedback.listRecent(), timeout]);
+      return (await Promise.race([leer(), timeout])) ?? [];
     } catch {
       return [];
     } finally {

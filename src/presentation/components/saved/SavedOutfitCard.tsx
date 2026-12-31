@@ -23,8 +23,8 @@ interface Props {
 
 export const SavedOutfitCard = memo(function SavedOutfitCard({ view, width, onRemove, onOpen }: Props) {
   const { tokens, transition, reducedMotion } = useOutfitsTheme();
-  const { variant, title, origin, conflict } = view;
-  const matchLabel = variant.complete ? `${variant.matchPercent}% match` : 'Incompleto';
+  const { variant, title, origin, conflict, propio } = view;
+  const matchLabel = !variant.complete ? 'Incompleto' : propio ? 'Lo armaste vos' : `${variant.matchPercent}% match`;
   // Un look guardado antes de una regla nueva que ahora la rompe: se avisa, pero no se borra.
   const statusLabel = conflict ? `${matchLabel}. Ya no combina` : matchLabel;
 
@@ -66,7 +66,7 @@ export const SavedOutfitCard = memo(function SavedOutfitCard({ view, width, onRe
           onPress={() => onOpen(view)}
           style={StyleSheet.absoluteFill}
           accessibilityRole="button"
-          accessibilityLabel={`${title}, ${origin}, ${statusLabel}. Ver por qué combina`}
+          accessibilityLabel={`${title}, ${origin}, ${statusLabel}. ${propio ? 'Ver el outfit' : 'Ver por qué combina'}`}
         />
         <Pressable
           onPress={() => onRemove(view)}

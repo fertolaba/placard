@@ -1,13 +1,16 @@
 import { CATEGORY_ZONE, type BodyZone, type Garment } from '../entities/Garment';
 import type { Outfit } from '../entities/Outfit';
 import type { FeedbackValue, OutfitFeedback } from '../entities/OutfitFeedback';
+import type { SavedOutfit } from '../entities/SavedOutfit';
 import type { StyleId } from '../entities/StyleReference';
-import type { ColorRule } from './outfitExplanation';
+import { evaluateOutfitCoherence } from './outfitCoherence';
+import { colorRuleOf, type ColorRule } from './outfitExplanation';
 
 /**
- * El mazo por color aprende de los swipes. El aprendizaje es un ajuste en puntos que se suma al match SOLO para ordenar
- * (y para elegir los calzados de cada arriba + abajo); el "% match" que se muestra no cambia. Se aplica después de los
- * filtros duros de coherencia y paleta, así que nunca revive una idea descartada por esas reglas.
+ * El mazo por color, y "Mezclar" en "Armá tu outfit", aprenden de los swipes y de los outfits armados a mano. El aprendizaje es
+ * un ajuste en puntos que se suma al match SOLO para ordenar (y para elegir los calzados de cada arriba + abajo); el "% match"
+ * que se muestra no cambia. Se aplica después de los filtros duros de coherencia y paleta, así que un swipe nunca revive una
+ * idea descartada por esas reglas.
  *
  *   ajuste = min(MAX_PREFERENCE_BONUS, regla + estilo) − min(PAIR_PENALTY_CAP, pares)
  *   regla  = ±TASTE_CAP como tope de Σ peso × (PALETTE_RULE_LIKE_BONUS si se guardó, −PALETTE_RULE_DISLIKE_PENALTY si se descartó)
@@ -16,6 +19,11 @@ import type { ColorRule } from './outfitExplanation';
  *   peso   = 0,5 ^ (días desde el swipe / FEEDBACK_HALF_LIFE_DAYS)
  *
  * Además, la combinación exacta descartada no vuelve por DISLIKE_EXCLUSION_DAYS. La variedad del mazo está en outfitDeck.
+ *
+ * Un outfit armado a mano cuenta como un guardado con el peso × PROPIO_WEIGHT, desde que la persona lo tiene; los topes son los
+ * mismos. No se registra como evento: sale de la lista de Guardados cada vez (ver likesDePropios), así que borrarlo quita su efecto
+ * y editarlo lo cambia. Es lo único que pasa los filtros duros, y solo esa combinación exacta: las parecidas, no. Contra un descarte
+ * de la misma combinación manda lo último que hizo la persona.
  */
 
 /** Una combinación exacta descartada no vuelve a aparecer por estos días. */
@@ -26,6 +34,8 @@ export const FEEDBACK_HALF_LIFE_DAYS = 30;
 export const FEEDBACK_MEMORY_DAYS = 180;
 /** Cuántos swipes recientes se leen como máximo. */
 export const FEEDBACK_MAX_EVENTS = 1000;
+/** Cuánto más pesa un outfit armado a mano que uno guardado con el corazón. */
+export const PROPIO_WEIGHT = 2;
 
 /** Puntos que resta cada descarte reciente de un par de prendas (arriba + abajo, abajo + calzado). */
 export const PAIR_DISLIKE_PENALTY = 5;
@@ -91,6 +101,31 @@ function ageMs(createdAt: Date, now: Date): number {
   return Math.max(0, now.getTime() - createdAt.getTime()); // un reloj adelantado no da edades negativas
 }
 
+/**
+ * Los outfits armados a mano, leídos como guardados del mazo: la regla y el estilo salen de las prendas como están hoy. Si a uno le
+ * falta una prenda (se borró, o ahora es de otra zona), no cuenta.
+ */
+export function likesDePropios(guardados: readonly SavedOutfit[], wardrobe: readonly Garment[]): OutfitFeedback[] {
+  const byId = new Map(wardrobe.map((garment) => [garment.id, garment]));
+  return guardados.flatMap(({ id, garmentIds, propioDesde }) => {
+    if (propioDesde === undefined) return [];
+    const garments = garmentIds.flatMap((garmentId) => byId.get(garmentId) ?? []);
+    const [top, bottom, shoe] = LOOK_ZONES.map((zone) => garments.find((garment) => CATEGORY_ZONE[garment.category] === zone));
+    const look = [top, bottom, shoe].filter((garment) => garment !== undefined);
+    if (!top || !bottom || look.length !== garmentIds.length) return [];
+    const ids = look.map((garment) => garment.id);
+    return {
+      id,
+      outfitKey: outfitKey(ids),
+      garmentIds: ids,
+      paletteRule: colorRuleOf(look),
+      sharedStyleId: evaluateOutfitCoherence(top, bottom, shoe).sharedStyles[0] ?? null,
+      value: 'like' as const,
+      createdAt: new Date(propioDesde),
+    };
+  });
+}
+
 /** Cuánto pesa un swipe hoy: 1 recién hecho, la mitad cada FEEDBACK_HALF_LIFE_DAYS días. */
 export function feedbackWeight(createdAt: Date, now: Date): number {
   const age = ageMs(createdAt, now);
@@ -103,32 +138,47 @@ export interface OutfitPreferences {
   pairs: ReadonlyMap<string, number>; // clave del par → descartes menos guardados, con peso (puede ser negativo)
   rules: ReadonlyMap<ColorRule, number>; // regla de paleta → puntos netos, sin tope
   styles: ReadonlyMap<StyleId, number>; // estilo en común → puntos netos, sin tope
+  /** Lo que la persona armó a mano: clave de arriba + abajo → los calzados con los que lo armó (null = sin calzado). */
+  propios: ReadonlyMap<string, ReadonlySet<string | null>>;
 }
 
 const add = <K>(map: Map<K, number>, key: K, amount: number) => map.set(key, (map.get(key) ?? 0) + amount);
 
-/** Resume los swipes. Los que pasaron FEEDBACK_MEMORY_DAYS no cuentan. `now` entra como parámetro para poder probarlo. */
-export function buildPreferences(events: readonly OutfitFeedback[], now: Date): OutfitPreferences {
+/**
+ * Resume los swipes y los outfits armados a mano (ver likesDePropios). Los que pasaron FEEDBACK_MEMORY_DAYS o tienen una fecha inválida
+ * no suman puntos. `now` entra como parámetro para poder probarlo.
+ */
+export function buildPreferences(events: readonly OutfitFeedback[], now: Date, propios: readonly OutfitFeedback[] = []): OutfitPreferences {
   const latest = new Map<string, OutfitFeedback>();
   const pairs = new Map<string, number>();
   const rules = new Map<ColorRule, number>();
   const styles = new Map<StyleId, number>();
-  for (const event of events) {
-    if (!(ageMs(event.createdAt, now) <= FEEDBACK_MEMORY_DAYS * DAY_MS)) continue; // también descarta fechas inválidas
+  const learn = (event: OutfitFeedback, times: number) => {
+    if (!(ageMs(event.createdAt, now) <= FEEDBACK_MEMORY_DAYS * DAY_MS)) return; // también descarta fechas inválidas
     const previous = latest.get(event.outfitKey);
     if (!previous || event.createdAt.getTime() > previous.createdAt.getTime()) latest.set(event.outfitKey, event);
-    const weight = feedbackWeight(event.createdAt, now);
+    const weight = times * feedbackWeight(event.createdAt, now);
     const liked = event.value === 'like';
     for (const pair of lookPairs(event.garmentIds)) add(pairs, pair, liked ? -weight : weight);
     if (event.paletteRule) add(rules, event.paletteRule, weight * (liked ? PALETTE_RULE_LIKE_BONUS : -PALETTE_RULE_DISLIKE_PENALTY));
     if (event.sharedStyleId) add(styles, event.sharedStyleId, weight * (liked ? SHARED_STYLE_LIKE_BONUS : -SHARED_STYLE_DISLIKE_PENALTY));
+  };
+  for (const event of events) learn(event, 1);
+
+  const handmade = new Map<string, Set<string | null>>();
+  for (const propio of propios) {
+    learn(propio, PROPIO_WEIGHT);
+    const [top, bottom, shoe] = propio.garmentIds;
+    const pair = outfitKey([top, bottom]);
+    handmade.set(pair, (handmade.get(pair) ?? new Set()).add(shoe ?? null));
   }
-  // Manda el último swipe de cada combinación: si después se guardó, ya no está excluida.
+
+  // Manda lo último que se hizo con cada combinación: si después se guardó o se armó a mano, ya no está excluida.
   const excluded = new Set<string>();
   for (const [key, event] of latest) {
     if (event.value === 'dislike' && ageMs(event.createdAt, now) < DISLIKE_EXCLUSION_DAYS * DAY_MS) excluded.add(key);
   }
-  return { excluded, pairs, rules, styles };
+  return { excluded, pairs, rules, styles, propios: handmade };
 }
 
 /** Sin swipes: no excluye ni mueve nada. */

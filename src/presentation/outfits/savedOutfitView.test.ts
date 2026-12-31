@@ -1,5 +1,8 @@
 import { parseSavedOutfits } from '../../data/storage/savedOutfitsStorage';
 import type { Garment, GarmentCategory } from '../../domain/entities/Garment';
+import type { SavedOutfit } from '../../domain/entities/SavedOutfit';
+import { leerCombinacion } from '../../domain/services/armarOutfit';
+import { GuardarOutfitPropio } from '../../domain/usecases/GuardarOutfitPropio';
 import { matchesSavedFilter, savedOutfitDetail, savedOutfitView } from './savedOutfitView';
 
 function garment(id: string, category: GarmentCategory, colorHex: string): Garment {
@@ -149,5 +152,66 @@ describe('Guardados con las reglas actuales', () => {
     const view = savedOutfitView({ id: 'ok', garmentIds: ['remera', 'jean', 'zapas'], styleId: null }, new Map([remera, jean, zapas].map((item) => [item.id, item])))!;
     expect(view.conflict).toBeNull();
     expect(savedOutfitDetail(view).lookFormality).toBe('Look casual');
+  });
+});
+
+describe('uno que armó la persona', () => {
+  const tech: Garment = { ...garment('tech', 'arriba', '#26262B'), name: 'Campera negra', formalidad: 'deportivo' };
+  const sastrero: Garment = { ...garment('sastrero', 'abajo', '#26262B'), name: 'Pantalón negro', formalidad: 'clasico' };
+  const zapas: Garment = { ...garment('zapas', 'calzado', '#F2F2F2'), name: 'Zapatillas blancas' };
+  const closet = new Map([tech, sastrero, zapas].map((item) => [item.id, item]));
+
+  /** Lo guarda de verdad, con el caso de uso, sobre una lista en memoria. */
+  async function guardar(garmentIds: string[], nombre = 'Para salir'): Promise<SavedOutfit> {
+    let lista: SavedOutfit[] = [];
+    const repository = {
+      getAll: async () => lista,
+      setAll: async (outfits: SavedOutfit[]) => {
+        lista = outfits;
+      },
+    };
+    const { estado, outfit } = await new GuardarOutfitPropio(repository, () => '1').execute({ garmentIds, nombre });
+    expect(estado).toBe('guardado');
+    expect(lista).toEqual([outfit]);
+    return outfit;
+  }
+
+  it('guardar una combinación que choca funciona, y en Guardados no aparece como conflicto', async () => {
+    expect(leerCombinacion({ arriba: tech, abajo: sastrero, calzado: zapas }).aviso).not.toBeNull(); // choca de verdad
+    const view = savedOutfitView(await guardar(['tech', 'sastrero', 'zapas']), closet)!;
+    expect(view.rating?.conflict).not.toBeNull();
+    expect(view).toMatchObject({ propio: true, conflict: null, origin: 'Tuyo', title: 'Para salir', variant: { complete: true } });
+
+    const detail = savedOutfitDetail(view);
+    expect(detail).not.toHaveProperty('conflict');
+    expect(detail.explanation.ruleText).not.toMatch(/arriesgad|no combina|choca/i);
+  });
+
+  it('una mezcla de colores sin regla tampoco se cuenta como arriesgada', async () => {
+    const rojo: Garment = { ...garment('rojo', 'arriba', '#C8202B'), colorName: 'Rojo' };
+    const amarillo: Garment = { ...garment('amarillo', 'abajo', '#E8C52E'), colorName: 'Amarillo' };
+    const ropa = new Map([rojo, amarillo].map((item) => [item.id, item]));
+    const view = savedOutfitView(await guardar(['rojo', 'amarillo']), ropa)!;
+    expect(savedOutfitDetail(view).explanation.ruleText).not.toMatch(/arriesgad/i);
+    // El mismo look del mazo se sigue explicando como siempre.
+    const delMazo = savedOutfitView({ id: 'm', garmentIds: ['rojo', 'amarillo'], styleId: null }, ropa)!;
+    expect(savedOutfitDetail(delMazo).explanation.ruleText).toMatch(/arriesgad/i);
+  });
+
+  it('sin calzado está completo; queda incompleto solo si se borra una de sus prendas', async () => {
+    const sinCalzado = await guardar(['tech', 'sastrero']);
+    expect(savedOutfitView(sinCalzado, closet)!.variant.complete).toBe(true);
+    const roto = savedOutfitView(sinCalzado, new Map([['tech', tech]]))!;
+    expect(roto).toMatchObject({ propio: true, conflict: null, variant: { complete: false, bottom: null } });
+    expect(savedOutfitDetail(roto).explanation).toMatchObject({ ruleName: 'Incompleto' });
+    expect(savedOutfitView(sinCalzado, new Map())).toBeNull(); // sin ninguna, no se muestra: como los demás
+  });
+
+  it('está en "Todos" y en "Tuyos", y no en "Por color" ni en "Por estilo"', async () => {
+    const filtros = ['todos', 'tuyos', 'color', 'estilo'] as const;
+    const propio = savedOutfitView(await guardar(['tech', 'sastrero']), closet)!;
+    expect(filtros.map((filter) => matchesSavedFilter(propio, filter))).toEqual([true, true, false, false]);
+    const delMazo = savedOutfitView({ id: 'm', garmentIds: ['tech', 'zapas'], styleId: null }, closet)!;
+    expect(filtros.map((filter) => matchesSavedFilter(delMazo, filter))).toEqual([true, false, true, false]);
   });
 });
