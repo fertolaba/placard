@@ -1,7 +1,7 @@
-import type { Garment } from '../entities/Garment';
+import { CATEGORY_ZONE, type Garment } from '../entities/Garment';
 import { hexToRgb, rgbToLab } from './colorDetection';
-import { hexToHsl, type Hsl } from './colorHarmony';
-import { accentGroups, isFashionNeutral } from './outfitPalette';
+import { hexToHsl, scoreOutfit, type Hsl, type LookColor } from './colorHarmony';
+import { accentGroups, isFashionNeutral, isNeutralIn, paletteColors, repeatedColor, type RepeatedColor } from './outfitPalette';
 import type { GarmentColor } from './garmentColors';
 
 /** Las reglas de teoría del color que explican la combinación de los colores dominantes (la "regla de paleta"). */
@@ -21,7 +21,7 @@ export interface DetailEcho {
 
 export interface OutfitExplanation {
   rule: ColorRule;
-  ruleName: string; // "Colores complementarios"
+  ruleName: string; // "Colores complementarios"; "Color repetido" si el arriba y el calzado comparten el color
   ruleText: string; // la explicación con los colores y las prendas de este look
   echoes: DetailEcho[];
   contrastText: string | null; // qué aporta la mezcla de claros y oscuros (null si no hay nada que decir)
@@ -31,6 +31,11 @@ export interface OutfitExplanation {
 const SAME_COLOR_DISTANCE = 15; // en CIELAB: por debajo de esto, el ojo los ve como el mismo color
 const ECHO_BONUS = 4; // puntos de "match" por cada detalle que se repite
 const MAX_ECHO_BONUS = 8;
+/**
+ * Lo que un calzado del color del arriba le saca, en el puntaje de color, al mejor calzado neutro para la misma ropa. Es más que
+ * MAX_ECHO_BONUS: así tampoco lo pasa uno neutro que repite detalles.
+ */
+const REPEATED_COLOR_BONUS = 12;
 
 const RULE_NAMES: Record<ColorRule, string> = {
   neutros: 'Base neutra',
@@ -50,8 +55,11 @@ interface Dominant {
 
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
-/** "tu remera", "tus zapatillas" (si el nombre termina en s, se toma como plural). */
-const yours = (garment: Garment) => `${/s$/i.test(garment.name.trim()) ? 'tus' : 'tu'} ${lower(garment.name.trim())}`;
+/** Plural si la primera palabra termina en s ("Zapatillas verde agua") o, en un calzado, la última ("Jordan rojas"). */
+const isPlural = ({ name, category }: Garment) => /^\S*s(\s|$)/i.test(name.trim()) || (category === 'calzado' && /s$/i.test(name.trim()));
+
+/** "tu remera", "tus zapatillas". */
+const yours = (garment: Garment) => `${isPlural(garment) ? 'tus' : 'tu'} ${lower(garment.name.trim())}`;
 
 /** "rojo", "rojo y azul", "rojo, azul y blanco" (sin repetir nombres). */
 function listNames(names: string[]): string {
@@ -105,6 +113,23 @@ export function echoBonus(garments: readonly Garment[]): number {
   return Math.min(MAX_ECHO_BONUS, detailEchoes(garments).length * ECHO_BONUS);
 }
 
+/** Los extremos de luz: ningún calzado neutro contrasta más con la ropa que uno de estos dos. */
+const NEUTRAL_EXTREMES: readonly LookColor[] = [0, 1].map((l) => ({ hsl: { h: 0, s: 0, l }, neutral: true }));
+
+/**
+ * Qué tan bien van los colores de un look, de 0 a 100: la armonía de la paleta más los detalles que se repiten. Es el único puntaje
+ * de color: lo usan el mazo, los estilos y Guardados.
+ */
+export function colorMatch(garments: readonly Garment[]): number {
+  const repeated = repeatedColor(garments);
+  const harmony = repeated
+    ? // Dos veces el mismo color vale más que el color y un neutro: se parte del mejor calzado neutro que podría llevar esa ropa.
+      REPEATED_COLOR_BONUS +
+      Math.max(...NEUTRAL_EXTREMES.map((shoe) => scoreOutfit([...paletteColors(garments.filter((item) => item !== repeated.shoe)), shoe])))
+    : scoreOutfit(paletteColors(garments));
+  return Math.min(100, harmony + echoBonus(garments));
+}
+
 function pickRule(colorful: Dominant[]): { rule: ColorRule; distance: number } {
   if (colorful.length === 0) return { rule: 'neutros', distance: 0 };
   if (colorful.length === 1) return { rule: 'acento', distance: 0 };
@@ -130,6 +155,7 @@ function ruleText(rule: ColorRule, distance: number, colorful: Dominant[], neutr
   const [first, second] = colorful;
   const pair = first && second ? `${capitalize(lower(first.name))} y ${lower(second.name)}` : '';
   const withNeutrals = neutrals.length > 0 ? ` ${capitalize(neutralNames)} ${neutrals.length > 1 ? 'suman' : 'suma'} una base neutra que ordena el conjunto.` : '';
+  const sameName = new Set(colorful.map((item) => lower(item.name))).size === 1;
 
   switch (rule) {
     case 'neutros':
@@ -137,6 +163,9 @@ function ruleText(rule: ColorRule, distance: number, colorful: Dominant[], neutr
     case 'acento':
       return `El ${lower(first.name)} de ${yours(first.garment)} es el único color vivo, y ${neutralNames} lo ${neutrals.length > 1 ? 'acompañan' : 'acompaña'} sin competir. Es la regla del color de acento: un protagonista y el resto en calma.`;
     case 'monocromo':
+      if (sameName) {
+        return `El ${colorNames} se repite en ${listNames(colorful.map((item) => yours(item.garment)))}. Un look monocromático se ve continuo, alarga la figura y es difícil que falle.${withNeutrals}`;
+      }
       return `${capitalize(colorNames)} son el mismo tono en distintas intensidades. Un look monocromático se ve continuo, alarga la figura y es difícil que falle.${withNeutrals}`;
     case 'analogos':
       return `${colorful.length > 2 ? capitalize(colorNames) : pair} están a ${distance}° en el círculo cromático: son colores análogos, vecinos que comparten base y por eso se ven armónicos sin esfuerzo.${withNeutrals}`;
@@ -153,6 +182,22 @@ function ruleText(rule: ColorRule, distance: number, colorful: Dominant[], neutr
           : ' Sumar un neutro o un detalle que los una la haría más segura.'
       }`;
   }
+}
+
+/** Por qué va un look con el mismo color en el arriba y en el calzado ("Verde de arriba a abajo"). */
+function repeatedText({ top, shoe }: RepeatedColor, colorful: Dominant[], neutrals: Dominant[]): string {
+  const same = lower(top.colorName) === lower(shoe.colorName);
+  const opening = same
+    ? `El ${lower(top.colorName)} de ${yours(top)} vuelve en ${yours(shoe)}`
+    : `El ${lower(top.colorName)} de ${yours(top)} y el ${lower(shoe.colorName)} de ${yours(shoe)} son de la misma familia`;
+  const isBottom = ({ garment }: Dominant) => CATEGORY_ZONE[garment.category] === 'piernas';
+  const [neutral, vivid] = [neutrals.find(isBottom), colorful.find(isBottom)];
+  const middle = neutral
+    ? ` En el medio, ${yours(neutral.garment)} no ${isPlural(neutral.garment) ? 'compiten' : 'compite'}.`
+    : vivid
+      ? ` En el medio va el ${lower(vivid.name)} de ${yours(vivid.garment)}.`
+      : '';
+  return `${opening}: un mismo color arriba y en los pies une el look de punta a punta y se ve pensado.${middle}`;
 }
 
 function contrastText(dominants: Dominant[]): string | null {
@@ -180,26 +225,53 @@ function shortDescription(rule: ColorRule, colorful: Dominant[], hasEchoes: bool
   return hasEchoes ? `${base[rule]}, con detalles que se repiten` : base[rule];
 }
 
-/** Explica por qué combinan las prendas de un look: la regla de color de los dominantes y los detalles que se repiten. */
-export function explainOutfit(garments: readonly Garment[]): OutfitExplanation {
+/** Los colores de un look separados en neutros y vivos, y el que se repite arriba y en el calzado. */
+function readColors(garments: readonly Garment[]) {
   const dominants: Dominant[] = garments.map((garment) => ({ garment, name: garment.colorName, hsl: hexToHsl(garment.colorHex) }));
-  const neutrals = dominants.filter((item) => isFashionNeutral(item.hsl));
+  const isNeutral = ({ garment, hsl }: Dominant) => isNeutralIn(garment, hsl);
+  const neutrals = dominants
+    .filter(isNeutral)
+    // Un celeste es neutro solo porque es jean: se lo nombra así.
+    .map((item) => (isFashionNeutral(item.hsl) ? item : { ...item, name: `jean ${lower(item.name)}` }));
   // Los colores vivos: los principales y, además, los secundarios vivos de un tono que ningún principal aporta
   // (el rojo de unas Jordan blancas), así la regla que se explica es la misma con la que se evaluó el look.
-  const colorful = dominants.filter((item) => !isFashionNeutral(item.hsl));
+  const colorful = dominants.filter((item) => !isNeutral(item));
   for (const group of accentGroups(garments)) {
     if (group.fromPrincipal) continue;
     const [accent] = group.accents;
     colorful.push({ garment: accent.garment, name: accent.color.name, hsl: accent.hsl });
   }
-  const { rule, distance } = pickRule(colorful);
+  return { dominants, neutrals, colorful, repeated: repeatedColor(garments) };
+}
+
+/** La regla de color de un look, sin armar la explicación. */
+export function colorRuleOf(garments: readonly Garment[]): ColorRule {
+  const { colorful, repeated } = readColors(garments);
+  return repeated ? 'monocromo' : pickRule(colorful).rule;
+}
+
+/** Explica por qué combinan las prendas de un look: la regla de color de los dominantes y los detalles que se repiten. */
+export function explainOutfit(garments: readonly Garment[]): OutfitExplanation {
+  const { dominants, neutrals, colorful, repeated } = readColors(garments);
   const echoes = detailEchoes(garments);
+  const light = dominants.length > 0 ? contrastText(dominants) : null;
+  if (repeated) {
+    return {
+      rule: 'monocromo',
+      ruleName: 'Color repetido',
+      ruleText: repeatedText(repeated, colorful, neutrals),
+      echoes,
+      contrastText: light,
+      description: `El color de arriba vuelve en los pies${echoes.length > 0 ? ', con detalles que se repiten' : ''}`,
+    };
+  }
+  const { rule, distance } = pickRule(colorful);
   return {
     rule,
     ruleName: RULE_NAMES[rule],
     ruleText: ruleText(rule, Math.round(distance), colorful, neutrals),
     echoes,
-    contrastText: dominants.length > 0 ? contrastText(dominants) : null,
+    contrastText: light,
     description: shortDescription(rule, colorful, echoes.length > 0),
   };
 }

@@ -1,6 +1,6 @@
 import { InMemoryGarmentRepository } from '../../data/repositories/InMemoryGarmentRepository';
-import type { DetalleDePrenda, NewGarment } from '../entities/Garment';
-import type { DetalleResult } from '../services/CategoryDetector';
+import type { ColorSecundario, DetalleDePrenda, GarmentCategory, NewGarment, ZonaDeColor } from '../entities/Garment';
+import type { DetalleResult, DetalleVisto } from '../services/CategoryDetector';
 import { CompletarDatosDePrendas, SePuedeGuardarDetalle, type AvanceDeCompletar } from './CompletarDatosDePrendas';
 
 const CAMPERA: NewGarment = {
@@ -8,7 +8,7 @@ const CAMPERA: NewGarment = {
   category: 'arriba',
   colorHex: '#26262B',
   colorName: 'Negro',
-  secondaryColors: [{ name: 'Blanco', hex: '#EDEAE4' }],
+  secondaryColors: [{ name: 'Blanco', hex: '#EDEAE4', zona: 'detalle' }],
   seasons: ['invierno'],
   sporty: false,
   classic: true,
@@ -18,20 +18,22 @@ const CAMPERA: NewGarment = {
   photoRef: 'campera.jpg',
 };
 const DE_CUERO: DetalleDePrenda = { subtipo: 'campera_de_cuero', material: 'cuero' };
-const ok = (detalle: DetalleDePrenda): DetalleResult => ({ status: 'ok', detalle });
+const ok = (detalle: DetalleVisto): DetalleResult => ({ status: 'ok', detalle });
 
 /** Un placard de verdad (el de memoria), una IA que contesta por foto y lo que se recuerda en el teléfono. */
 function montar(respuestas: Record<string, DetalleResult | (() => Promise<DetalleResult>)> = {}) {
   const repository = new InMemoryGarmentRepository(async () => 'ana');
   const update = jest.spyOn(repository, 'update');
   const completar = jest.spyOn(repository, 'completarDetalle');
-  const detallar = jest.fn(async (foto: string): Promise<DetalleResult> => {
+  const detallar = jest.fn(async (foto: string, _categoria: GarmentCategory, _colores: readonly string[]): Promise<DetalleResult> => {
     const respuesta = respuestas[foto] ?? ok(DE_CUERO);
     return typeof respuesta === 'function' ? respuesta() : respuesta;
   });
   const miradas = new Map<string, string>();
   const sinDetalle = { getAll: async () => miradas, agregar: jest.fn(async (id: string, foto: string) => void miradas.set(id, foto)) };
-  const caso = new CompletarDatosDePrendas(repository, { detallar }, sinDetalle);
+  const coloresMirados = new Map<string, string>();
+  const sinZonas = { getAll: async () => coloresMirados, agregar: jest.fn(async (id: string, mirado: string) => void coloresMirados.set(id, mirado)) };
+  const caso = new CompletarDatosDePrendas(repository, { detallar }, sinDetalle, sinZonas);
   const avances: AvanceDeCompletar[] = [];
   return {
     repository,
@@ -39,6 +41,7 @@ function montar(respuestas: Record<string, DetalleResult | (() => Promise<Detall
     completar,
     detallar,
     sinDetalle,
+    sinZonas,
     caso,
     avances,
     /** Carga una prenda por foto. Se miran desde la última, que es la más nueva. */
@@ -123,7 +126,74 @@ describe('completar datos', () => {
     });
     Object.assign(ids, await cargar('a.jpg', 'b.jpg', 'c.jpg'));
     await expect(correr()).resolves.toEqual({ motivo: 'listo', completadas: 1, faltan: 0 });
-    expect(detallar.mock.calls).toEqual([['c.jpg', 'arriba']]);
+    expect(detallar.mock.calls).toEqual([['c.jpg', 'arriba', []]]);
+  });
+});
+
+describe('la zona de los colores', () => {
+  const ROJO: ColorSecundario = { name: 'Rojo', hex: '#C0392B' };
+  const AZUL: ColorSecundario = { name: 'Azul', hex: '#2F5FA8' };
+  const zonas = (lista: Record<string, ZonaDeColor>) => new Map(Object.entries(lista));
+  /** Una remera verde con letras que ya tiene la tela y el subtipo: solo le falta la zona de sus colores. */
+  const REMERA: NewGarment = { ...CAMPERA, subtipo: 'remera', material: 'algodon', photoRef: 'verde.jpg', secondaryColors: [ROJO, AZUL] };
+
+  it('se completa sin cambiar los colores, el corte ni nada más; una zona que ya estaba no se pregunta ni se pisa', async () => {
+    const { repository, update, completar, detallar, caso, correr } = montar({
+      'verde.jpg': ok({ ...DE_CUERO, zonas: zonas({ Rojo: 'detalle', Azul: 'grande', Verde: 'grande' }) }),
+    });
+    const remera = await repository.add({ ...REMERA, secondaryColors: [ROJO, { ...AZUL, zona: 'detalle' }] });
+    await expect(caso.pendientes()).resolves.toBe(1);
+    await expect(correr()).resolves.toEqual({ motivo: 'listo', completadas: 1, faltan: 0 });
+    expect(detallar.mock.calls).toEqual([['verde.jpg', 'arriba', ['Rojo']]]);
+    await expect(repository.getById(remera.id)).resolves.toEqual({
+      ...remera,
+      secondaryColors: [{ ...ROJO, zona: 'detalle' }, { ...AZUL, zona: 'detalle' }],
+    });
+    expect(update).not.toHaveBeenCalled();
+    expect(completar).not.toHaveBeenCalled();
+  });
+
+  it('una prenda lisa no la necesita', async () => {
+    const { repository, caso } = montar();
+    await repository.add({ ...REMERA, secondaryColors: [] });
+    await expect(caso.pendientes()).resolves.toBe(0);
+  });
+
+  it('si no se distingue no se vuelve a preguntar, hasta que cambie la foto o se sume otro color', async () => {
+    const { repository, detallar, sinDetalle, caso, correr } = montar({ 'verde.jpg': ok({ zonas: zonas({ Azul: 'detalle' }) }) });
+    const { id } = await repository.add(REMERA);
+    await expect(correr()).resolves.toEqual({ motivo: 'listo', completadas: 1, faltan: 0 });
+    await expect(caso.pendientes()).resolves.toBe(0);
+    expect(sinDetalle.agregar).not.toHaveBeenCalled(); // la tela y el subtipo ya estaban
+    expect(detallar).toHaveBeenCalledTimes(1);
+
+    await repository.update(id, { ...REMERA, photoRef: 'otra.jpg' });
+    await expect(caso.pendientes()).resolves.toBe(1);
+    await repository.update(id, { ...REMERA, secondaryColors: [ROJO, { name: 'Blanco', hex: '#EDEAE4' }] });
+    await expect(caso.pendientes()).resolves.toBe(1);
+  });
+
+  it('una foto donde ya no se había distinguido la tela vuelve a estar pendiente por sus colores', async () => {
+    const { repository, sinDetalle, caso } = montar();
+    const { id } = await repository.add({ ...REMERA, material: undefined });
+    await sinDetalle.agregar(id, 'verde.jpg'); // de antes de que existiera la zona
+    await expect(caso.pendientes()).resolves.toBe(1);
+  });
+
+  it('un color que la persona carga mientras la IA mira queda como está y pendiente', async () => {
+    const ids: string[] = [];
+    const BLANCO: ColorSecundario = { name: 'Blanco', hex: '#EDEAE4' };
+    const { repository, caso, correr } = montar({
+      'verde.jpg': async () => {
+        await repository.update(ids[0], { ...REMERA, secondaryColors: [ROJO, BLANCO] });
+        return ok({ zonas: zonas({ Rojo: 'detalle', Azul: 'detalle' }) });
+      },
+    });
+    ids.push((await repository.add(REMERA)).id);
+    await correr();
+    await expect(repository.getById(ids[0])).resolves.toMatchObject({ secondaryColors: [{ ...ROJO, zona: 'detalle' }, BLANCO] });
+    expect((await repository.getById(ids[0]))?.secondaryColors[1].zona).toBeUndefined();
+    await expect(caso.pendientes()).resolves.toBe(1);
   });
 });
 

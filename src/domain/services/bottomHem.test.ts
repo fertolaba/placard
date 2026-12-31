@@ -137,9 +137,12 @@ describe('SuggestOutfits: elige el calzado de cada idea', () => {
     expect(outfits.map(ids)).toEqual([['campera', 'jogger', 'baja']]);
   });
 
-  it('una sola idea por arriba + abajo, con el calzado que mejor puntúa', async () => {
+  it('campera tech + jogger tech con gruesa y caña alta: salen las dos, primero la que mejor puntúa', async () => {
     const outfits = await suggest([camperaTech, joggerTech, gruesa, canaAlta]);
-    expect(outfits.map(ids)).toEqual([['campera', 'jogger', 'alta']]);
+    expect(outfits.map(ids)).toEqual([
+      ['campera', 'jogger', 'alta'],
+      ['campera', 'jogger', 'gruesa'],
+    ]);
   });
 
   it('si ningún calzado va, la idea se muestra sin calzado', async () => {

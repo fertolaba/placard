@@ -55,6 +55,17 @@ describe('una ficha abierta desde antes de "Completar datos de mis prendas"', ()
     expect([quitado.subtipo, quitado.material]).toEqual(['campera_de_cuero', undefined]);
   });
 
+  it('un color que sigue estando conserva su zona; uno nuevo queda sin zona', async () => {
+    const repository = new InMemoryGarmentRepository(async () => 'ana');
+    const { photoUri: _photoUri, ...campos } = BORRADOR;
+    const [rojo, azul, blanco] = [['Rojo', '#C0392B'], ['Azul', '#2F5FA8'], ['Blanco', '#EDEAE4']].map(([name, hex]) => ({ name, hex }));
+    const { id } = await repository.add({ ...campos, secondaryColors: [rojo, azul], photoRef: 'campera.jpg' });
+    await repository.completarZonas(id, new Map([[rojo.hex, 'detalle'], [azul.hex, 'grande']])); // con la ficha ya abierta
+    const editar = new UpdateGarment(repository, { save: async (uri) => uri, remove: async () => undefined });
+    const editada = await editar.execute({ ...campos, secondaryColors: [rojo, blanco], id, detalleAlAbrir: {}, newPhotoUri: null });
+    expect(editada.secondaryColors).toEqual([{ ...rojo, zona: 'detalle' }, blanco]);
+  });
+
   it('si cambió la categoría, el subtipo completado no va', async () => {
     const { guardar } = await abrir();
     const movida = await guardar({ category: 'top' });

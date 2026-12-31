@@ -51,6 +51,7 @@ export function GarmentForm({ title, submitLabel, busyLabel = 'Guardando…', in
   const shownError = error ?? form.pickerError ?? (triedToSave ? saveBlocker : null);
 
   useAnnouncement(phase === 'idle' ? null : analyzing ? ANALYZING_TITLE : (problem?.message ?? form.hint));
+  useAnnouncement(form.asksCropped ? '¿Es cropped? Podés contestar debajo de Tipo.' : null); // en fila, después del aviso del análisis
   useAnnouncement(shownError);
 
   // Una sola pregunta para cualquier forma de salir con cambios: "Cancelar" o bajar el modal con el gesto.
@@ -145,6 +146,7 @@ export function GarmentForm({ title, submitLabel, busyLabel = 'Guardando…', in
             Keyboard.dismiss(); // si estaba escribiendo el nombre, el teclado no queda tapando la hoja
             dispatch({ type: 'openSheet', id });
           }}
+          onAnswerCropped={form.asksCropped ? (cropped) => dispatch({ type: 'answerCropped', cropped }) : null}
         />
         {styleNames ? <Text style={styles.styles}>{styleNames}</Text> : null}
         {analyzing ? <TextAction label="Completar a mano" onPress={form.skipAnalysis} /> : null}
@@ -205,7 +207,7 @@ function TextAction({ label, onPress, disabled, danger = false }: { label: strin
   );
 }
 
-// Los espacios están contados: en 390 × 844 (787 de hoja en iOS) la ficha entra sin scroll.
+// Los espacios están contados: en 390 × 844 (787 de hoja en iOS) la ficha entra sin scroll, también una prenda nueva con "¿Es cropped?".
 const useStyles = makeStyles((colors) => ({
   screen: { flex: 1, backgroundColor: colors.background },
   header: {

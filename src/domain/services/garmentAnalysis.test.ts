@@ -1,4 +1,4 @@
-import { parseDetalleDePrenda, parseGarmentAnalysis } from './garmentAnalysis';
+import { parseDetalleDePrenda, parseGarmentAnalysis, parseZonasDeColor } from './garmentAnalysis';
 
 function analysis(tipo: string, es_deportiva: boolean, extra: Record<string, unknown> = {}) {
   return {
@@ -163,5 +163,132 @@ describe('parseDetalleDePrenda', () => {
 
   it.each([null, undefined, 'cuero', 7, [], {}])('con %j no hay ningún dato, y no rompe', (raw) => {
     expect(parseDetalleDePrenda(raw, 'arriba')).toEqual({});
+  });
+});
+
+describe('parseGarmentAnalysis: zona de los colores secundarios', () => {
+  const secundariosDe = (colores_secundarios: unknown, extra: Record<string, unknown> = {}) =>
+    parseGarmentAnalysis(analysis('Remera', false, { color_dominante: 'Verde', colores_secundarios, ...extra }))?.secondaryColors.map(({ name, zona }) => [name, zona]);
+
+  it('guarda si cada uno es una zona grande o un detalle', () => {
+    expect(secundariosDe([{ color: 'Rojo', zona: 'detalle' }, { color: 'Azul', zona: 'grande' }])).toEqual([['Rojo', 'detalle'], ['Azul', 'grande']]);
+  });
+
+  it('acepta el formato viejo, solo con los nombres, y mezclado', () => {
+    expect(secundariosDe(['Rojo', 'Azul'])).toEqual([['Rojo', undefined], ['Azul', undefined]]);
+    expect(secundariosDe(['Rojo', { color: 'Azul', zona: 'detalle' }])).toEqual([['Rojo', undefined], ['Azul', 'detalle']]);
+  });
+
+  it.each([['desconocida', 'mediana'], ['con otra escritura', 'Grande'], ['null', null], ['ausente', undefined], ['un número', 1], ['una lista', ['grande']]])(
+    'con una zona %s el color queda, sin la zona',
+    (_, zona) => {
+      const [color] = parseGarmentAnalysis(analysis('Remera', false, { colores_secundarios: [{ color: 'Rojo', zona }] }))!.secondaryColors;
+      expect(color).toEqual({ name: 'Rojo', hex: '#C0392B' });
+      expect(color).not.toHaveProperty('zona');
+    },
+  );
+
+  it('sigue descartando los inventados, los repetidos y el dominante, con un máximo de tres', () => {
+    const zona = 'detalle';
+    expect(secundariosDe([{ color: 'Verde', zona }, { color: 'Arcoíris', zona }, { zona }, null, 7, { color: 'Rojo', zona }, { color: 'rojo', zona: 'grande' }])).toEqual([['Rojo', zona]]);
+    expect(secundariosDe(['Rojo', 'Azul', 'Blanco', 'Negro'].map((color) => ({ color, zona })))).toHaveLength(3);
+  });
+
+  it.each([undefined, null, 'Rojo', 3, { color: 'Rojo', zona: 'grande' }])('si en vez de una lista viene %j, la prenda se detecta igual', (raro) => {
+    expect(secundariosDe(raro)).toEqual([]);
+  });
+
+  it('el diseño de una zapatilla se decide igual que antes', () => {
+    const zapatilla = { categoria: 'calzado', estampado: 'logo', color_dominante: 'Verde oliva', colores_secundarios: [{ color: 'Violeta', zona: 'grande' }] };
+    expect(parseGarmentAnalysis(analysis('Zapatilla', false, zapatilla))?.estampado).toBe('grafico');
+  });
+});
+
+describe('parseGarmentAnalysis: cropped en una foto sin cuerpo', () => {
+  const extendida = (proporcion_torso: unknown, corte = 'regular', extra: Record<string, unknown> = {}) => {
+    const detection = parseGarmentAnalysis(analysis('Remera', false, { presentacion: 'sin_cuerpo', proporcion_torso, ruedo: 'recto', corte, ...extra }))!;
+    return [detection.cut, detection.croppedEnDuda];
+  };
+
+  it('hasta 1,10 y con el ruedo recto es cropped, diga lo que diga el corte', () => {
+    for (const proporcion of [0.5, 0.92, 1.06, 1.1]) {
+      expect(extendida(proporcion)).toEqual(['cropped', false]);
+      expect(extendida(proporcion, 'cropped')).toEqual(['cropped', false]);
+      expect(extendida(proporcion, 'no_aplica')).toEqual(['cropped', false]);
+    }
+  });
+
+  it('entre 1,10 y 1,25 queda en duda, y mientras tanto no es cropped', () => {
+    for (const proporcion of [1.11, 1.2, 1.25]) {
+      expect(extendida(proporcion, 'boxy')).toEqual(['boxy', true]);
+      expect(extendida(proporcion, 'cropped')).toEqual([null, true]);
+      expect(extendida(proporcion, 'boxy', { ruedo: 'no_recto' })).toEqual(['boxy', true]);
+    }
+  });
+
+  it('más de 1,25 nunca es cropped: ahí están las remeras comunes, de 1,29 en XL a 1,45 en M', () => {
+    for (const proporcion of [1.26, 1.29, 1.45, 2.5]) {
+      expect(extendida(proporcion, 'oversize')).toEqual(['oversize', false]);
+      expect(extendida(proporcion, 'cropped')).toEqual([null, false]);
+    }
+  });
+
+  it('corta pero sin el ruedo recto, vale lo que dijo la IA', () => {
+    for (const ruedo of ['no_recto', 'no_aplica', 'curvo', undefined]) {
+      expect(extendida(1, 'regular', { ruedo })).toEqual(['regular', false]);
+      expect(extendida(1, 'cropped', { ruedo })).toEqual(['cropped', false]);
+    }
+  });
+
+  it('vale igual para un top', () => {
+    expect(extendida(1, 'ajustado', { categoria: 'top' })).toEqual(['cropped', false]);
+    expect(extendida(1.2, 'ajustado', { categoria: 'top' })).toEqual(['ajustado', true]);
+  });
+
+  it('puesta en alguien, o sin saber cómo está, vale lo que dijo la IA', () => {
+    for (const presentacion of ['puesta', 'no_aplica', 'colgada', undefined, null]) {
+      for (const proporcion of [1, 1.2, 2]) {
+        expect(extendida(proporcion, 'regular', { presentacion })).toEqual(['regular', false]);
+        expect(extendida(proporcion, 'cropped', { presentacion })).toEqual(['cropped', false]);
+      }
+    }
+  });
+
+  it.each([0, -1.2, 0.49, 2.51, 72, '1.2', null, undefined, NaN])('una proporción de %p no se usa', (proporcion) => {
+    expect(extendida(proporcion)).toEqual(['regular', false]);
+    expect(extendida(proporcion, 'cropped')).toEqual(['cropped', false]);
+  });
+
+  it('en lo que va abajo y en el calzado no se mide', () => {
+    for (const proporcion of [1, 1.2]) {
+      expect(extendida(proporcion, 'baggy', { categoria: 'abajo' })).toEqual(['baggy', false]);
+      expect(extendida(proporcion, 'recta', { categoria: 'pollera' })).toEqual(['recta', false]);
+      expect(extendida(proporcion, 'no_aplica', { categoria: 'calzado' })).toEqual([null, false]);
+    }
+  });
+
+  it('una respuesta vieja, sin las medidas, se lee como siempre', () => {
+    expect(parseGarmentAnalysis(analysis('Remera', false, { corte: 'cropped' }))).toMatchObject({ cut: 'cropped', croppedEnDuda: false });
+  });
+});
+
+describe('parseZonasDeColor', () => {
+  const zonasDe = (zonas: unknown, preguntados = ['Rojo', 'Azul']) => [...parseZonasDeColor({ zonas }, preguntados)];
+
+  it('trae la zona de cada color que se preguntó', () => {
+    expect(zonasDe([{ color: 'Rojo', zona: 'grande' }, { color: 'Azul', zona: 'detalle' }])).toEqual([['Rojo', 'grande'], ['Azul', 'detalle']]);
+  });
+
+  it('descarta lo que no se ve, lo inventado y los colores que no se preguntaron', () => {
+    expect(zonasDe([{ color: 'Rojo', zona: 'no_se_ve' }, { color: 'Azul', zona: 'mediana' }, { color: 'Verde', zona: 'grande' }, { zona: 'grande' }, 'Rojo', null])).toEqual([]);
+    expect(zonasDe([{ color: 'Rojo', zona: 'grande' }], [])).toEqual([]);
+  });
+
+  it('si repite un color, vale la primera respuesta', () => {
+    expect(zonasDe([{ color: 'Rojo', zona: 'detalle' }, { color: 'Rojo', zona: 'grande' }])).toEqual([['Rojo', 'detalle']]);
+  });
+
+  it.each([null, undefined, 'x', 7, [], {}, { zonas: null }, { zonas: 'Rojo' }])('con %j no hay ninguna, y no rompe', (raw) => {
+    expect(parseZonasDeColor(raw, ['Rojo']).size).toBe(0);
   });
 });

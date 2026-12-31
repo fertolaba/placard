@@ -1,10 +1,10 @@
-import type { Garment, GarmentCategory } from '../entities/Garment';
+import type { ColorSecundario, Garment, GarmentCategory } from '../entities/Garment';
 import type { GarmentRepository } from '../repositories/GarmentRepository';
 import { finalMatch, SuggestOutfits } from '../usecases/SuggestOutfits';
-import { scoreOutfit } from './colorHarmony';
+import { hexToHsl, scoreOutfit } from './colorHarmony';
 import { evaluateOutfitCoherence } from './outfitCoherence';
-import { echoBonus, explainOutfit } from './outfitExplanation';
-import { evaluatePalette, OFF_RULE_MAX_MATCH, paletteDots } from './outfitPalette';
+import { colorMatch, echoBonus, explainOutfit } from './outfitExplanation';
+import { evaluatePalette, isFashionNeutral, OFF_RULE_MAX_MATCH, paletteDots, repeatedColor } from './outfitPalette';
 import type { GarmentColor } from './garmentColors';
 
 // Los colores de la lista que usa la IA (GARMENT_COLORS).
@@ -18,13 +18,16 @@ const AMARILLO: GarmentColor = { name: 'Amarillo', hex: '#E5C24A' };
 const AZUL: GarmentColor = { name: 'Azul', hex: '#2F5FA8' };
 const NARANJA: GarmentColor = { name: 'Naranja', hex: '#D9783A' };
 const VIOLETA: GarmentColor = { name: 'Violeta', hex: '#7A5BA8' };
+const CELESTE: GarmentColor = { name: 'Celeste', hex: '#9CC3E6' };
+const TURQUESA: GarmentColor = { name: 'Turquesa', hex: '#2BA6A4' };
+const BORDO: GarmentColor = { name: 'Bordó', hex: '#7A2E3A' };
 
 function garment(
   id: string,
   name: string,
   category: GarmentCategory,
   color: GarmentColor,
-  secondaryColors: GarmentColor[] = [],
+  secondaryColors: ColorSecundario[] = [],
   extra: Partial<Garment> = {},
 ): Garment {
   return {
@@ -114,6 +117,136 @@ describe('evaluatePalette', () => {
   });
 });
 
+describe('el jean es neutro', () => {
+  const remeraRoja = garment('t', 'Remera roja', 'arriba', ROJO);
+  const accents = (bottom: Garment) => evaluatePalette([remeraRoja, bottom]).groups.map((group) => group.color.name);
+
+  it('una bermuda de jean celeste no suma un acento, por el nombre, la tela o el subtipo; una de vestir celeste, sí', () => {
+    expect(accents(garment('b', 'Bermuda de jean clara', 'abajo', CELESTE))).toEqual(['Rojo']);
+    expect(accents(garment('b', 'Short denim', 'abajo', AZUL))).toEqual(['Rojo']);
+    expect(accents(garment('b', 'Bermuda', 'abajo', CELESTE, [], { material: 'jean' }))).toEqual(['Rojo']);
+    expect(accents(garment('b', 'Pantalón', 'abajo', AZUL, [], { subtipo: 'jean' }))).toEqual(['Rojo']);
+    expect(accents(garment('b', 'Bermuda', 'abajo', CELESTE))).toEqual(['Rojo', 'Celeste']);
+  });
+
+  it('un jean rojo no es neutro: con una remera verde choca', () => {
+    expect(evaluatePalette([garment('t', 'Remera verde', 'arriba', VERDE), garment('b', 'Jean rojo', 'abajo', ROJO)]).discard).toBe(true);
+  });
+
+  it('remera blanca + bermuda de jean clara + zapatilla blanca: "Neutros", y la explicación nombra el jean', () => {
+    const look = [remeraBlanca, garment('b', 'Bermuda de jean clara', 'abajo', CELESTE), zapatillaBlanca];
+    expect(explainOutfit(look).rule).toBe('neutros');
+    expect(explainOutfit(look).ruleText).toContain('jean celeste');
+  });
+});
+
+describe('zona grande o detalle', () => {
+  const conRojo = (category: GarmentCategory, zona?: ColorSecundario['zona']) =>
+    garment('x', 'Prenda', category, BLANCO, [{ ...ROJO, ...(zona && { zona }) }]);
+  const remeraVerde = garment('t', 'Remera verde', 'arriba', VERDE);
+
+  it('en el calzado, el rojo choca con el verde si es una zona grande o no se sabe; si es un detalle, no', () => {
+    expect(evaluatePalette([remeraVerde, jeanGris, conRojo('calzado', 'grande')]).discard).toBe(true);
+    expect(evaluatePalette([remeraVerde, jeanGris, conRojo('calzado')]).discard).toBe(true);
+    expect(evaluatePalette([remeraVerde, jeanGris, conRojo('calzado', 'detalle')]).discard).toBe(false);
+  });
+
+  it('en la ropa, unas letras rojas sin zona guardada son un detalle; unas mangas rojas son un acento', () => {
+    const zapatillaVerde = garment('s', 'Zapatilla verde', 'calzado', VERDE);
+    expect(evaluatePalette([conRojo('arriba'), jeanGris, zapatillaVerde]).discard).toBe(false);
+    expect(evaluatePalette([conRojo('arriba', 'grande'), jeanGris, zapatillaVerde]).discard).toBe(true);
+  });
+
+  it('un detalle igual une el look si se repite en otra prenda', () => {
+    const look = [camisetaMilan, pantalonNegro, zapatillaBlanca]; // el negro de la camiseta es un detalle
+    expect(explainOutfit(look).echoes).toHaveLength(1);
+  });
+});
+
+describe('el color que se repite arriba y en el calzado', () => {
+  const look = (top: GarmentColor, bottom: GarmentColor, shoe: GarmentColor, shoeColors: ColorSecundario[] = []) => [
+    garment('t', 'Remera', 'arriba', top),
+    garment('b', 'Pantalón', 'abajo', bottom),
+    garment('s', 'Zapatillas', 'calzado', shoe, shoeColors),
+  ];
+
+  it('lleva el nombre del color si es el mismo y, si no, el de la familia que comparten', () => {
+    expect(repeatedColor(look(BORDO, NEGRO, BORDO))?.name).toBe('Bordó');
+    expect(repeatedColor(look(BORDO, NEGRO, ROJO))?.name).toBe('Rojo');
+    expect(repeatedColor(look(VERDE, NEGRO, TURQUESA))?.name).toBe('Verde');
+    expect(repeatedColor(look(TURQUESA, NEGRO, AZUL))?.name).toBe('Azul');
+    expect(repeatedColor(look(ROJO, NEGRO, AZUL))).toBeNull();
+  });
+
+  it('la familia sale del nombre del color y no del tono exacto que midió la foto', () => {
+    const [bordo, turquesa, oliva] = [{ ...BORDO, hex: '#6B1F33' }, { ...TURQUESA, hex: '#2A93AB' }, { name: 'Verde oliva', hex: '#6B7A3A' }];
+    expect(repeatedColor(look(bordo, NEGRO, ROJO))?.name).toBe('Rojo'); // mide como un rosa
+    expect(repeatedColor(look(VERDE, NEGRO, turquesa))?.name).toBe('Verde'); // mide como un azul
+    expect(evaluatePalette(look(VERDE, NEGRO, turquesa, [NARANJA, ROJO])).discard).toBe(false);
+    expect(repeatedColor(look(oliva, NEGRO, VERDE))?.name).toBe('Verde');
+    // Un marrón que mide como un naranja y un rosa pastel que mide como un rojo.
+    expect(repeatedColor(look(NARANJA, NEGRO, { name: 'Marrón', hex: '#7A4A22' }))).toBeNull();
+    expect(repeatedColor(look({ name: 'Rosa pastel', hex: '#F4C2C2' }, NEGRO, ROJO))).toBeNull();
+  });
+
+  it('con un pantalón de color, los otros colores de ese calzado sí suman', () => {
+    expect(evaluatePalette(look(AZUL, AMARILLO, AZUL)).discard).toBe(false);
+    expect(evaluatePalette(look(AZUL, AMARILLO, AZUL, [ROJO, VERDE])).discard).toBe(true);
+    expect(evaluatePalette(look(AZUL, NEGRO, AZUL, [ROJO, VERDE])).discard).toBe(false);
+  });
+
+  it('una camiseta verde y roja va con zapatillas verdes y rojas', () => {
+    const camiseta = garment('t', 'Camiseta', 'arriba', VERDE, [{ ...ROJO, zona: 'grande' }]);
+    const conCalzado = (color: GarmentColor, secondary: ColorSecundario[] = []) =>
+      evaluatePalette([camiseta, pantalonNegro, garment('s', 'Zapatillas', 'calzado', color, secondary)]).discard;
+    expect(conCalzado(VERDE, [ROJO])).toBe(false);
+    expect(conCalzado(ROJO)).toBe(true);
+  });
+
+  it('un neutro no cuenta: "Negro de arriba a abajo" no existe', () => {
+    expect(repeatedColor(look(NEGRO, ROJO, NEGRO))).toBeNull();
+    expect(repeatedColor([garment('t', 'Camisa de jean', 'arriba', AZUL), pantalonNegro, garment('s', 'Zapatillas', 'calzado', AZUL)])).toBeNull();
+  });
+
+  it('los otros colores de ese calzado no chocan con el arriba, pero sí con el pantalón', () => {
+    const rojoYAzul = [ROJO, AZUL];
+    for (const shoe of [VERDE, TURQUESA]) {
+      expect(evaluatePalette(look(VERDE, NEGRO, shoe, rojoYAzul))).toMatchObject({ discard: false, offRule: false });
+    }
+    expect(evaluatePalette(look(VERDE, NEGRO, BLANCO, rojoYAzul)).discard).toBe(true);
+    expect(evaluatePalette(look(VERDE, VIOLETA, VERDE)).discard).toBe(false);
+    expect(evaluatePalette(look(VERDE, VIOLETA, VERDE, [AMARILLO])).discard).toBe(true);
+  });
+
+  it('turquesa arriba y verde en los pies no tapan un choque: con un pantalón rojo sigue descartada', () => {
+    expect(evaluatePalette(look(TURQUESA, ROJO, VERDE)).discard).toBe(true);
+  });
+
+  it('el puntaje de color le gana al de cualquier calzado neutro, y un secundario repetido no lo baja', () => {
+    for (const bottom of [NEGRO, DENIM, AMARILLO, AZUL]) {
+      const repeated = colorMatch(look(ROJO, bottom, ROJO));
+      for (const neutral of [NEGRO, BLANCO, GRIS_OSCURO]) expect(repeated).toBeGreaterThanOrEqual(colorMatch(look(ROJO, bottom, neutral)));
+      expect(colorMatch(look(ROJO, bottom, ROJO, [bottom]))).toBeGreaterThanOrEqual(repeated);
+    }
+  });
+
+  it('la explicación nombra las prendas y no contradice el título', () => {
+    const mismo = explainOutfit(look(ROJO, NEGRO, ROJO));
+    expect(mismo.rule).toBe('monocromo');
+    expect(mismo.ruleText).toContain('El rojo de tu remera vuelve en tus zapatillas');
+    const familia = explainOutfit(look(VERDE, NEGRO, TURQUESA));
+    expect(familia.rule).toBe('monocromo');
+    expect(familia.ruleText).toContain('El verde de tu remera y el turquesa de tus zapatillas son de la misma familia');
+    expect(familia.ruleText).not.toContain('arriesgada');
+  });
+
+  it('el mismo color arriba y abajo, sin calzado, también se lee bien', () => {
+    const { rule, ruleText } = explainOutfit(look(ROJO, ROJO, BLANCO).slice(0, 2));
+    expect(rule).toBe('monocromo');
+    expect(ruleText).toContain('El rojo se repite en tu remera y tu pantalón');
+  });
+});
+
 describe('SuggestOutfits con colores secundarios', () => {
   it('la musculosa de los Celtics no sale con las Jordan rojas: elige la zapatilla blanca y queda "Verde con neutros"', async () => {
     const outfits = await suggest([musculosaCeltics, jeanGris, jordan, zapatillaBlanca]);
@@ -158,7 +291,7 @@ describe('SuggestOutfits con colores secundarios', () => {
     const items = [remeraRoja, pantalonNegro, zapatillaBlanca];
     const [outfit] = await suggest(items);
     const before = finalMatch(
-      scoreOutfit(items.map((item) => item.colorHex)) + echoBonus(items),
+      scoreOutfit(items.map((item) => hexToHsl(item.colorHex)).map((hsl) => ({ hsl, neutral: isFashionNeutral(hsl) }))) + echoBonus(items),
       evaluateOutfitCoherence(remeraRoja, pantalonNegro, zapatillaBlanca).score,
     );
     expect(outfit.title).toBe('Rojo con neutros');

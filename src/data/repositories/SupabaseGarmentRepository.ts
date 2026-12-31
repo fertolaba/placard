@@ -10,12 +10,13 @@ import {
   type Garment,
   type GarmentCategory,
   type NewGarment,
+  type ZonaDeColor,
 } from '../../domain/entities/Garment';
 import { SEASONS, normalizeSeasons } from '../../domain/entities/Season';
 import type { CurrentUserId } from '../../domain/repositories/AuthRepository';
 import type { GarmentRepository } from '../../domain/repositories/GarmentRepository';
 import type { SessionCache } from '../../domain/services/SessionCache';
-import { parseSecondaryColors } from '../mappers/secondaryColors';
+import { parseSecondaryColors, sumarZonas } from '../mappers/secondaryColors';
 import { SignedUrls } from '../supabase/SignedUrls';
 import { GARMENT_PHOTOS_BUCKET } from '../supabase/SupabasePhotoStorage';
 
@@ -26,7 +27,7 @@ interface GarmentRow {
   category: GarmentCategory;
   color_hex: string;
   color_name: string;
-  secondary_colors: unknown; // jsonb: [{"name":"Blanco","hex":"#EDEAE4"}]
+  secondary_colors: unknown; // jsonb: [{"name":"Blanco","hex":"#EDEAE4","zona":"detalle"}]; sin zona = no se sabe
   seasons: string[];
   sporty: boolean;
   classic: boolean;
@@ -241,6 +242,24 @@ export class SupabaseGarmentRepository implements GarmentRepository, SessionCach
     // Cada dato en su pedido: que uno ya esté cargado no impide completar el otro.
     if (isSubtipoDe(category, subtipo)) await this.completar(id, userId, category, 'subtipo', subtipo);
     if (isMaterial(material)) await this.completar(id, userId, category, 'material', material);
+  }
+
+  async completarZonas(id: string, zonas: ReadonlyMap<string, ZonaDeColor>): Promise<void> {
+    if (!UUID.test(id)) return;
+    const userId = await this.currentUserId();
+    const { data, error } = await this.client.from('garments').select('secondary_colors').eq('id', id).eq('user_id', userId).maybeSingle();
+    if (error) throw fail(LOAD_ERROR, error);
+    const guardados = (data as Pick<GarmentRow, 'secondary_colors'> | null)?.secondary_colors;
+    const colores = sumarZonas(guardados, zonas);
+    if (!colores) return;
+    // La condición sobre lo que se leyó: si la persona cambió los colores mientras tanto, gana lo suyo.
+    const { error: errorAlGuardar } = await this.client
+      .from('garments')
+      .update({ secondary_colors: colores })
+      .eq('id', id)
+      .eq('user_id', userId)
+      .eq('secondary_colors', JSON.stringify(guardados));
+    if (errorAlGuardar) throw fail(SAVE_ERROR, errorAlGuardar);
   }
 
   /** Que no cambie ninguna fila no es un error: el dato ya estaba, o la prenda se borró o cambió de categoría. */

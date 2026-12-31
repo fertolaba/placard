@@ -1,9 +1,8 @@
 import type { Formalidad } from '../entities/Formality';
-import type { CalzadoTipo, DetalleDePrenda, Estampado, Garment, GarmentCategory, Material, Subtipo } from '../entities/Garment';
+import type { CalzadoTipo, ColorSecundario, DetalleDePrenda, Estampado, Garment, GarmentCategory, Material, Subtipo } from '../entities/Garment';
 import type { Season } from '../entities/Season';
 import type { GarmentRepository } from '../repositories/GarmentRepository';
-import { normalizeGarmentData } from '../services/garmentRules';
-import type { GarmentColor } from '../services/garmentColors';
+import { conZonas, normalizeGarmentData, zonasDe } from '../services/garmentRules';
 import type { PhotoStorage } from '../services/PhotoStorage';
 
 export interface GarmentEdit {
@@ -12,7 +11,7 @@ export interface GarmentEdit {
   category: GarmentCategory;
   colorHex: string;
   colorName: string;
-  secondaryColors: GarmentColor[];
+  secondaryColors: ColorSecundario[];
   seasons: Season[];
   sporty: boolean;
   classic: boolean;
@@ -40,7 +39,8 @@ export class UpdateGarment {
     // "Completar datos de mis prendas" puede haberlos cargado con la ficha abierta: los que la persona no cambió quedan como están en la base.
     const subtipo = fields.subtipo === detalleAlAbrir.subtipo ? current.subtipo : fields.subtipo;
     const material = fields.material === detalleAlAbrir.material ? current.material : fields.material;
-    const data = normalizeGarmentData({ ...fields, subtipo, material, photoRef: current.photoRef });
+    const secondaryColors = conZonas(fields.secondaryColors, zonasDe(current.secondaryColors)); // la zona no se edita: un color que sigue estando conserva la suya
+    const data = normalizeGarmentData({ ...fields, subtipo, material, secondaryColors, photoRef: current.photoRef });
     if (newPhotoUri === null) return this.repository.update(id, data);
 
     const newRef = await this.photos.save(newPhotoUri);

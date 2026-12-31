@@ -4,6 +4,7 @@ import {
   isSubtipoDe,
   MAX_SECONDARY_COLORS,
   type CalzadoTipo,
+  type ColorSecundario,
   type Estampado,
   type GarmentCategory,
   type Material,
@@ -22,7 +23,7 @@ export interface GarmentDraft {
   calzadoTipo: CalzadoTipo | undefined;
   sporty: boolean; // camiseta de fútbol
   color: GarmentColor | null;
-  secondaryColors: readonly GarmentColor[];
+  secondaryColors: readonly ColorSecundario[]; // la zona de cada uno viaja, pero no se muestra ni se edita
   seasons: readonly Season[];
   formalidad: Formalidad | undefined;
   classic: boolean; // no se muestra: lo maneja la formalidad (ver chooseFormalidad)
@@ -36,7 +37,7 @@ export interface GarmentFormInitial {
   category: GarmentCategory;
   colorHex: string;
   colorName: string;
-  secondaryColors: GarmentColor[];
+  secondaryColors: ColorSecundario[];
   seasons: Season[];
   corte?: string;
   calzadoTipo?: CalzadoTipo;
@@ -62,7 +63,7 @@ export interface GarmentFormValues {
   sporty: boolean;
   classic: boolean;
   color: GarmentColor;
-  secondaryColors: GarmentColor[];
+  secondaryColors: ColorSecundario[];
   newPhotoUri: string | null; // null = no se eligió una foto nueva
 }
 
@@ -133,7 +134,7 @@ export const chooseFormalidad = (draft: GarmentDraft, formalidad: Formalidad): G
   classic: formalidad === 'clasico',
 });
 
-const without = (colors: readonly GarmentColor[], hex: string) => colors.filter((item) => item.hex !== hex);
+const without = (colors: readonly ColorSecundario[], hex: string) => colors.filter((item) => item.hex !== hex);
 
 /** El principal nunca se repite entre los detalles: si estaba ahí, sale. */
 export const chooseMainColor = (draft: GarmentDraft, color: GarmentColor): GarmentDraft => ({
@@ -142,19 +143,19 @@ export const chooseMainColor = (draft: GarmentDraft, color: GarmentColor): Garme
   secondaryColors: without(draft.secondaryColors, color.hex),
 });
 
-/** Agrega o quita un color de detalle; con MAX_SECONDARY_COLORS elegidos no se agregan más. */
-export function toggleSecondaryColor(draft: GarmentDraft, color: GarmentColor): GarmentDraft {
+/** Agrega (sin zona: no se sabe) o quita un color de detalle; con MAX_SECONDARY_COLORS elegidos no se agregan más. */
+export function toggleSecondaryColor(draft: GarmentDraft, { name, hex }: GarmentColor): GarmentDraft {
   const { secondaryColors } = draft;
-  if (secondaryColors.some((item) => item.hex === color.hex)) {
-    return { ...draft, secondaryColors: without(secondaryColors, color.hex) };
+  if (secondaryColors.some((item) => item.hex === hex)) {
+    return { ...draft, secondaryColors: without(secondaryColors, hex) };
   }
-  if (secondaryColors.length >= MAX_SECONDARY_COLORS || color.hex === draft.color?.hex) return draft;
-  return { ...draft, secondaryColors: [...secondaryColors, color] };
+  if (secondaryColors.length >= MAX_SECONDARY_COLORS || hex === draft.color?.hex) return draft;
+  return { ...draft, secondaryColors: [...secondaryColors, { name, hex }] };
 }
 
 const isColor = (value: unknown): value is GarmentColor => typeof value === 'object' && value !== null && 'hex' in value;
 
-/** Las listas (épocas, detalles) son iguales si tienen lo mismo, en cualquier orden. */
+/** Las listas (épocas, detalles) son iguales si tienen lo mismo, en cualquier orden. De un color no cuenta la zona: la persona no la ve. */
 function sameValue(a: unknown, b: unknown): boolean {
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item) => b.some((other) => sameValue(item, other)));
   if (isColor(a) && isColor(b)) return a.hex === b.hex;

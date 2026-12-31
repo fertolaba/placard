@@ -1,6 +1,15 @@
-import { isMaterial, isSubtipoDe, type DetalleDePrenda, type Garment, type GarmentCategory, type NewGarment } from '../../domain/entities/Garment';
+import {
+  isMaterial,
+  isSubtipoDe,
+  type DetalleDePrenda,
+  type Garment,
+  type GarmentCategory,
+  type NewGarment,
+  type ZonaDeColor,
+} from '../../domain/entities/Garment';
 import type { CurrentUserId } from '../../domain/repositories/AuthRepository';
 import type { GarmentRepository } from '../../domain/repositories/GarmentRepository';
+import { conZonas } from '../../domain/services/garmentRules';
 import { SAMPLE_GARMENTS } from '../seed/sampleGarments';
 
 type StoredGarment = Omit<Garment, 'imageUri'>;
@@ -101,6 +110,14 @@ export class InMemoryGarmentRepository implements GarmentRepository {
           material: item.material ?? (isMaterial(material) ? material : undefined),
         };
       }),
+    );
+  }
+
+  async completarZonas(id: string, zonas: ReadonlyMap<string, ZonaDeColor>): Promise<void> {
+    const { userId, records } = await this.records();
+    this.recordsByUser.set(
+      userId,
+      records.map((item) => (item.id === id ? { ...item, secondaryColors: conZonas(item.secondaryColors, zonas) } : item)),
     );
   }
 }

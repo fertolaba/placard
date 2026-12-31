@@ -1,5 +1,5 @@
 import type { Formalidad } from '../entities/Formality';
-import type { CalzadoTipo, DetalleDePrenda, Estampado, GarmentCategory, Material, Subtipo } from '../entities/Garment';
+import type { CalzadoTipo, ColorSecundario, DetalleDePrenda, Estampado, GarmentCategory, Material, Subtipo, ZonaDeColor } from '../entities/Garment';
 import type { Season } from '../entities/Season';
 import type { GarmentColor } from './garmentColors';
 
@@ -13,6 +13,7 @@ export interface GarmentTypeDetection {
   sleeve: SleeveLength | null; // null = no se sabe o no aplica (solo "arriba" y "top" tienen mangas)
   seasons: Season[] | null; // épocas deducidas del largo de manga; null = no se pudo deducir
   cut: string | null; // corte deducido de la silueta (uno de GARMENT_CUTS[category]); null = no se sabe o no aplica (calzado)
+  croppedEnDuda: boolean; // extendida y con un largo que podría ser cropped o no: se pregunta. Mientras tanto, `cut` nunca es "cropped"
   calzadoTipo: CalzadoTipo | null; // solo calzado (viene de "calzado_tipo", ya filtrado); null = no se sabe o no es calzado
   sporty: boolean; // camiseta de fútbol; la IA también marca shorts de fútbol y botines (viene de "es_deportiva", ya filtrado)
   classic: boolean; // prenda clásica o formal (viene de "es_clasica", ya filtrado)
@@ -21,7 +22,7 @@ export interface GarmentTypeDetection {
   subtipo: Subtipo | null; // uno de GARMENT_SUBTIPOS[category]; null = no se distingue
   material: Material | null; // null = no se distingue
   dominantColor: GarmentColor | null; // el color que ocupa más superficie de la prenda (de "color_dominante"); null = no lo dijo
-  secondaryColors: GarmentColor[]; // colores de detalles (de "colores_secundarios"), sin el dominante; vacío si es lisa
+  secondaryColors: ColorSecundario[]; // los otros colores (de "colores_secundarios"), sin el dominante; vacío si es lisa
 }
 
 /** Avisos mientras se analiza: la IA está con mucha demanda y se vuelve a intentar. */
@@ -47,15 +48,21 @@ export class DetectionUnavailableError extends Error {
 /** Lo que devuelve el caso de uso: la detección (null = no es una prenda que la app maneje) o por qué no la hubo. */
 export type DetectionResult = { status: 'ok'; detection: GarmentTypeDetection | null } | { status: DetectionFailure };
 
+/** Lo que se distingue en la foto de una prenda ya cargada. `zonas` va por nombre de color, de los que se preguntaron. */
+export interface DetalleVisto extends DetalleDePrenda {
+  zonas?: ReadonlyMap<string, ZonaDeColor>;
+}
+
 /** Lo mismo, para completar los datos de una prenda ya cargada. */
-export type DetalleResult = { status: 'ok'; detalle: DetalleDePrenda } | { status: DetectionFailure };
+export type DetalleResult = { status: 'ok'; detalle: DetalleVisto } | { status: DetectionFailure };
 
 /** Mira una foto y dice qué prenda es (null si no es una prenda que la app maneje). Lanza DetectionUnavailableError si no pudo mirarla. */
 export interface CategoryDetector {
   detect(photoUri: string, hooks?: DetectionHooks): Promise<GarmentTypeDetection | null>;
   /**
-   * Mira solo la tela y el subtipo de una prenda que ya está cargada con esa categoría. Lo que no se distingue no viene. null = sin
-   * IA configurada. Lanza DetectionUnavailableError si no pudo mirarla.
+   * Mira solo la tela, el subtipo y si cada uno de estos colores secundarios (por nombre) es una zona grande o un detalle, en una
+   * prenda que ya está cargada con esa categoría. Lo que no se distingue no viene. null = sin IA configurada. Lanza
+   * DetectionUnavailableError si no pudo mirarla.
    */
-  detectDetalle(photoUri: string, category: GarmentCategory, hooks?: DetectionHooks): Promise<DetalleDePrenda | null>;
+  detectDetalle(photoUri: string, category: GarmentCategory, colores: readonly string[], hooks?: DetectionHooks): Promise<DetalleVisto | null>;
 }

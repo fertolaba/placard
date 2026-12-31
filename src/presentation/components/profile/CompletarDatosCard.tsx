@@ -8,7 +8,7 @@ import { avanceDe, textosDeCompletar } from './textosDeCompletar';
 
 const AVANCE_TRANSITION = { transitionProperty: ['width', 'backgroundColor'], transitionDuration: 350 };
 
-/** Completa con la IA el tipo y la tela de las prendas que ya estaban cargadas. Sin IA configurada, o sin nada que completar, no está. */
+/** Completa con la IA el tipo, la tela y qué colores son solo un detalle en las prendas que ya estaban cargadas. Sin IA configurada, o sin nada que completar, no está. */
 export function CompletarDatosCard() {
   return env.geminiApiKey === '' ? null : <Tarjeta />;
 }

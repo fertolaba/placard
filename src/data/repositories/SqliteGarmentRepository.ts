@@ -9,11 +9,12 @@ import {
   type Garment,
   type GarmentCategory,
   type NewGarment,
+  type ZonaDeColor,
 } from '../../domain/entities/Garment';
 import { SEASONS, normalizeSeasons, type Season } from '../../domain/entities/Season';
 import type { CurrentUserId } from '../../domain/repositories/AuthRepository';
 import type { GarmentRepository } from '../../domain/repositories/GarmentRepository';
-import { parseSecondaryColors } from '../mappers/secondaryColors';
+import { parseSecondaryColors, sumarZonas } from '../mappers/secondaryColors';
 
 /** Forma de la fila tal como está en la tabla (con nombres en snake_case). */
 interface GarmentRow {
@@ -171,5 +172,20 @@ export class SqliteGarmentRepository implements GarmentRepository {
     if (isMaterial(material)) {
       await db.runAsync('UPDATE garments SET material = ? WHERE id = ? AND user_id = ? AND category = ? AND material IS NULL', material, id, userId, category);
     }
+  }
+
+  async completarZonas(id: string, zonas: ReadonlyMap<string, ZonaDeColor>): Promise<void> {
+    const [db, userId] = await Promise.all([this.getDatabase(), this.currentUserId()]);
+    const row = await db.getFirstAsync<{ secondary_colors: string }>('SELECT secondary_colors FROM garments WHERE id = ? AND user_id = ?', id, userId);
+    const colores = row && sumarZonas(row.secondary_colors, zonas);
+    if (!colores) return;
+    // La condición sobre lo que se leyó: si la persona cambió los colores mientras tanto, gana lo suyo.
+    await db.runAsync(
+      'UPDATE garments SET secondary_colors = ? WHERE id = ? AND user_id = ? AND secondary_colors = ?',
+      JSON.stringify(colores),
+      id,
+      userId,
+      row.secondary_colors,
+    );
   }
 }

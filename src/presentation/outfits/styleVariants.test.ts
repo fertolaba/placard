@@ -2,6 +2,7 @@ import type { Garment, GarmentCategory } from '../../domain/entities/Garment';
 import { STYLE_REFERENCES } from '../../domain/services/styleCatalog';
 import { GetStyleMatches } from '../../domain/usecases/GetStyleMatches';
 import type { GarmentRepository } from '../../domain/repositories/GarmentRepository';
+import { colorMatch } from '../../domain/services/outfitExplanation';
 import { homeStyle } from '../../domain/services/styleAffinity';
 import { buildStyleVariants, styleCoverage, zoneGarments } from './styleVariants';
 
@@ -149,6 +150,14 @@ describe('buildStyleVariants', () => {
     const variants = buildStyleVariants(styleCoverage(streetwear, [WARDROBE[0], WARDROBE[4], WARDROBE[5], WARDROBE[7]]));
     const scores = variants.map((variant) => variant.matchPercent);
     expect(scores).toEqual([...scores].sort((a, b) => b - a));
+  });
+
+  it('camiseta azul + jean en Blokecore: el match usa el puntaje de color del mazo, así que las zapatillas azules van antes que las negras', () => {
+    const blokecore = STYLE_REFERENCES.find((reference) => reference.id === 'blokecore')!;
+    const wardrobe = [WARDROBE[3], WARDROBE[4], garment('zapas-negras', 'calzado', '#26262B'), garment('zapas-azules', 'calzado', '#2F5FA8')];
+    const variants = buildStyleVariants(styleCoverage(blokecore, wardrobe));
+    expect(variants.map((variant) => variant.shoe?.id)).toEqual(['zapas-azules', 'zapas-negras']);
+    for (const { top, bottom, shoe, matchPercent } of variants) expect(matchPercent).toBe(colorMatch([top!, bottom!, shoe!]));
   });
 
   it('usa huecos cuando falta un tipo y no arma nada sin prendas', () => {

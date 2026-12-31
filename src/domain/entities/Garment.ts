@@ -188,6 +188,18 @@ export const isSubtipoDe = (category: GarmentCategory, value: unknown): value is
 /** Cuántos colores secundarios se guardan como máximo por prenda. */
 export const MAX_SECONDARY_COLORS = 3;
 
+/** Cuánto pesa un color secundario: una parte entera de la prenda (mangas, un panel) o un detalle (letras, costuras, logo, vivos). */
+export const ZONAS_DE_COLOR = ['grande', 'detalle'] as const;
+export type ZonaDeColor = (typeof ZONAS_DE_COLOR)[number];
+
+export const isZonaDeColor = (value: unknown): value is ZonaDeColor =>
+  typeof value === 'string' && (ZONAS_DE_COLOR as readonly string[]).includes(value);
+
+/** Se guarda en el mismo JSON que el resto del color. Sin `zona` = no se sabe: qué se supone lo decide outfitPalette. */
+export interface ColorSecundario extends GarmentColor {
+  zona?: ZonaDeColor;
+}
+
 /** Todos los cortes, sin repetir (para el esquema que se le pide a la IA). */
 export const ALL_GARMENT_CUTS: readonly string[] = [...new Set(Object.values(GARMENT_CUTS).flat())];
 
@@ -197,7 +209,7 @@ export interface Garment {
   category: GarmentCategory;
   colorHex: string; // color dominante, formato #RRGGBB
   colorName: string; // nombre del color dominante
-  secondaryColors: GarmentColor[]; // colores de detalles (rayas, estampa, logo, costuras); hasta MAX_SECONDARY_COLORS
+  secondaryColors: ColorSecundario[]; // los que no son el dominante (mangas, rayas, estampa, logo, costuras); hasta MAX_SECONDARY_COLORS
   seasons: Season[]; // épocas del año en las que se usa (al menos una)
   corte?: string; // uno de GARMENT_CUTS[category]; opcional
   calzadoTipo?: CalzadoTipo; // solo calzado; sin valor = prenda vieja o no se sabe (no la excluye de ningún estilo)

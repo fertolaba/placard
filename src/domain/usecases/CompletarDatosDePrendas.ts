@@ -1,7 +1,16 @@
-import { isMaterial, isSubtipoDe, type DetalleDePrenda, type Garment, type GarmentCategory } from '../entities/Garment';
+import {
+  isMaterial,
+  isSubtipoDe,
+  isZonaDeColor,
+  type ColorSecundario,
+  type DetalleDePrenda,
+  type Garment,
+  type GarmentCategory,
+} from '../entities/Garment';
 import type { FotosSinDetalleRepository } from '../repositories/FotosSinDetalleRepository';
 import type { GarmentRepository } from '../repositories/GarmentRepository';
-import type { DetalleResult } from '../services/CategoryDetector';
+import type { DetalleResult, DetalleVisto } from '../services/CategoryDetector';
+import { conZonas } from '../services/garmentRules';
 
 export interface AvanceDeCompletar {
   van: number; // prendas ya miradas en esta vuelta
@@ -14,9 +23,9 @@ export interface ResultadoDeCompletar {
   faltan: number; // las que quedan pendientes
 }
 
-/** Mira la tela y el subtipo en la foto de una prenda. Nunca lanza, y espera sola su turno y la pausa entre una y otra. */
+/** Mira en la foto la tela, el subtipo y la zona de esos colores. Nunca lanza, y espera sola su turno y la pausa entre una y otra. */
 export interface DetectorDeDetalle {
-  detallar(photoUri: string, category: GarmentCategory): Promise<DetalleResult>;
+  detallar(photoUri: string, category: GarmentCategory, colores: readonly string[]): Promise<DetalleResult>;
 }
 
 /** Con esta cantidad de fallas seguidas ya no es una foto: se corta para no fallar una por una. */
@@ -25,18 +34,38 @@ const MAX_FALLAS_SEGUIDAS = 2;
 /** Cómo quedó una prenda: con algún dato nuevo, sin nada más que hacer, para la próxima vuelta, o por qué no se la pudo mirar. */
 type Paso = 'completada' | 'resuelta' | 'pendiente' | 'saturated' | 'failed';
 
-const leFaltaAlgo = ({ subtipo, material }: DetalleDePrenda): boolean => subtipo === undefined || material === undefined;
+const leFaltaDetalle = ({ subtipo, material }: DetalleDePrenda): boolean => subtipo === undefined || material === undefined;
+const sinZona = (colores: readonly ColorSecundario[]) => colores.filter(({ zona }) => zona === undefined);
+const leFaltaAlgo = (prenda: Garment): boolean => leFaltaDetalle(prenda) || sinZona(prenda.secondaryColors).length > 0;
 
-/** Completa con la IA el subtipo y el material de las prendas ya cargadas que no los tienen. No toca nada más. */
+/** Qué foto y qué colores se miraron: con otra foto, o con un color nuevo, hay que volver a preguntar. */
+const huellaDeZonas = (photoRef: string | null, colores: readonly ColorSecundario[]): string =>
+  `${photoRef}|${sinZona(colores).map(({ hex }) => hex).join()}`;
+
+/** Lo que vio la IA de los colores que todavía no tienen zona, por hex. */
+function zonasNuevas(colores: readonly ColorSecundario[], { zonas }: DetalleVisto) {
+  return new Map(
+    sinZona(colores).flatMap(({ name, hex }) => {
+      const zona = zonas?.get(name);
+      return isZonaDeColor(zona) ? [[hex.toUpperCase(), zona] as const] : [];
+    }),
+  );
+}
+
+/**
+ * Completa con la IA lo que les falta a las prendas ya cargadas: el subtipo, el material y si cada color secundario es una zona grande
+ * o un detalle. No toca nada más.
+ */
 export class CompletarDatosDePrendas {
   private enCurso: Promise<unknown> = Promise.resolve();
   private ultimas = 0; // las pendientes de la última lectura, por si la próxima falla
   private readonly fallaron = new Set<string>(); // van al final de la próxima vuelta: si no, dos fotos rotas la cortarían siempre ahí
 
   constructor(
-    private readonly repository: Pick<GarmentRepository, 'getAll' | 'getById' | 'guardaDetalle' | 'completarDetalle'>,
+    private readonly repository: Pick<GarmentRepository, 'getAll' | 'getById' | 'guardaDetalle' | 'completarDetalle' | 'completarZonas'>,
     private readonly detector: DetectorDeDetalle,
     private readonly sinDetalle: FotosSinDetalleRepository,
+    private readonly sinZonas: FotosSinDetalleRepository,
   ) {}
 
   /** Cuántas se pueden completar; 0 si la base no guarda el detalle. Lanza un error si no se pudieron leer. */
@@ -87,8 +116,12 @@ export class CompletarDatosDePrendas {
   private async buscar(): Promise<Garment[]> {
     let pendientes: Garment[] = [];
     if (await this.repository.guardaDetalle()) {
-      const [prendas, miradas] = await Promise.all([this.repository.getAll(), this.sinDetalle.getAll()]);
-      pendientes = prendas.filter((prenda) => prenda.photoRef !== null && leFaltaAlgo(prenda) && miradas.get(prenda.id) !== prenda.photoRef);
+      const [prendas, sinDetalle, sinZonas] = await Promise.all([this.repository.getAll(), this.sinDetalle.getAll(), this.sinZonas.getAll()]);
+      pendientes = prendas.filter(({ id, photoRef, secondaryColors, subtipo, material }) => {
+        if (photoRef === null) return false;
+        if (leFaltaDetalle({ subtipo, material }) && sinDetalle.get(id) !== photoRef) return true;
+        return sinZona(secondaryColors).length > 0 && sinZonas.get(id) !== huellaDeZonas(photoRef, secondaryColors);
+      });
     }
     this.ultimas = pendientes.length;
     return pendientes;
@@ -100,7 +133,8 @@ export class CompletarDatosDePrendas {
     if (!antes || antes.photoRef === null || !leFaltaAlgo(antes)) return 'resuelta';
     if (antes.imageUri === null) return 'failed'; // tiene foto, pero no se consiguió su dirección
 
-    const resultado = await this.detector.detallar(antes.imageUri, antes.category);
+    const preguntados = sinZona(antes.secondaryColors).map(({ name }) => name);
+    const resultado = await this.detector.detallar(antes.imageUri, antes.category, preguntados);
     if (resultado.status !== 'ok') return resultado.status;
 
     const ahora = await this.repository.getById(id);
@@ -111,10 +145,18 @@ export class CompletarDatosDePrendas {
       ...(ahora.subtipo === undefined && isSubtipoDe(ahora.category, subtipo) && { subtipo }),
       ...(ahora.material === undefined && isMaterial(material) && { material }),
     };
-    const hayAlgo = Object.keys(nuevo).length > 0;
-    if (hayAlgo) await this.repository.completarDetalle(id, ahora.category, nuevo);
-    if (leFaltaAlgo({ ...ahora, ...nuevo })) await this.sinDetalle.agregar(id, antes.photoRef); // no se distingue en esta foto
-    return hayAlgo ? 'completada' : 'resuelta';
+    const zonas = zonasNuevas(ahora.secondaryColors, resultado.detalle);
+    const hayDetalle = Object.keys(nuevo).length > 0;
+    if (hayDetalle) await this.repository.completarDetalle(id, ahora.category, nuevo);
+    if (zonas.size > 0) await this.repository.completarZonas(id, zonas);
+
+    // Lo que no se distingue en esta foto no se vuelve a preguntar. Un color cargado mientras tanto todavía no se preguntó.
+    if (leFaltaDetalle({ ...ahora, ...nuevo })) await this.sinDetalle.agregar(id, antes.photoRef);
+    const siguenSinZona = sinZona(conZonas(ahora.secondaryColors, zonas));
+    if (siguenSinZona.length > 0 && siguenSinZona.every(({ name }) => preguntados.includes(name))) {
+      await this.sinZonas.agregar(id, huellaDeZonas(antes.photoRef, siguenSinZona));
+    }
+    return hayDetalle || zonas.size > 0 ? 'completada' : 'resuelta';
   }
 }
 

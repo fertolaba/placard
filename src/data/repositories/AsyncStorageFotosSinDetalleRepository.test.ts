@@ -31,6 +31,16 @@ it('lo dañado se descarta sin perder el resto', async () => {
   }
 });
 
+it('las fotos sin zona van en otra lista, que también se borra con la cuenta', async () => {
+  const sinZona = new AsyncStorageFotosSinDetalleRepository(async () => 'ana', 'fotosSinZona');
+  await de('ana').agregar('campera', 'campera.jpg');
+  await sinZona.agregar('campera', 'campera.jpg|#C0392B');
+  await expect(guardadas('ana')).resolves.toEqual({ campera: 'campera.jpg' });
+  await expect(sinZona.getAll()).resolves.toEqual(new Map([['campera', 'campera.jpg|#C0392B']]));
+  await new AsyncStorageAccountLocalData(async () => 'ana', async () => undefined).clear();
+  await expect(sinZona.getAll()).resolves.toEqual(new Map());
+});
+
 it('se borran al eliminar la cuenta; las de otra cuenta quedan', async () => {
   await de('ana').agregar('campera', 'campera.jpg');
   await de('beto').agregar('jean', 'jean.jpg');

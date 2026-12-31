@@ -207,6 +207,7 @@ export const container = {
     garmentRepository,
     detectGarmentCategory,
     new AsyncStorageFotosSinDetalleRepository(currentUserId),
+    new AsyncStorageFotosSinDetalleRepository(currentUserId, 'fotosSinZona'),
   ),
   sePuedeGuardarDetalle: new SePuedeGuardarDetalle(garmentRepository),
   removeGarmentBackground: new RemoveGarmentBackground(createBackgroundRemover(env.bgRemoverUrl)),

@@ -1,4 +1,4 @@
-import type { DetalleDePrenda, Garment, GarmentCategory, NewGarment } from '../../domain/entities/Garment';
+import type { DetalleDePrenda, Garment, GarmentCategory, NewGarment, ZonaDeColor } from '../../domain/entities/Garment';
 import type { GarmentRepository } from '../../domain/repositories/GarmentRepository';
 import type { HttpClient } from '../http/HttpClient';
 import { toGarment, type GarmentDto } from '../mappers/garmentMapper';
@@ -35,4 +35,6 @@ export class ApiGarmentRepository implements GarmentRepository {
   }
 
   async completarDetalle(_id: string, _category: GarmentCategory, _detalle: DetalleDePrenda): Promise<void> {}
+
+  async completarZonas(_id: string, _zonas: ReadonlyMap<string, ZonaDeColor>): Promise<void> {}
 }

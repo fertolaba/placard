@@ -27,6 +27,12 @@ export function hexToHsl(hex: string): Hsl {
   return { h: (Math.round(h * 60) + 360) % 360, s, l };
 }
 
+/** Un color de un look. Si es neutro depende de la prenda (el azul de un jean lo es): lo decide outfitPalette. */
+export interface LookColor {
+  hsl: Hsl;
+  neutral: boolean;
+}
+
 /** Neutros de la moda: negro, blanco, grises, tonos tierra suaves (beige, camel) y verdes apagados. */
 export function isNeutral({ h, s, l }: Hsl): boolean {
   if (s < 0.18 || l < 0.12 || l > 0.92) return true;
@@ -39,13 +45,11 @@ function hueDistance(a: number, b: number): number {
 }
 
 /** Qué tan bien se llevan dos colores (de 0 a 1). */
-function pairScore(a: Hsl, b: Hsl): number {
-  const neutralA = isNeutral(a);
-  const neutralB = isNeutral(b);
-  if (neutralA && neutralB) return 0.85;
-  if (neutralA || neutralB) return 0.8;
+function pairScore(a: LookColor, b: LookColor): number {
+  if (a.neutral && b.neutral) return 0.85;
+  if (a.neutral || b.neutral) return 0.8;
 
-  const distance = hueDistance(a.h, b.h);
+  const distance = hueDistance(a.hsl.h, b.hsl.h);
   if (distance <= 30) return 0.8; // análogos: tonos vecinos
   if (distance >= 150) return 0.75; // complementarios: opuestos
   if (distance >= 100 && distance <= 140) return 0.55; // tríada: funciona con cuidado
@@ -53,8 +57,7 @@ function pairScore(a: Hsl, b: Hsl): number {
 }
 
 /** Puntaje de un conjunto de colores, de 0 a 100. */
-export function scoreOutfit(hexColors: string[]): number {
-  const colors = hexColors.map(hexToHsl);
+export function scoreOutfit(colors: readonly LookColor[]): number {
   if (colors.length < 2) return 0;
 
   let total = 0;
@@ -68,11 +71,11 @@ export function scoreOutfit(hexColors: string[]): number {
   let score = total / pairs;
 
   // Contraste de luminosidad: un look con claros y oscuros se ve más armado.
-  const lightness = colors.map((color) => color.l);
+  const lightness = colors.map((color) => color.hsl.l);
   score += 0.1 * Math.min(1, (Math.max(...lightness) - Math.min(...lightness)) / 0.7);
 
   // Demasiados colores vivos a la vez le restan.
-  if (colors.filter((color) => !isNeutral(color)).length >= 3) score -= 0.15;
+  if (colors.filter((color) => !color.neutral).length >= 3) score -= 0.15;
 
   return Math.round(Math.max(0, Math.min(1, score)) * 100);
 }

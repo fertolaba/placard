@@ -13,7 +13,7 @@ export type GeminiDetectorTestOptions = Pick<GeminiOptions, 'fetchImpl' | 'sleep
 
 /**
  * Arma el detector: lee la foto como base64 (cada plataforma lo hace a su manera), la manda a Gemini
- * y devuelve la prenda, o solo su tela y su subtipo. Sin clave configurada, queda desactivado. Los errores no incluyen nunca la clave.
+ * y devuelve la prenda, o solo su tela, su subtipo y la zona de sus colores. Sin clave configurada, queda desactivado. Los errores no incluyen nunca la clave.
  * Si no pudo analizarla, lanza DetectionUnavailableError: "saturated" si la IA siguió con mucha demanda, "failed" si no.
  */
 export function createGeminiCategoryDetector(
@@ -45,6 +45,7 @@ export function createGeminiCategoryDetector(
 
   return {
     detect: (photoUri, hooks) => analyze(photoUri, hooks, detectGarmentCategory),
-    detectDetalle: (photoUri, category, hooks) => analyze(photoUri, hooks, (image, options) => detectDetalleDePrenda(image, category, options)),
+    detectDetalle: (photoUri, category, colores, hooks) =>
+      analyze(photoUri, hooks, (image, options) => detectDetalleDePrenda(image, category, colores, options)),
   };
 }

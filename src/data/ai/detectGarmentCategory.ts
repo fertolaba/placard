@@ -7,12 +7,12 @@ import {
   GARMENT_SUBTIPOS,
   MATERIALES,
   MAX_SECONDARY_COLORS,
-  type DetalleDePrenda,
+  ZONAS_DE_COLOR,
   type GarmentCategory,
 } from '../../domain/entities/Garment';
 import { GARMENT_COLORS } from '../../domain/services/garmentColors';
-import type { GarmentTypeDetection } from '../../domain/services/CategoryDetector';
-import { parseDetalleDePrenda, parseGarmentAnalysis } from '../../domain/services/garmentAnalysis';
+import type { DetalleVisto, GarmentTypeDetection } from '../../domain/services/CategoryDetector';
+import { parseDetalleDePrenda, parseGarmentAnalysis, parseZonasDeColor } from '../../domain/services/garmentAnalysis';
 import {
   GARMENT_CALZADO_TIPO_DEFINITIONS,
   GARMENT_CATEGORY_DEFINITIONS,
@@ -21,7 +21,9 @@ import {
   GARMENT_ESTAMPADO_DEFINITIONS,
   GARMENT_FORMALITY_DEFINITIONS,
   GARMENT_MATERIAL_DEFINITIONS,
+  GARMENT_SIN_CUERPO_DEFINITIONS,
   GARMENT_SUBTIPO_DEFINITIONS,
+  GARMENT_ZONA_DE_COLOR_DEFINITIONS,
 } from './garmentDefinitions';
 import { askGemini, fetchGeminiText, GEMINI_MODEL, GeminiApiError, type GeminiOptions, type GeminiRequest } from './geminiClient';
 
@@ -46,13 +48,16 @@ ${GARMENT_CATEGORY_DEFINITIONS}
 - temporadas: en qué épocas se usa, según el largo de manga y el tipo de prenda. Manga larga: ["entretiempo", "invierno"]. Manga corta o sin mangas: ["verano"]. Abrigos gruesos y botas: ["invierno"]. Sandalias y ojotas: ["verano"]. Prendas que sirven todo el año (por ejemplo, zapatillas): las tres.
 - Ropa de abajo: pantalones largos y jeans (también joggers y calzas largas): ["entretiempo", "invierno"]. Shorts y bermudas: ["verano"].
 - Polleras: mini o de tela liviana: ["verano"]. Midi o larga de tela liviana: ["verano", "entretiempo"]. De tela gruesa (lana, cuero, corderoy): ["entretiempo", "invierno"].
+- presentacion, proporcion_torso y ruedo: solo para "arriba" y "top"; para "abajo", "pollera" y "calzado", "no_aplica", 0 y "no_aplica". Medí antes de pensar en el corte.
+${GARMENT_SIN_CUERPO_DEFINITIONS}
 - corte: mirá la silueta de la prenda (qué tan pegada va al cuerpo, el ancho y el largo) y elegí uno de estos valores exactos.
 ${GARMENT_CUT_DEFINITIONS}
 - calzado_tipo: solo para calzado; para "arriba", "top", "abajo" y "pollera" devolvé "no_aplica". Elegí por el perfil de la suela y la altura de la caña; si dudás entre "baja" y "gruesa", mirá el grosor de la suela.
 ${GARMENT_CALZADO_TIPO_DEFINITIONS}
   - Mocasines y zapatos de vestir: "baja" (y es_clasica true).
 - color_dominante: el color que ocupa más superficie de la prenda (no del fondo ni de la piel). Elegí el nombre más parecido de esta lista, escrito exactamente igual: ${GARMENT_COLOR_NAMES_LIST}.
-- colores_secundarios: los colores de los detalles que se ven a simple vista (rayas, estampa, logo, escudo, cuello, puños, costuras contrastantes, suela de un calzado), de más a menos visible, como mucho ${MAX_SECONDARY_COLORS}. Mismos nombres exactos de la lista. No repitas el dominante ni pongas sombras o pliegues del mismo color. Si la prenda es lisa, devolvé [].
+- colores_secundarios: los otros colores que se ven a simple vista (mangas, paneles, rayas, estampa, letras, logo, escudo, cuello, puños, costuras contrastantes, suela de un calzado), de más a menos visible, como mucho ${MAX_SECONDARY_COLORS}. En color, los mismos nombres exactos de la lista. No repitas el dominante ni pongas sombras o pliegues del mismo color. Si la prenda es lisa, devolvé []. En zona, cuánto ocupa ese color. Elegí uno de estos valores exactos.
+${GARMENT_ZONA_DE_COLOR_DEFINITIONS}
 - es_deportiva: true SOLO para camisetas de fútbol con mangas (de un club, de una selección o retro: suelen tener escudo, sponsor o número), shorts de fútbol y botines. false para todo lo demás: musculosas y cualquier prenda sin mangas, camisetas de otros deportes (básquet/NBA, NFL, hockey, rugby, béisbol), ropa de entrenamiento o gimnasio y ropa urbana cómoda (una remera lisa, un buzo, un jogger, unas zapatillas urbanas). Ejemplos: musculosa de la NBA → false; camiseta de Boca → true; camiseta de manga corta de River → true.
 - es_clasica: true para camisas, chombas o polos, sweaters o cardigans finos y lisos, blazers, pantalones de vestir o sastreros (incluidos los de pinzas y los chinos), polleras lápiz o tableadas de tela fina, mocasines y zapatos de vestir. false para remeras (lisas o estampadas), buzos y hoodies, camperas deportivas o técnicas, joggers, jeans, shorts, cualquier prenda oversize o baggy, zapatillas, botas urbanas y ropa deportiva. Si no es claramente clásica, false.
 - estampado: cuánto texto, logo o dibujo tiene la prenda a la vista.
@@ -63,6 +68,14 @@ ${MATERIAL_EN_PROMPT}
 - subtipo: qué prenda es exactamente. Elegí uno de los valores exactos de su categoría. Si no se distingue o no le va ninguno, "no_se_ve".
 ${GARMENT_CATEGORIES.map((category) => `  Para "${category}":\n${GARMENT_SUBTIPO_DEFINITIONS[category]}`).join('\n')}`;
 
+/** Un color con su zona: cada pedido dice qué colores y qué salidas acepta. */
+const zonaSchema = (colores: readonly string[], zonas: readonly string[]) => ({
+  type: 'OBJECT',
+  properties: { color: { type: 'STRING', enum: [...colores] }, zona: { type: 'STRING', enum: [...zonas] } },
+  required: ['color', 'zona'],
+  propertyOrdering: ['color', 'zona'],
+});
+
 /** Esquema de la respuesta: Gemini devuelve un JSON que lo cumple. */
 const RESPONSE_SCHEMA = {
   type: 'OBJECT',
@@ -72,6 +85,10 @@ const RESPONSE_SCHEMA = {
     categoria: { type: 'STRING', enum: [...GARMENT_CATEGORIES] },
     manga: { type: 'STRING', enum: ['larga', 'corta', 'no_aplica'] },
     temporadas: { type: 'ARRAY', items: { type: 'STRING', enum: ['verano', 'entretiempo', 'invierno'] } },
+    // Solo para "arriba" y "top" sin cuerpo: con eso, parseGarmentAnalysis decide si es "cropped".
+    presentacion: { type: 'STRING', enum: ['sin_cuerpo', 'puesta', 'no_aplica'] },
+    proporcion_torso: { type: 'NUMBER' },
+    ruedo: { type: 'STRING', enum: ['recto', 'no_recto', 'no_aplica'] },
     // El esquema no puede atar el corte a la categoría: eso lo revisa parseGarmentAnalysis.
     corte: { type: 'STRING', enum: [...ALL_GARMENT_CUTS, 'no_aplica'] },
     // Tampoco puede atarlo a "calzado": parseGarmentAnalysis lo descarta en las demás categorías.
@@ -86,19 +103,26 @@ const RESPONSE_SCHEMA = {
     color_dominante: { type: 'STRING', enum: GARMENT_COLORS.map((color) => color.name) },
     colores_secundarios: {
       type: 'ARRAY',
-      items: { type: 'STRING', enum: GARMENT_COLORS.map((color) => color.name) },
+      items: zonaSchema(
+        GARMENT_COLORS.map((color) => color.name),
+        ZONAS_DE_COLOR,
+      ),
       maxItems: MAX_SECONDARY_COLORS,
     },
   },
-  required: ['esPrenda', 'tipo', 'categoria', 'manga', 'temporadas', 'corte', 'calzado_tipo', 'es_deportiva', 'es_clasica', 'estampado', 'formalidad', 'color_dominante', 'colores_secundarios', 'material', 'subtipo'],
-  // El mismo orden que el PROMPT. Los colores van antes que el estampado: en un calzado, el estampado depende de ellos. La tela va
-  // antes que el subtipo: de ella depende que una campera sea de cuero.
+  required: ['esPrenda', 'tipo', 'categoria', 'manga', 'temporadas', 'presentacion', 'proporcion_torso', 'ruedo', 'corte', 'calzado_tipo', 'es_deportiva', 'es_clasica', 'estampado', 'formalidad', 'color_dominante', 'colores_secundarios', 'material', 'subtipo'],
+  // El mismo orden que el PROMPT. Las medidas van antes que el corte, para que no las acomode a uno que ya eligió. Los colores van
+  // antes que el estampado: en un calzado, el estampado depende de ellos. La tela va antes que el subtipo: de ella depende que una
+  // campera sea de cuero.
   propertyOrdering: [
     'esPrenda',
     'tipo',
     'categoria',
     'manga',
     'temporadas',
+    'presentacion',
+    'proporcion_torso',
+    'ruedo',
     'corte',
     'calzado_tipo',
     'color_dominante',
@@ -119,22 +143,31 @@ const imageRequest = (image: GeminiImage, prompt: string, responseSchema: object
 
 const garmentRequest = (image: GeminiImage): GeminiRequest => imageRequest(image, PROMPT, RESPONSE_SCHEMA);
 
-/** El pedido chico para una prenda que ya está cargada: la categoría no se discute, así que solo van los subtipos de esa. */
-const detalleRequest = (image: GeminiImage, category: GarmentCategory): GeminiRequest =>
+/** Solo si hay colores por preguntar. */
+const zonasEnPrompt = (colores: readonly string[]) => `
+- zonas: ya se sabe que la prenda tiene además estos colores: ${colores.map((color) => `"${color}"`).join(', ')}. Decí cuánto ocupa cada uno, una sola vez y con el nombre escrito exactamente igual. Si un color no se distingue en la prenda, "no_se_ve".
+${GARMENT_ZONA_DE_COLOR_DEFINITIONS}`;
+
+/**
+ * El pedido chico para una prenda que ya está cargada: la categoría no se discute, así que solo van los subtipos de esa. La zona se
+ * pregunta en el mismo pedido, y solo de los colores que no la tienen.
+ */
+const detalleRequest = (image: GeminiImage, category: GarmentCategory, colores: readonly string[]): GeminiRequest =>
   imageRequest(
     image,
     `Mirá la foto de esta prenda y decí de qué tela es y qué prenda es exactamente. Ya se sabe que su categoría es "${category}".
 ${MATERIAL_EN_PROMPT}
 - subtipo: qué prenda es exactamente. Elegí uno de estos valores exactos. Si no se distingue o no le va ninguno, "no_se_ve".
-${GARMENT_SUBTIPO_DEFINITIONS[category]}`,
+${GARMENT_SUBTIPO_DEFINITIONS[category]}${colores.length > 0 ? zonasEnPrompt(colores) : ''}`,
     {
       type: 'OBJECT',
       properties: {
         material: { type: 'STRING', enum: [...MATERIALES, 'no_se_ve'] },
         subtipo: { type: 'STRING', enum: [...GARMENT_SUBTIPOS[category], 'no_se_ve'] },
+        ...(colores.length > 0 ? { zonas: { type: 'ARRAY', items: zonaSchema(colores, [...ZONAS_DE_COLOR, 'no_se_ve']), maxItems: colores.length } } : {}),
       },
-      required: ['material', 'subtipo'],
-      propertyOrdering: ['material', 'subtipo'],
+      required: ['material', 'subtipo', ...(colores.length > 0 ? ['zonas'] : [])],
+      propertyOrdering: ['material', 'subtipo', ...(colores.length > 0 ? ['zonas'] : [])],
     },
   );
 
@@ -159,12 +192,21 @@ async function askForJson(request: GeminiRequest, options: GeminiOptions): Promi
 }
 
 /**
- * Mira solo la tela y el subtipo de una prenda ya cargada con esa categoría. Lo que no se distingue no viene. Una foto que Gemini no
- * quiere mirar es igual que una donde no se distingue nada: como falla, se la volvería a mandar siempre.
+ * Mira solo la tela, el subtipo y la zona de esos colores (por nombre) en una prenda ya cargada con esa categoría, todo en un pedido.
+ * Lo que no se distingue no viene. Una foto que Gemini no quiere mirar es igual que una donde no se distingue nada: como falla, se la
+ * volvería a mandar siempre.
  */
-export async function detectDetalleDePrenda(image: GeminiImage, category: GarmentCategory, options: GeminiOptions): Promise<DetalleDePrenda> {
+export async function detectDetalleDePrenda(
+  image: GeminiImage,
+  category: GarmentCategory,
+  colores: readonly string[],
+  options: GeminiOptions,
+): Promise<DetalleVisto> {
+  const preguntados = [...new Set(colores)].filter((color) => color.trim() !== ''); // Gemini rechaza un enum con repetidos o vacíos
   try {
-    return parseDetalleDePrenda(await askForJson(detalleRequest(image, category), options), category);
+    const json = await askForJson(detalleRequest(image, category, preguntados), options);
+    const zonas = parseZonasDeColor(json, preguntados);
+    return { ...parseDetalleDePrenda(json, category), ...(zonas.size > 0 ? { zonas } : {}) };
   } catch (error) {
     if (error instanceof GeminiApiError && error.blockReason) return {};
     throw error;
@@ -177,7 +219,7 @@ export async function detectGarmentCategory(image: GeminiImage, options: GeminiO
   if (__DEV__) {
     console.log(
       '[detección de prenda] categoría asignada:',
-      detection ? `${detection.type} → ${detection.category} · manga ${detection.sleeve ?? 'no aplica'} · épocas ${detection.seasons?.join(', ') ?? 'sin deducir'} · corte ${detection.cut ?? 'sin deducir'}${detection.calzadoTipo ? ` · calzado ${detection.calzadoTipo}` : ''}${detection.sporty ? ' · deportiva' : ''}${detection.classic ? ' · clásica' : ''}${detection.estampado ? ` · estampado ${detection.estampado}` : ''}${detection.formalidad ? ` · ${detection.formalidad}` : ''} · tela ${detection.material ?? 'sin distinguir'} · subtipo ${detection.subtipo ?? 'sin distinguir'} · color ${detection.dominantColor?.name ?? 'sin deducir'}${detection.secondaryColors.length > 0 ? ` + ${detection.secondaryColors.map((color) => color.name).join(', ')}` : ''}` : 'ninguna (no es una prenda que la app maneje)',
+      detection ? `${detection.type} → ${detection.category} · manga ${detection.sleeve ?? 'no aplica'} · épocas ${detection.seasons?.join(', ') ?? 'sin deducir'} · corte ${detection.cut ?? 'sin deducir'}${detection.croppedEnDuda ? ' (¿cropped?)' : ''}${detection.calzadoTipo ? ` · calzado ${detection.calzadoTipo}` : ''}${detection.sporty ? ' · deportiva' : ''}${detection.classic ? ' · clásica' : ''}${detection.estampado ? ` · estampado ${detection.estampado}` : ''}${detection.formalidad ? ` · ${detection.formalidad}` : ''} · tela ${detection.material ?? 'sin distinguir'} · subtipo ${detection.subtipo ?? 'sin distinguir'} · color ${detection.dominantColor?.name ?? 'sin deducir'}${detection.secondaryColors.length > 0 ? ` + ${detection.secondaryColors.map(({ name, zona }) => (zona ? `${name} (${zona})` : name)).join(', ')}` : ''}` : 'ninguna (no es una prenda que la app maneje)',
     );
   }
   return detection;

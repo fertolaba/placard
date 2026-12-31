@@ -83,6 +83,21 @@ describe.each([
     const igual = await repository.getById(id);
     expect([igual?.subtipo, igual?.material]).toEqual([undefined, undefined]);
   });
+
+  it('la zona de los colores se guarda, y completar suma solo la que falta, en la cuenta que es', async () => {
+    const repository = await crear();
+    const ROJO = { name: 'Rojo', hex: '#C0392B' };
+    const BLANCO = { name: 'Blanco', hex: '#EDEAE4' };
+    const { id } = await repository.add({ ...CAMPERA, secondaryColors: [{ ...ROJO, zona: 'grande' }, BLANCO] });
+    const antes = await repository.getById(id);
+    expect(antes?.secondaryColors).toEqual([{ ...ROJO, zona: 'grande' }, BLANCO]);
+    sesion.cuenta = 'beto';
+    await repository.completarZonas(id, new Map([[BLANCO.hex, 'grande']]));
+    sesion.cuenta = 'ana';
+    await expect(repository.getById(id)).resolves.toEqual(antes);
+    await repository.completarZonas(id, new Map([[ROJO.hex, 'detalle'], [BLANCO.hex, 'detalle'], ['#2F5FA8', 'grande']]));
+    await expect(repository.getById(id)).resolves.toEqual({ ...antes, secondaryColors: [{ ...ROJO, zona: 'grande' }, { ...BLANCO, zona: 'detalle' }] });
+  });
 });
 
 it('una base de la versión 12 conserva sus prendas, con los dos datos vacíos', async () => {

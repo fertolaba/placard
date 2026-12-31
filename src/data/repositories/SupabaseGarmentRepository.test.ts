@@ -279,6 +279,43 @@ describe('completarDetalle', () => {
   });
 });
 
+describe('completarZonas', () => {
+  // Como quedó guardado: con un dato que la app no conoce y un color dañado, que no se tocan.
+  const GUARDADOS = [{ hex: '#C0392B', name: 'Rojo', origen: 'v1' }, { name: 'Azul', hex: '#2F5FA8', zona: 'grande' }, { name: 'roto' }];
+
+  it('suma la zona que falta a lo que hay guardado, solo si no cambió desde que se leyó', async () => {
+    const { client, pedidos } = clienteDePrueba(({ accion }) => ({ data: accion === 'select' ? { secondary_colors: GUARDADOS } : null, error: null }));
+    await repositorio(client).completarZonas(ID, new Map([['#C0392B', 'detalle'], ['#2F5FA8', 'detalle']]));
+    const suya = [['id', 'eq', ID], ['user_id', 'eq', ANA]];
+    expect(pedidos).toEqual([
+      { accion: 'select', columnas: 'secondary_colors', filtros: suya },
+      {
+        accion: 'update',
+        datos: { secondary_colors: [{ ...GUARDADOS[0], zona: 'detalle' }, GUARDADOS[1], GUARDADOS[2]] },
+        filtros: [...suya, ['secondary_colors', 'eq', JSON.stringify(GUARDADOS)]],
+      },
+    ]);
+  });
+
+  it('si no hay nada para sumar, o la prenda se borró, no escribe', async () => {
+    for (const data of [{ secondary_colors: [GUARDADOS[1]] }, { secondary_colors: [] }, null]) {
+      const { client, pedidos } = clienteDePrueba(() => ({ data, error: null }));
+      await repositorio(client).completarZonas(ID, new Map([['#2F5FA8', 'detalle']]));
+      expect(pedidos.map(({ accion }) => accion)).toEqual(['select']);
+    }
+    const { client, pedidos } = clienteDePrueba(() => ({ data: null, error: null }));
+    await repositorio(client).completarZonas('1', new Map([['#2F5FA8', 'detalle']]));
+    expect(pedidos).toEqual([]);
+  });
+
+  it('si falla la red, avisa', async () => {
+    const alLeer = clienteDePrueba(() => ({ data: null, error: SIN_RED }));
+    await expect(repositorio(alLeer.client).completarZonas(ID, new Map([['#C0392B', 'detalle']]))).rejects.toThrow('No pudimos cargar');
+    const alGuardar = clienteDePrueba(({ accion }) => (accion === 'select' ? { data: { secondary_colors: GUARDADOS }, error: null } : { data: null, error: SIN_RED }));
+    await expect(repositorio(alGuardar.client).completarZonas(ID, new Map([['#C0392B', 'detalle']]))).rejects.toThrow('No pudimos guardar');
+  });
+});
+
 describe('la migración de subtipo y material', () => {
   const sql = readFileSync(join(__dirname, '../../../supabase/migrations/20261231000000_garment_material_subtipo.sql'), 'utf8').replace(/--.*$/gm, '');
   const sentencias = sql.split(';').map((sentencia) => sentencia.trim().replace(/\s+/g, ' ')).filter(Boolean);

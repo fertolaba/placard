@@ -118,10 +118,10 @@ describe('SuggestOutfits con coherencia', () => {
     expect(combos.some((items) => items.includes('campera') && items.includes('jogger'))).toBe(true);
   });
 
-  it('ordena por match final y nunca muestra 100% con coherencia imperfecta', async () => {
+  it('empieza por la de mejor match y nunca muestra 100% con coherencia imperfecta', async () => {
     const outfits = await suggest([chomba, camperaTech, remeraOversize, joggerTech, sastrero, jeanRecto, jeanBaggy, zapatillas, mocasin]);
     const scores = outfits.map((outfit) => outfit.matchPercent);
-    expect(scores).toEqual([...scores].sort((a, b) => b - a));
+    expect(scores[0]).toBe(Math.max(...scores)); // el resto se reparte para que haya variedad (ver outfitDeck)
     for (const outfit of outfits) {
       const [top, bottom, shoe] = outfit.garments;
       if (evaluateOutfitCoherence(top, bottom, shoe).score < 1) expect(outfit.matchPercent).toBeLessThan(100);

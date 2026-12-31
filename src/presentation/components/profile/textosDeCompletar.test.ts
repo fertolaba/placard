@@ -12,9 +12,10 @@ describe('la tarjeta de Perfil', () => {
     expect(textosDeCompletar({ ...QUIETO, faltan: 0 })).toBeNull();
   });
 
-  it('dice cuántas son y que no cambia lo ya cargado', () => {
+  it('dice cuántas son, qué completa y que no cambia lo ya cargado', () => {
     const textos = textosDeCompletar({ ...QUIETO, faltan: 18 });
     expect(textos).toMatchObject({ titulo: 'Completar datos de mis prendas (18)', accion: 'Empezar' });
+    expect(textos?.detalle).toContain('el tipo, la tela y qué colores son solo un detalle');
     expect(textos?.detalle).toContain('No cambia nada de lo que ya cargaste');
   });
 
@@ -31,6 +32,14 @@ describe('la tarjeta de Perfil', () => {
   it('al terminar no queda nada por tocar, aunque ya no falte ninguna', () => {
     expect(terminada('listo', 18, 0)).toMatchObject({ titulo: 'Listo, completamos 18 prendas', accion: null });
     expect(terminada('listo', 0, 0)).toMatchObject({ titulo: 'Listo, ya miramos todas', accion: null });
+  });
+
+  it('al terminar manda a la ficha solo por el tipo y la tela: lo de los colores no se elige ahí', () => {
+    for (const completadas of [18, 0]) {
+      const detalle = terminada('listo', completadas, 0)?.detalle;
+      expect(detalle).toMatch(/el tipo (o|y) la tela.*ficha/i);
+      expect(detalle).not.toMatch(/color/i);
+    }
   });
 
   it('si queda algo, dice cuánto y cómo seguir', () => {

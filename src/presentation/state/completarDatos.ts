@@ -94,7 +94,7 @@ export const completarSnapshot = (cuenta: string | null): EstadoDeCompletar => c
 /** Para tests: suscribe sin React. */
 export const subscribeCompletar = subscribe;
 
-/** Completar la tela y el subtipo de las prendas ya cargadas de la cuenta con sesión. */
+/** Completar la tela, el subtipo y la zona de los colores de las prendas ya cargadas de la cuenta con sesión. */
 export function useCompletarDatos() {
   const cuenta = useAuth().user?.id ?? null;
   const version = useDataVersion();

@@ -1,8 +1,15 @@
-import { GARMENT_CATEGORIES, GARMENT_SUBTIPOS, MATERIALES, type GarmentCategory } from '../../domain/entities/Garment';
+import { GARMENT_CATEGORIES, GARMENT_SUBTIPOS, MATERIALES, MAX_SECONDARY_COLORS, ZONAS_DE_COLOR, type GarmentCategory } from '../../domain/entities/Garment';
+import { GARMENT_COLORS } from '../../domain/services/garmentColors';
 import { detectDetalleDePrenda, fetchGeminiAnalysis, type GeminiOptions } from './detectGarmentCategory';
-import { GARMENT_MATERIAL_DEFINITIONS, GARMENT_SUBTIPO_DEFINITIONS } from './garmentDefinitions';
+import {
+  GARMENT_MATERIAL_DEFINITIONS,
+  GARMENT_SIN_CUERPO_DEFINITIONS,
+  GARMENT_SUBTIPO_DEFINITIONS,
+  GARMENT_ZONA_DE_COLOR_DEFINITIONS,
+} from './garmentDefinitions';
 
-const OK = { status: 200, body: { candidates: [{ content: { parts: [{ text: '{}' }] } }] } };
+const answer = (text: string) => ({ status: 200, body: { candidates: [{ content: { parts: [{ text }] } }] } });
+const OK = answer('{}');
 const rejected = (message: string) => ({ status: 400, body: { error: { code: 400, status: 'INVALID_ARGUMENT', message } } });
 
 const FOTO = { base64: 'AAAA', mimeType: 'image/jpeg' };
@@ -70,6 +77,40 @@ describe('pedido a Gemini', () => {
   });
 });
 
+describe('pedido completo: zona de los colores y largo sin cuerpo', () => {
+  const pedido = async () => {
+    const [{ contents, generationConfig }] = (await send([OK])).requests;
+    return { prompt: contents[0].parts[1].text, ...generationConfig.responseSchema };
+  };
+
+  it('pide cada color secundario con su zona', async () => {
+    const { prompt, properties } = await pedido();
+    expect(properties.colores_secundarios).toEqual({
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: { color: { type: 'STRING', enum: GARMENT_COLORS.map(({ name }) => name) }, zona: { type: 'STRING', enum: [...ZONAS_DE_COLOR] } },
+        required: ['color', 'zona'],
+        propertyOrdering: ['color', 'zona'],
+      },
+      maxItems: MAX_SECONDARY_COLORS,
+    });
+    expect(prompt).toContain(GARMENT_ZONA_DE_COLOR_DEFINITIONS);
+  });
+
+  it('pide las medidas justo antes del corte, y con una salida para cuando no aplican', async () => {
+    const { prompt, properties, propertyOrdering } = await pedido();
+    const corte = propertyOrdering.indexOf('corte');
+    expect(propertyOrdering.slice(corte - 3, corte)).toEqual(['presentacion', 'proporcion_torso', 'ruedo']);
+    expect(properties.presentacion).toEqual({ type: 'STRING', enum: ['sin_cuerpo', 'puesta', 'no_aplica'] });
+    expect(properties.proporcion_torso).toEqual({ type: 'NUMBER' });
+    expect(properties.ruedo).toEqual({ type: 'STRING', enum: ['recto', 'no_recto', 'no_aplica'] });
+    expect(prompt).toContain(GARMENT_SIN_CUERPO_DEFINITIONS);
+    expect(prompt!.indexOf(GARMENT_SIN_CUERPO_DEFINITIONS)).toBeLessThan(prompt!.indexOf('\n- corte:'));
+    expect(prompt).not.toMatch(/undefined|\[object/);
+  });
+});
+
 describe('pedido de la tela y el subtipo', () => {
   let logSpy: jest.SpyInstance;
   beforeEach(() => {
@@ -77,7 +118,7 @@ describe('pedido de la tela y el subtipo', () => {
   });
   afterEach(() => logSpy.mockRestore());
 
-  const pedir = (category: GarmentCategory) => send([OK], (options) => detectDetalleDePrenda(FOTO, category, options));
+  const pedir = (category: GarmentCategory) => send([OK], (options) => detectDetalleDePrenda(FOTO, category, [], options));
 
   it.each(GARMENT_CATEGORIES)('en "%s" pide solo esos dos datos, con los subtipos de esa categoría y nada de las otras', async (category) => {
     const { requests } = await pedir(category);
@@ -96,11 +137,45 @@ describe('pedido de la tela y el subtipo', () => {
     expect(prompt).toContain(`su categoría es "${category}"`);
     expect(prompt).toContain(GARMENT_MATERIAL_DEFINITIONS);
     for (const una of GARMENT_CATEGORIES) expect(prompt?.includes(GARMENT_SUBTIPO_DEFINITIONS[una])).toBe(una === category);
-    expect(prompt).not.toMatch(/undefined|\[object|- (?:corte|estampado|formalidad|color_dominante):/);
+    expect(prompt).not.toMatch(/undefined|\[object|- (?:corte|estampado|formalidad|color_dominante|zonas):/);
+    expect(prompt!.endsWith(GARMENT_SUBTIPO_DEFINITIONS[category])).toBe(true); // sin colores no se agrega nada
+  });
+
+  it('con colores sin zona la pregunta en el mismo pedido, y solo por esos', async () => {
+    const respuesta = { material: 'algodon', subtipo: 'remera', zonas: [{ color: 'Rojo', zona: 'detalle' }, { color: 'Azul marino', zona: 'no_se_ve' }, { color: 'Verde', zona: 'grande' }] };
+    const { requests, result } = await send([answer(JSON.stringify(respuesta))], (options) =>
+      detectDetalleDePrenda(FOTO, 'arriba', ['Rojo', 'Azul marino', 'Rojo', ''], options),
+    );
+    expect(result).toEqual({ material: 'algodon', subtipo: 'remera', zonas: new Map([['Rojo', 'detalle']]) });
+
+    expect(requests).toHaveLength(1);
+    const { responseSchema } = requests[0].generationConfig;
+    expect(responseSchema.required).toEqual(['material', 'subtipo', 'zonas']);
+    expect(responseSchema.propertyOrdering).toEqual(['material', 'subtipo', 'zonas']);
+    expect(responseSchema.properties.zonas).toEqual({
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: { color: { type: 'STRING', enum: ['Rojo', 'Azul marino'] }, zona: { type: 'STRING', enum: [...ZONAS_DE_COLOR, 'no_se_ve'] } },
+        required: ['color', 'zona'],
+        propertyOrdering: ['color', 'zona'],
+      },
+      maxItems: 2,
+    });
+    const prompt = requests[0].contents[0].parts[1].text;
+    expect(prompt).toContain('estos colores: "Rojo", "Azul marino".');
+    expect(prompt).toContain(GARMENT_ZONA_DE_COLOR_DEFINITIONS);
+    expect(prompt).not.toMatch(/undefined|\[object/);
+  });
+
+  it('si no distingue ninguna zona, o no las devuelve, quedan los otros datos', async () => {
+    const pedirZona = async (zonas: unknown) =>
+      (await send([answer(JSON.stringify({ material: 'lona', subtipo: 'no_se_ve', zonas }))], (options) => detectDetalleDePrenda(FOTO, 'calzado', ['Rojo'], options))).result;
+    for (const zonas of [undefined, null, 'grande', [{ color: 'Rojo', zona: 'no_se_ve' }]]) expect(await pedirZona(zonas)).toEqual({ material: 'lona' });
   });
 
   it('una foto que Gemini no quiere mirar es una donde no se distingue nada; otro error sigue siendo un error', async () => {
-    const pedirCon = async (reply: { status: number; body: unknown }) => (await send([reply], (options) => detectDetalleDePrenda(FOTO, 'top', options))).result;
+    const pedirCon = async (reply: { status: number; body: unknown }) => (await send([reply], (options) => detectDetalleDePrenda(FOTO, 'top', ['Rojo'], options))).result;
     await expect(pedirCon({ status: 200, body: { promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } } })).resolves.toEqual({});
     await expect(pedirCon({ status: 200, body: { candidates: [{ content: { parts: [{ text: 'no es JSON' }] } }] } })).resolves.toBeInstanceOf(Error);
     await expect(pedirCon(rejected('API key not valid'))).resolves.toBeInstanceOf(Error);

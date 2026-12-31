@@ -1,3 +1,4 @@
+import type { ColorSecundario } from '../../domain/entities/Garment';
 import type { DetectionResult, GarmentTypeDetection } from '../../domain/services/CategoryDetector';
 import { GARMENT_COLORS, type GarmentColor } from '../../domain/services/garmentColors';
 import {
@@ -16,6 +17,7 @@ import {
   type GarmentFormInitial,
 } from './garmentDraft';
 import {
+  asksCropped,
   createFormState,
   detectedFields,
   garmentFormReducer,
@@ -35,6 +37,7 @@ const SHOE: GarmentTypeDetection = {
   sleeve: null,
   seasons: ['verano', 'entretiempo', 'invierno'],
   cut: null,
+  croppedEnDuda: false,
   calzadoTipo: 'baja',
   sporty: false,
   classic: false,
@@ -144,6 +147,20 @@ describe('colores', () => {
     expect(toggleSecondaryColor(full, color('Rojo')).secondaryColors.map((item) => item.name)).toEqual(['Blanco', 'Gris']);
     expect(chooseMainColor(full, color('Blanco')).secondaryColors.map((item) => item.name)).toEqual(['Rojo', 'Gris']);
   });
+
+  it('si cada uno es zona grande o detalle viaja de la IA a lo que se guarda', () => {
+    const secondaryColors: ColorSecundario[] = [{ ...color('Blanco'), zona: 'detalle' }, { ...color('Rojo'), zona: 'grande' }];
+    expect(valuesOf(analyzed({ ...SHOE, secondaryColors }).draft, 'foto.jpg')?.secondaryColors).toEqual(secondaryColors);
+    expect(valuesOf(createFormState({ ...SAVED, secondaryColors }).draft, null)?.secondaryColors).toEqual(secondaryColors);
+  });
+
+  it('uno agregado a mano queda sin zona, y la zona sola no es un cambio sin guardar', () => {
+    const white: ColorSecundario = { ...color('Blanco'), zona: 'detalle' };
+    const { draft } = createFormState({ ...SAVED, secondaryColors: [white] });
+    const readded = toggleSecondaryColor(toggleSecondaryColor(draft, white), white);
+    expect(readded.secondaryColors).toEqual([color('Blanco')]);
+    expect(sameFields(readded, draft)).toBe(true);
+  });
 });
 
 describe('análisis de la foto', () => {
@@ -215,6 +232,106 @@ describe('análisis de la foto', () => {
       value: 'Calzado · Baja · Zapatilla · Gamuza',
       draft: { category: 'calzado', calzadoTipo: 'baja', subtipo: 'zapatilla', material: 'gamuza' },
     });
+  });
+});
+
+describe('¿es cropped?', () => {
+  const again: GarmentFormAction = { type: 'startAnalysis', newPhoto: false };
+  const yes: GarmentFormAction = { type: 'answerCropped', cropped: true };
+  const no: GarmentFormAction = { type: 'answerCropped', cropped: false };
+  const DOUBT: GarmentTypeDetection = { ...JACKET, type: 'Remera', subtipo: 'remera', cut: 'regular', croppedEnDuda: true };
+  const seen = (detection: GarmentTypeDetection) => finish({ status: 'ok', detection });
+  const editType = (state: GarmentFormState, change: (draft: GarmentDraft) => GarmentDraft) =>
+    run(state, { type: 'openSheet', id: 'tipo' }, { type: 'editSheet', draft: change(state.draft) }, { type: 'commitSheet' }, { type: 'closeSheet' });
+
+  it('se pregunta solo si la foto dejó la duda, y no mientras analiza', () => {
+    expect(asksCropped(createFormState(undefined), null)).toBe(false);
+    expect(asksCropped(analyzed({ ...DOUBT, croppedEnDuda: false }), null)).toBe(false);
+    expect(asksCropped(analyzed(DOUBT), null)).toBe(true);
+    expect(asksCropped(run(analyzed(DOUBT), again), null)).toBe(false);
+    expect(asksCropped(run(analyzed(DOUBT), start), null)).toBe(false);
+    expect(asksCropped(run(analyzed(DOUBT), again, finish({ status: 'failed' })), null)).toBe(false);
+  });
+
+  it('solo si la categoría que quedó tiene ese corte', () => {
+    const saved = createFormState({ ...SAVED, category: 'abajo' });
+    expect(asksCropped(run(saved, again, seen(DOUBT)), null)).toBe(false);
+    // Un top en un perfil masculino queda en "arriba", que también puede ser cropped.
+    const top = run(createFormState(undefined), start, { type: 'finishAnalysis', result: { status: 'ok', detection: { ...DOUBT, category: 'top' } }, sex: 'masculino', aiAvailable: true });
+    expect(top.draft.category).toBe('arriba');
+    expect(asksCropped(top, 'masculino')).toBe(true);
+  });
+
+  it('"Sí" pone el corte, saca la pregunta y la hoja no ofrece volver al otro', () => {
+    const state = run(analyzed(DOUBT), yes);
+    expect(asksCropped(state, null)).toBe(false);
+    expect(valuesOf(state.draft, 'foto.jpg')?.corte).toBe('cropped');
+    expect(sheetSuggestion(run(state, { type: 'openSheet', id: 'tipo' }), null, false)).toMatchObject({ applied: true, value: 'Arriba · Cropped' });
+  });
+
+  it('"No" deja el corte como está, también si estaba vacío', () => {
+    for (const cut of ['regular', null]) {
+      const state = run(analyzed({ ...DOUBT, cut }), no);
+      expect(asksCropped(state, null)).toBe(false);
+      expect(state.draft.corte).toBe(cut ?? undefined);
+    }
+  });
+
+  it('contestada, no vuelve con otro análisis ni con otra foto, y la respuesta queda', () => {
+    for (const restart of [again, start]) {
+      const cropped = run(analyzed(DOUBT), yes, restart, seen(DOUBT));
+      expect(asksCropped(cropped, null)).toBe(false);
+      expect(cropped.draft.corte).toBe('cropped');
+
+      const notCropped = run(analyzed({ ...DOUBT, cut: null }), no, restart, seen(DOUBT));
+      expect(asksCropped(notCropped, null)).toBe(false);
+      expect(run(analyzed({ ...DOUBT, cut: null }), no, restart, seen({ ...DOUBT, cut: 'cropped', croppedEnDuda: false })).draft.corte).toBeUndefined();
+    }
+  });
+
+  it('"No" no deja fijo el corte que puso la IA: con la foto de otra prenda se corrige', () => {
+    const state = run(analyzed(DOUBT), no, start, seen({ ...DOUBT, cut: 'oversize', croppedEnDuda: false }));
+    expect(state.draft.corte).toBe('oversize');
+  });
+
+  it('un corte vacío por cambiar la categoría no frena la pregunta ni el corte de otra foto', () => {
+    const pants = analyzed({ ...DOUBT, category: 'abajo', subtipo: null, cut: 'baggy', croppedEnDuda: false });
+    const moved = editType(pants, (draft) => changeCategory(draft, 'arriba'));
+    expect(moved.draft.corte).toBeUndefined();
+    expect(asksCropped(run(moved, start, seen({ ...DOUBT, cut: null })), null)).toBe(true);
+    expect(run(moved, start, seen({ ...DOUBT, cut: 'cropped', croppedEnDuda: false })).draft.corte).toBe('cropped');
+  });
+
+  it('sin contestar, otra foto vuelve a preguntar solo si también deja la duda', () => {
+    expect(asksCropped(run(analyzed(DOUBT), start, seen(DOUBT)), null)).toBe(true);
+    const clear = run(analyzed(DOUBT), start, seen({ ...DOUBT, cut: 'cropped', croppedEnDuda: false }));
+    expect(asksCropped(clear, null)).toBe(false);
+    expect(clear.draft.corte).toBe('cropped');
+  });
+
+  it('al editar, no se pregunta si ya tiene corte; si está vacío, sí', () => {
+    const withCut = run(createFormState({ ...SAVED, corte: 'oversize' }), again, seen(DOUBT));
+    expect(asksCropped(withCut, null)).toBe(false);
+    expect(withCut.draft.corte).toBe('oversize');
+
+    const empty = run(createFormState(SAVED), again, seen(DOUBT));
+    expect(asksCropped(empty, null)).toBe(true);
+    expect(asksCropped(run(empty, no, again, seen(DOUBT)), null)).toBe(false);
+  });
+
+  it('se va al cambiar el corte o la categoría desde la hoja, no con otro cambio', () => {
+    expect(asksCropped(editType(analyzed(DOUBT), (draft) => ({ ...draft, corte: 'boxy' })), null)).toBe(false);
+    const top = editType(analyzed(DOUBT), (draft) => changeCategory(draft, 'top'));
+    expect(top.draft).toMatchObject({ category: 'top', corte: 'regular' });
+    expect(asksCropped(top, null)).toBe(false);
+    expect(asksCropped(editType(analyzed(DOUBT), (draft) => ({ ...draft, material: 'algodon' })), null)).toBe(true);
+  });
+
+  it('sin contestar se puede guardar, con el corte que haya', () => {
+    const withCut = analyzed(DOUBT);
+    expect(missingFields(withCut.draft)).toEqual([]);
+    expect(valuesOf(withCut.draft, 'foto.jpg')?.corte).toBe('regular');
+    expect(valuesOf(analyzed({ ...DOUBT, cut: null }).draft, 'foto.jpg')).toMatchObject({ category: 'arriba', corte: undefined });
   });
 });
 

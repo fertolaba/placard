@@ -5,11 +5,11 @@ import { rateOutfit } from '../usecases/SuggestOutfits';
 import { hemShoeFit, shoeType } from './bottomHem';
 import { esMismoColor } from './calcularMatch';
 import { hexToRgb, nearestGarmentColor, rgbToLab } from './colorDetection';
-import { hexToHsl, isNeutral } from './colorHarmony';
+import { hexToHsl } from './colorHarmony';
 import { colorNamed, type GarmentColor } from './garmentColors';
 import { concordanciaDe, concordar } from './nombreDePrenda';
 import { formalityFromName, garmentFormality } from './outfitCoherence';
-import { evaluatePalette, hueFamily, isFashionNeutral } from './outfitPalette';
+import { evaluatePalette, grupoDeColor, isFashionNeutral } from './outfitPalette';
 import { cortesDePrendaDeFoto } from './prendasDeFoto';
 import {
   cercaniaDeTipos,
@@ -99,13 +99,6 @@ const MATERIALES_CERCANOS: Pares<Material> = {
 // Color
 
 type RelacionDeColor = 'mismo' | 'familia' | 'distinto';
-
-/** El grupo con el que se nombra un color. Un marrón no es un naranja, y un verde oliva no es un gris, aunque los números se parezcan. */
-function grupoDeColor(hex: string): string {
-  const hsl = hexToHsl(hex);
-  const familia = hueFamily(hsl.h);
-  return isNeutral(hsl) && familia !== 'verde' ? 'neutro' : familia;
-}
 
 const primeraPalabra = (color: GarmentColor) => color.name.split(' ')[0];
 

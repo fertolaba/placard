@@ -5,13 +5,16 @@ import {
   isEstampado,
   isMaterial,
   isSubtipoDe,
+  isZonaDeColor,
   MAX_SECONDARY_COLORS,
   type CalzadoTipo,
+  type ColorSecundario,
   type DetalleDePrenda,
   type Estampado,
   type GarmentCategory,
   type Material,
   type Subtipo,
+  type ZonaDeColor,
 } from '../entities/Garment';
 import { isFormalidad, type Formalidad } from '../entities/Formality';
 import { normalizeSeasons, type Season } from '../entities/Season';
@@ -25,6 +28,9 @@ export interface GarmentAnalysis {
   categoria: GarmentCategory;
   manga: SleeveLength | 'no_aplica';
   temporadas: Season[];
+  presentacion: 'sin_cuerpo' | 'puesta' | 'no_aplica'; // solo "arriba" y "top": extendida, colgada o sola, o puesta en alguien
+  proporcion_torso: number; // sin cuerpo: largo dividido por ancho, sin las mangas; 0 = no aplica
+  ruedo: 'recto' | 'no_recto' | 'no_aplica'; // sin cuerpo: cómo termina abajo
   corte: string; // uno de GARMENT_CUTS[categoria], o "no_aplica" para calzado
   calzado_tipo: CalzadoTipo | 'no_aplica'; // solo calzado: "no_aplica" para el resto
   es_deportiva: boolean; // camiseta de fútbol con mangas, short de fútbol o botines
@@ -32,7 +38,7 @@ export interface GarmentAnalysis {
   estampado: Estampado; // liso, logo chico o estampa grande
   formalidad: Formalidad; // clasico, casual o deportivo
   color_dominante: string; // uno de los nombres de GARMENT_COLORS
-  colores_secundarios: string[]; // nombres de GARMENT_COLORS; vacío si la prenda es lisa
+  colores_secundarios: { color: string; zona: ZonaDeColor }[]; // `color`, de GARMENT_COLORS; vacío si la prenda es lisa
   material: Material | 'no_se_ve'; // de qué tela es
   subtipo: Subtipo | 'no_se_ve'; // uno de GARMENT_SUBTIPOS[categoria]
 }
@@ -81,6 +87,55 @@ function settleShoeEstampado(estampado: Estampado | null, dominant: GarmentColor
   return estampado === 'logo' && multicolor ? 'grafico' : estampado;
 }
 
+/**
+ * Con la prenda extendida no se ve si deja la cintura al aire: se mira el largo del torso dividido por el ancho. Hasta el primer
+ * límite, y con el ruedo recto, es "cropped"; pasado el segundo, no; en el medio se le pregunta a la persona. El prompt los toma de acá.
+ * De referencia, en tablas de talles: una cropped da de 0,92 a 1,06 y una remera común, de 1,29 (XL) a 1,45 (M).
+ */
+export const CROPPED_HASTA = 1.1;
+export const CROPPED_EN_DUDA_HASTA = 1.25;
+/** Fuera de esto (el 0 de "no aplica", un largo en centímetros) no es la proporción de un torso. */
+const PROPORCION_CREIBLE = { min: 0.5, max: 2.5 };
+
+/** El corte definitivo, según el largo de una prenda sin cuerpo. Con cuerpo, sin el dato o en otra categoría, vale el que dijo el modelo. */
+function settleCropped(
+  { presentacion, proporcion_torso: proporcion, ruedo }: Partial<Record<keyof GarmentAnalysis, unknown>>,
+  category: GarmentCategory,
+  cut: string | null,
+): Pick<GarmentTypeDetection, 'cut' | 'croppedEnDuda'> {
+  const seMide = (category === 'arriba' || category === 'top') && presentacion === 'sin_cuerpo';
+  if (!seMide || typeof proporcion !== 'number' || !(proporcion >= PROPORCION_CREIBLE.min && proporcion <= PROPORCION_CREIBLE.max)) {
+    return { cut, croppedEnDuda: false };
+  }
+  if (proporcion <= CROPPED_HASTA) return { cut: ruedo === 'recto' ? 'cropped' : cut, croppedEnDuda: false };
+  return { cut: cut === 'cropped' ? null : cut, croppedEnDuda: proporcion <= CROPPED_EN_DUDA_HASTA };
+}
+
+/** Los colores secundarios que vio el modelo: { color, zona }, o solo el nombre. Sin una zona de la lista, el color queda sin ella. */
+function parseColoresSecundarios(raw: unknown, dominant: GarmentColor | null): ColorSecundario[] {
+  const colores: ColorSecundario[] = [];
+  for (const item of Array.isArray(raw) ? (raw as unknown[]) : []) {
+    const { color: name, zona } = (typeof item === 'object' && item !== null ? item : { color: item }) as { color?: unknown; zona?: unknown };
+    const color = colorNamed(name);
+    if (!color || color.hex === dominant?.hex || colores.some(({ hex }) => hex === color.hex)) continue;
+    colores.push(isZonaDeColor(zona) ? { ...color, zona } : color);
+    if (colores.length === MAX_SECONDARY_COLORS) break;
+  }
+  return colores;
+}
+
+/** La zona de cada color que se preguntó, por nombre. Lo que no se distingue ("no_se_ve"), es inventado o no se preguntó, no está. */
+export function parseZonasDeColor(raw: unknown, preguntados: readonly string[]): Map<string, ZonaDeColor> {
+  const zonas = new Map<string, ZonaDeColor>();
+  const lista = typeof raw === 'object' && raw !== null ? (raw as { zonas?: unknown }).zonas : null;
+  for (const item of Array.isArray(lista) ? (lista as unknown[]) : []) {
+    if (typeof item !== 'object' || item === null) continue;
+    const { color, zona } = item as { color?: unknown; zona?: unknown };
+    if (typeof color === 'string' && preguntados.includes(color) && !zonas.has(color) && isZonaDeColor(zona)) zonas.set(color, zona);
+  }
+  return zonas;
+}
+
 const isCategory = (value: unknown): value is GarmentCategory =>
   typeof value === 'string' && (GARMENT_CATEGORIES as readonly string[]).includes(value);
 
@@ -96,6 +151,7 @@ export function parseDetalleDePrenda(raw: unknown, category: GarmentCategory): D
  * Devuelve null si no es una prenda que la app maneje: la persona elige a mano.
  * Si el modelo no dio épocas válidas, se deducen del largo de manga.
  * Un corte que no corresponde a la categoría (por ejemplo "baggy" en una remera) se descarta.
+ * En una prenda de arriba sin cuerpo, si es "cropped" lo decide la proporción del torso (settleCropped).
  * Los colores que no están en la lista se descartan; los secundarios no repiten el dominante.
  * El tipo de calzado solo vale en calzado y si es uno de CALZADO_TIPOS; si falta o no corresponde, queda null.
  */
@@ -112,7 +168,8 @@ export function parseGarmentAnalysis(raw: unknown): GarmentTypeDetection | null 
   const sleeve = hasSleeves && (data.manga === 'larga' || data.manga === 'corta') ? data.manga : null;
   const fromModel = normalizeSeasons(Array.isArray(data.temporadas) ? data.temporadas : []);
   const seasons = fromModel.length > 0 ? fromModel : seasonsForSleeve(sleeve);
-  const cut = typeof data.corte === 'string' && GARMENT_CUTS[category].includes(data.corte) ? data.corte : null;
+  const fromModelCut = typeof data.corte === 'string' && GARMENT_CUTS[category].includes(data.corte) ? data.corte : null;
+  const { cut, croppedEnDuda } = settleCropped(data, category, fromModelCut);
   const calzadoTipo = category === 'calzado' && isCalzadoTipo(data.calzado_tipo) ? data.calzado_tipo : null;
   const sporty = data.es_deportiva === true && !containsAnyWord(type, NEVER_SPORTY_WORDS); // si el modelo no lo dice, se asume que no es deportiva
   // Se mira el corte que dijo el modelo y no `cut`: un "baggy" descartado por no corresponder a la categoría igual delata la prenda.
@@ -121,13 +178,7 @@ export function parseGarmentAnalysis(raw: unknown): GarmentTypeDetection | null 
     !(typeof data.corte === 'string' && NEVER_CLASSIC_CUTS.includes(data.corte)) &&
     !containsAnyWord(type, NEVER_CLASSIC_WORDS);
   const dominantColor = colorNamed(data.color_dominante);
-  const secondaryColors: GarmentColor[] = [];
-  for (const name of Array.isArray(data.colores_secundarios) ? data.colores_secundarios : []) {
-    const color = colorNamed(name);
-    if (!color || color.hex === dominantColor?.hex || secondaryColors.some((item) => item.hex === color.hex)) continue;
-    secondaryColors.push(color);
-    if (secondaryColors.length === MAX_SECONDARY_COLORS) break;
-  }
+  const secondaryColors = parseColoresSecundarios(data.colores_secundarios, dominantColor);
   // Un estampado fuera de la lista (o que no vino) queda en null: la prenda es neutra para los referentes.
   const fromModelEstampado = isEstampado(data.estampado) ? data.estampado : null;
   const estampado = category === 'calzado' ? settleShoeEstampado(fromModelEstampado, dominantColor, secondaryColors) : fromModelEstampado;
@@ -139,6 +190,7 @@ export function parseGarmentAnalysis(raw: unknown): GarmentTypeDetection | null 
     sleeve,
     seasons,
     cut,
+    croppedEnDuda,
     calzadoTipo,
     sporty,
     classic,

@@ -6,7 +6,7 @@ import type { ColorRule } from './outfitExplanation';
 
 /**
  * El mazo por color aprende de los swipes. El aprendizaje es un ajuste en puntos que se suma al match SOLO para ordenar
- * (y para elegir el calzado de cada arriba + abajo); el "% match" que se muestra no cambia. Se aplica después de los
+ * (y para elegir los calzados de cada arriba + abajo); el "% match" que se muestra no cambia. Se aplica después de los
  * filtros duros de coherencia y paleta, así que nunca revive una idea descartada por esas reglas.
  *
  *   ajuste = min(MAX_PREFERENCE_BONUS, regla + estilo) − min(PAIR_PENALTY_CAP, pares)
@@ -15,8 +15,7 @@ import type { ColorRule } from './outfitExplanation';
  *   pares  = Σ PAIR_DISLIKE_PENALTY × (descartes − guardados, con peso) de arriba+abajo y de abajo+calzado
  *   peso   = 0,5 ^ (días desde el swipe / FEEDBACK_HALF_LIFE_DAYS)
  *
- * Además, la combinación exacta descartada no vuelve por DISLIKE_EXCLUSION_DAYS y nunca hay más de DIVERSITY_RUN ideas
- * seguidas con la misma prenda de arriba o de abajo.
+ * Además, la combinación exacta descartada no vuelve por DISLIKE_EXCLUSION_DAYS. La variedad del mazo está en outfitDeck.
  */
 
 /** Una combinación exacta descartada no vuelve a aparecer por estos días. */
@@ -48,13 +47,8 @@ export const TASTE_CAP = 3;
  */
 export const MAX_PREFERENCE_BONUS = 4;
 
-/** Nunca más de esta cantidad de ideas seguidas con la misma prenda de arriba o de abajo. */
-export const DIVERSITY_RUN = 2;
-
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LOOK_ZONES: readonly BodyZone[] = ['torso', 'piernas', 'pies'];
-/** Las zonas que cuentan para la diversidad: el calzado no, porque suele haber pocos y el mazo elige el mejor para cada par. */
-const DIVERSITY_ZONES: readonly BodyZone[] = ['torso', 'piernas'];
 
 /**
  * La clave estable de una combinación: los ids de sus prendas ordenados alfabéticamente (por código, sin depender del
@@ -141,7 +135,7 @@ export function buildPreferences(events: readonly OutfitFeedback[], now: Date): 
 export const NO_PREFERENCES: OutfitPreferences = buildPreferences([], new Date(0));
 
 /** true = la combinación exacta se descartó hace menos de DISLIKE_EXCLUSION_DAYS días. */
-export function isExcluded(preferences: OutfitPreferences, outfit: Outfit): boolean {
+export function isExcluded(preferences: OutfitPreferences, outfit: Pick<Outfit, 'garments'>): boolean {
   return preferences.excluded.has(outfitKey(lookGarmentIds(outfit.garments)));
 }
 
@@ -151,7 +145,10 @@ const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit,
  * El ajuste por preferencias de una idea, en puntos: entre −(PAIR_PENALTY_CAP + 2 × TASTE_CAP) y MAX_PREFERENCE_BONUS.
  * Solo sirve para ordenar: nunca se suma al match que se muestra.
  */
-export function preferenceAdjustment(preferences: OutfitPreferences, outfit: Outfit): number {
+export function preferenceAdjustment(
+  preferences: OutfitPreferences,
+  outfit: Pick<Outfit, 'garments' | 'sharedStyleId'> & { explanation: Pick<Outfit['explanation'], 'rule'> },
+): number {
   const pairs = lookPairs(lookGarmentIds(outfit.garments)).reduce(
     (total, pair) => total + PAIR_DISLIKE_PENALTY * Math.max(0, preferences.pairs.get(pair) ?? 0),
     0,
@@ -159,33 +156,4 @@ export function preferenceAdjustment(preferences: OutfitPreferences, outfit: Out
   const rule = clamp(preferences.rules.get(outfit.explanation.rule) ?? 0, TASTE_CAP);
   const style = outfit.sharedStyleId ? clamp(preferences.styles.get(outfit.sharedStyleId) ?? 0, TASTE_CAP) : 0;
   return Math.min(MAX_PREFERENCE_BONUS, rule + style) - Math.min(PAIR_PENALTY_CAP, pairs);
-}
-
-const garmentIn = (outfit: { garments: readonly Garment[] }, zone: BodyZone) =>
-  outfit.garments.find((garment) => CATEGORY_ZONE[garment.category] === zone)?.id;
-
-/** true = sumar esta idea dejaría más de `run` ideas seguidas con la misma prenda de arriba o de abajo. */
-function breaksRun(shown: readonly { garments: readonly Garment[] }[], next: { garments: readonly Garment[] }, run: number): boolean {
-  if (shown.length < run) return false;
-  const recent = shown.slice(-run);
-  return DIVERSITY_ZONES.some((zone) => {
-    const id = garmentIn(next, zone);
-    return id !== undefined && recent.every((outfit) => garmentIn(outfit, zone) === id);
-  });
-}
-
-/**
- * Toma las ideas ya ordenadas y las reparte para que nunca haya más de `run` seguidas con la misma prenda de arriba
- * o de abajo: cuando la siguiente repetiría, adelanta la mejor que no repite. Así se cumple "no más de 2 seguidas con la
- * misma prenda principal" sea cual sea la principal del look. Si ninguna alcanza (por ejemplo, hay una sola prenda de
- * arriba), sigue el orden original. No saca ideas: solo cambia el orden y corta en `limit`.
- */
-export function diversify<T extends { garments: readonly Garment[] }>(ranked: readonly T[], limit = ranked.length, run = DIVERSITY_RUN): T[] {
-  const pending = [...ranked];
-  const result: T[] = [];
-  while (result.length < limit && pending.length > 0) {
-    const index = pending.findIndex((outfit) => !breaksRun(result, outfit, run));
-    result.push(pending.splice(Math.max(0, index), 1)[0]);
-  }
-  return result;
 }

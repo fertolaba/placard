@@ -1,5 +1,5 @@
 import type { NewGarment } from '../entities/Garment';
-import { normalizeGarmentData } from './garmentRules';
+import { conZonas, normalizeGarmentData, zonasDe } from './garmentRules';
 
 const base: NewGarment = {
   name: 'Zapatillas',
@@ -39,5 +39,23 @@ describe('normalizeGarmentData: subtipo y material', () => {
     const limpia = normalizeGarmentData(base);
     expect(limpia).toMatchObject({ name: 'Zapatillas' });
     expect([limpia.subtipo, limpia.material]).toEqual([undefined, undefined]);
+  });
+});
+
+describe('zona de los colores secundarios', () => {
+  const ROJO = { name: 'Rojo', hex: '#C0392B' };
+  const AZUL = { name: 'Azul', hex: '#2F5FA8' };
+
+  it('se guarda la que es de la lista; sin zona, o con otra cosa, el color queda igual', () => {
+    const secondaryColors = [{ ...ROJO, zona: 'grande' as const }, AZUL, { name: 'Verde', hex: '#3E7B4F', zona: 'enorme' as never }];
+    expect(normalizeGarmentData({ ...base, secondaryColors }).secondaryColors).toEqual([{ ...ROJO, zona: 'grande' }, AZUL, { name: 'Verde', hex: '#3E7B4F' }]);
+  });
+
+  it('sumar zonas no cambia los colores ni pisa una que ya estaba', () => {
+    const zonas = zonasDe([{ ...ROJO, zona: 'detalle' }, { ...AZUL, zona: 'detalle' }, { name: 'Verde', hex: '#3E7B4F', zona: 'grande' }]);
+    expect(conZonas([{ ...ROJO, hex: '#c0392b' }, { ...AZUL, zona: 'grande' as const }], zonas)).toEqual([
+      { ...ROJO, hex: '#c0392b', zona: 'detalle' },
+      { ...AZUL, zona: 'grande' },
+    ]);
   });
 });

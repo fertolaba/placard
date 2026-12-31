@@ -28,12 +28,12 @@ function alTerminar({ motivo, completadas, faltan }: ResultadoDeCompletar): Text
       return completadas > 0
         ? {
             titulo: `Listo, completamos ${prendas(completadas)}`,
-            detalle: 'Si a alguna le falta un dato, no se distingue en la foto: elegilo en su ficha, en Tipo.',
+            detalle: 'Si a alguna le falta el tipo o la tela, no se distingue en la foto: elegilo en su ficha, en Tipo.',
             accion: null,
           }
         : {
             titulo: 'Listo, ya miramos todas',
-            detalle: 'Lo que falta no se distingue en las fotos: elegilo en la ficha de cada prenda, en Tipo.',
+            detalle: 'Lo que falta no se distingue en las fotos. El tipo y la tela los podés elegir en la ficha de cada prenda, en Tipo.',
             accion: null,
           };
   }
@@ -54,7 +54,7 @@ export function textosDeCompletar({ faltan, enCurso, resultado }: EstadoDeComple
   if (!faltan) return null;
   return {
     titulo: `Completar datos de mis prendas (${faltan})`,
-    detalle: 'La IA mira cada foto y completa solo el tipo y la tela que faltan. No cambia nada de lo que ya cargaste.',
+    detalle: 'La IA mira cada foto y completa lo que falta: el tipo, la tela y qué colores son solo un detalle. No cambia nada de lo que ya cargaste.',
     accion: 'Empezar',
   };
 }

@@ -47,12 +47,12 @@ export class DetectGarmentCategory {
   }
 
   /**
-   * Mira solo la tela y el subtipo de una prenda ya cargada con esa categoría. Tampoco lanza, y va en la misma fila que `execute`.
+   * Mira solo la tela, el subtipo y la zona de esos colores en una prenda ya cargada. Tampoco lanza, y va en la misma fila que `execute`.
    * Sin IA configurada es 'failed': no se miró nada.
    */
-  detallar(photoUri: string, category: GarmentCategory, hooks?: DetectionHooks): Promise<DetalleResult> {
+  detallar(photoUri: string, category: GarmentCategory, colores: readonly string[], hooks?: DetectionHooks): Promise<DetalleResult> {
     return this.enqueue(async () => {
-      const detalle = await this.detector.detectDetalle(photoUri, category, hooks);
+      const detalle = await this.detector.detectDetalle(photoUri, category, colores, hooks);
       return detalle ? { status: 'ok' as const, detalle } : { status: 'failed' as const };
     });
   }

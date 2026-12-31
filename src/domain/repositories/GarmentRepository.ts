@@ -1,4 +1,4 @@
-import type { DetalleDePrenda, Garment, GarmentCategory, NewGarment } from '../entities/Garment';
+import type { DetalleDePrenda, Garment, GarmentCategory, NewGarment, ZonaDeColor } from '../entities/Garment';
 
 /**
  * Contrato: el dominio dice QUÉ necesita, no CÓMO se guarda.
@@ -17,4 +17,9 @@ export interface GarmentRepository {
    * subtipo es de `category`: si la prenda cambió de categoría, no se guarda. No toca ninguna otra columna.
    */
   completarDetalle(id: string, category: GarmentCategory, detalle: DetalleDePrenda): Promise<void>;
+  /**
+   * Le suma la zona (por hex, en mayúsculas) a los colores secundarios que no la tienen, SOLO si la lista no cambió mientras tanto. No
+   * agrega, saca ni cambia ningún color, y no toca ninguna otra columna.
+   */
+  completarZonas(id: string, zonas: ReadonlyMap<string, ZonaDeColor>): Promise<void>;
 }

@@ -1,7 +1,6 @@
 import type { Formalidad } from '../entities/Formality';
-import type { CalzadoTipo, Estampado, Garment, GarmentCategory, Material, Subtipo } from '../entities/Garment';
+import type { CalzadoTipo, ColorSecundario, Estampado, Garment, GarmentCategory, Material, Subtipo } from '../entities/Garment';
 import type { Season } from '../entities/Season';
-import type { GarmentColor } from '../services/garmentColors';
 import type { PhotoStorage } from '../services/PhotoStorage';
 import type { AddGarment } from './AddGarment';
 
@@ -10,7 +9,7 @@ export interface GarmentDraft {
   category: GarmentCategory;
   colorHex: string;
   colorName: string;
-  secondaryColors: GarmentColor[];
+  secondaryColors: ColorSecundario[];
   seasons: Season[];
   sporty: boolean;
   classic: boolean;

@@ -1,23 +1,45 @@
 import { normalizeSeasons } from '../entities/Season';
 import { isFormalidad } from '../entities/Formality';
-import { GARMENT_CUTS, isCalzadoTipo, isEstampado, isMaterial, isSubtipoDe, MAX_SECONDARY_COLORS, type NewGarment } from '../entities/Garment';
-import type { GarmentColor } from './garmentColors';
+import {
+  GARMENT_CUTS,
+  isCalzadoTipo,
+  isEstampado,
+  isMaterial,
+  isSubtipoDe,
+  isZonaDeColor,
+  MAX_SECONDARY_COLORS,
+  type ColorSecundario,
+  type NewGarment,
+  type ZonaDeColor,
+} from '../entities/Garment';
 
 export const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
 /** Los colores secundarios limpios: con formato válido, sin repetir, sin el dominante y como mucho MAX_SECONDARY_COLORS. */
-export function normalizeSecondaryColors(colors: readonly GarmentColor[], dominantHex: string): GarmentColor[] {
+export function normalizeSecondaryColors(colors: readonly ColorSecundario[], dominantHex: string): ColorSecundario[] {
   const seen = new Set([dominantHex.toUpperCase()]);
-  const result: GarmentColor[] = [];
+  const result: ColorSecundario[] = [];
   for (const color of colors) {
     const hex = color.hex.toUpperCase();
     if (!HEX_COLOR.test(hex) || color.name.trim() === '' || seen.has(hex)) continue;
     seen.add(hex);
-    result.push({ name: color.name.trim(), hex });
+    result.push({ name: color.name.trim(), hex, ...(isZonaDeColor(color.zona) && { zona: color.zona }) });
     if (result.length === MAX_SECONDARY_COLORS) break;
   }
   return result;
 }
+
+/** Le suma la zona (por hex) a los secundarios que todavía no la tienen. No agrega, saca ni cambia colores, ni una zona ya puesta. */
+export function conZonas<T extends { hex?: unknown; zona?: unknown }>(colors: readonly T[], zonas: ReadonlyMap<string, ZonaDeColor>): T[] {
+  return colors.map((color) => {
+    const zona = typeof color.hex === 'string' ? zonas.get(color.hex.toUpperCase()) : undefined;
+    return zona === undefined || isZonaDeColor(color.zona) ? color : { ...color, zona };
+  });
+}
+
+/** La zona de cada color que la tiene, por hex, para pasársela a conZonas. */
+export const zonasDe = (colors: readonly ColorSecundario[]): ReadonlyMap<string, ZonaDeColor> =>
+  new Map(colors.flatMap(({ hex, zona }) => (zona ? [[hex.toUpperCase(), zona] as const] : [])));
 
 /** Reglas de negocio de una prenda: devuelve los datos limpios o lanza un error con el motivo. */
 export function normalizeGarmentData(input: NewGarment): NewGarment {

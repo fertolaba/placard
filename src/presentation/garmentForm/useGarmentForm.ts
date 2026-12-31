@@ -6,7 +6,7 @@ import { useCategoryDetection } from '../hooks/useCategoryDetection';
 import { useSePuedeGuardarDetalle } from '../hooks/useSePuedeGuardarDetalle';
 import { usePhotoPicker, type PhotoSource } from '../hooks/usePhotoPicker';
 import { sameFields, shownFields, type GarmentFormInitial } from './garmentDraft';
-import { createFormState, detectedFields, garmentFormReducer, hintOf, sheetSuggestion } from './garmentFormState';
+import { asksCropped, createFormState, detectedFields, garmentFormReducer, hintOf, sheetSuggestion } from './garmentFormState';
 
 /** Une el estado de la ficha con la cámara, la IA y el recorte del fondo. */
 export function useGarmentForm(initial: GarmentFormInitial | undefined) {
@@ -80,6 +80,7 @@ export function useGarmentForm(initial: GarmentFormInitial | undefined) {
     skipAnalysis,
     isDirty: photoToSave !== null || !sameFields(state.draft, state.baseline, shownFields(conDetalle)),
     hint: hintOf(state, { editing: initial !== undefined, aiAvailable, hasPhoto: photoUri !== null, conDetalle }),
+    asksCropped: asksCropped(state, sex),
     suggestion: sheetSuggestion(state, sex, conDetalle),
     detected: detectedFields(state, sex),
   };

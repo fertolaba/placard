@@ -160,39 +160,49 @@ describe('completar la tela y el subtipo de una prenda cargada', () => {
 
   it('devuelve lo que se distingue', async () => {
     const { useCase, calls } = makeDetector({ [GEMINI_MODEL]: [detalle('cuero', 'campera_bomber')] });
-    expect(await useCase.detallar('foto.jpg', 'arriba')).toEqual({ status: 'ok', detalle: { material: 'cuero', subtipo: 'campera_bomber' } });
+    expect(await useCase.detallar('foto.jpg', 'arriba', [])).toEqual({ status: 'ok', detalle: { material: 'cuero', subtipo: 'campera_bomber' } });
+    expect(calls).toEqual([GEMINI_MODEL]);
+  });
+
+  it('devuelve también la zona de los colores que se le pasan, en una sola llamada', async () => {
+    const zonas = [{ color: 'Rojo', zona: 'grande' }, { color: 'Blanco', zona: 'detalle' }];
+    const { useCase, calls } = makeDetector({ [GEMINI_MODEL]: [answer(JSON.stringify({ material: 'cuero', subtipo: 'zapatilla', zonas }))] });
+    expect(await useCase.detallar('foto.jpg', 'calzado', ['Rojo', 'Blanco'])).toEqual({
+      status: 'ok',
+      detalle: { material: 'cuero', subtipo: 'zapatilla', zonas: new Map([['Rojo', 'grande'], ['Blanco', 'detalle']]) },
+    });
     expect(calls).toEqual([GEMINI_MODEL]);
   });
 
   it('lo que no se distingue no viene, y un subtipo de otra categoría tampoco', async () => {
     const { useCase } = makeDetector({ [GEMINI_MODEL]: [detalle('no_se_ve', 'camisa'), detalle('jean', 'camisa'), detalle('no_se_ve', 'no_se_ve')] });
-    expect(await useCase.detallar('a', 'arriba')).toEqual({ status: 'ok', detalle: { subtipo: 'camisa' } });
-    expect(await useCase.detallar('b', 'abajo')).toEqual({ status: 'ok', detalle: { material: 'jean' } });
-    expect(await useCase.detallar('c', 'abajo')).toEqual({ status: 'ok', detalle: {} });
+    expect(await useCase.detallar('a', 'arriba', [])).toEqual({ status: 'ok', detalle: { subtipo: 'camisa' } });
+    expect(await useCase.detallar('b', 'abajo', [])).toEqual({ status: 'ok', detalle: { material: 'jean' } });
+    expect(await useCase.detallar('c', 'abajo', [])).toEqual({ status: 'ok', detalle: {} });
   });
 
   it('con la IA saturada reintenta igual que la detección y termina en el modelo alternativo', async () => {
     const { useCase, calls, waits } = makeDetector({ 'gemini-alternativo': [detalle('lona', 'zapatilla')] }, { fallbackModel: 'gemini-alternativo' });
     const onRetry = jest.fn();
-    expect(await useCase.detallar('foto.jpg', 'calzado', { onRetry })).toEqual({ status: 'ok', detalle: { material: 'lona', subtipo: 'zapatilla' } });
+    expect(await useCase.detallar('foto.jpg', 'calzado', [], { onRetry })).toEqual({ status: 'ok', detalle: { material: 'lona', subtipo: 'zapatilla' } });
     expect(calls).toEqual([...Array(RETRY_DELAYS_MS.length + 1).fill(GEMINI_MODEL), 'gemini-alternativo']);
     expect(waits).toEqual(RETRY_DELAYS_MS);
     expect(onRetry).toHaveBeenCalledTimes(RETRY_DELAYS_MS.length + 1);
   });
 
   it('nunca lanza: saturada, sin conexión, con un JSON cortado o sin clave', async () => {
-    expect(await makeDetector({}).useCase.detallar('foto.jpg', 'arriba')).toEqual({ status: 'saturated' });
+    expect(await makeDetector({}).useCase.detallar('foto.jpg', 'arriba', [])).toEqual({ status: 'saturated' });
     const sinRed = makeDetector({ [GEMINI_MODEL]: ['network', 'network', 'network', 'network'] });
-    expect(await sinRed.useCase.detallar('foto.jpg', 'arriba')).toEqual({ status: 'failed' });
+    expect(await sinRed.useCase.detallar('foto.jpg', 'arriba', [])).toEqual({ status: 'failed' });
     const cortado = makeDetector({ [GEMINI_MODEL]: [answer('{"material":"cue')] });
-    expect(await cortado.useCase.detallar('foto.jpg', 'arriba')).toEqual({ status: 'failed' });
+    expect(await cortado.useCase.detallar('foto.jpg', 'arriba', [])).toEqual({ status: 'failed' });
     const sinClave = makeDetector({}, { apiKey: '' });
-    expect(await sinClave.useCase.detallar('foto.jpg', 'arriba')).toEqual({ status: 'failed' });
+    expect(await sinClave.useCase.detallar('foto.jpg', 'arriba', [])).toEqual({ status: 'failed' });
     expect(sinClave.calls).toEqual([]);
   });
 
   it('la clave no aparece en los avisos', async () => {
-    await makeDetector({ [GEMINI_MODEL]: [{ status: 403, body: { error: { code: 403, message: "Consumer 'api_key:clave-de-prueba' has been suspended." } } }] }).useCase.detallar('a', 'top');
+    await makeDetector({ [GEMINI_MODEL]: [{ status: 403, body: { error: { code: 403, message: "Consumer 'api_key:clave-de-prueba' has been suspended." } } }] }).useCase.detallar('a', 'top', []);
     expect(JSON.stringify([...warnSpy.mock.calls, ...logSpy.mock.calls])).not.toContain('clave-de-prueba');
     expect(warnSpy).toHaveBeenCalled();
   });
@@ -226,7 +236,7 @@ describe('fila de análisis', () => {
       minPauseMs: 4_000,
     });
 
-    await Promise.all([useCase.execute('a'), useCase.execute('b'), useCase.execute('c'), useCase.detallar('d', 'abajo'), useCase.execute('e')]);
+    await Promise.all([useCase.execute('a'), useCase.execute('b'), useCase.execute('c'), useCase.detallar('d', 'abajo', []), useCase.execute('e')]);
     expect(events).toEqual([
       'empieza a en 0',
       'termina a en 1000',
@@ -251,7 +261,7 @@ describe('fila de análisis', () => {
     };
     const useCase = new DetectGarmentCategory(detector, { sleep: async () => {}, minPauseMs: 0 });
     expect(await useCase.execute('a')).toEqual({ status: 'failed' });
-    expect(await useCase.detallar('a', 'arriba')).toEqual({ status: 'failed' });
+    expect(await useCase.detallar('a', 'arriba', [])).toEqual({ status: 'failed' });
     expect(await useCase.execute('b')).toEqual({ status: 'ok', detection: null });
   });
 });

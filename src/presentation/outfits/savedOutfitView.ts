@@ -1,8 +1,7 @@
 import { CATEGORY_ZONE, type BodyZone, type Garment } from '../../domain/entities/Garment';
 import type { Outfit } from '../../domain/entities/Outfit';
 import type { SavedOutfit } from '../../domain/entities/SavedOutfit';
-import { scoreOutfit } from '../../domain/services/colorHarmony';
-import { echoBonus, explainOutfit } from '../../domain/services/outfitExplanation';
+import { colorMatch, explainOutfit } from '../../domain/services/outfitExplanation';
 import { STYLE_REFERENCES } from '../../domain/services/styleCatalog';
 import { rateOutfit, type OutfitRating } from '../../domain/usecases/SuggestOutfits';
 import type { StyleVariant } from './styleVariants';
@@ -53,7 +52,7 @@ export function savedOutfitView(saved: SavedOutfit, wardrobe: ReadonlyMap<string
       // El de una foto tiene las que se veían en ella: está completo si no se borró ninguna.
       complete: referente === undefined ? garments.length === 3 : garments.length === saved.garmentIds.length,
       // Sin arriba o abajo no hay coherencia que medir: queda solo el color, como antes.
-      matchPercent: rating?.matchPercent ?? Math.min(100, scoreOutfit(garments.map((item) => item.colorHex)) + echoBonus(garments)),
+      matchPercent: rating?.matchPercent ?? colorMatch(garments),
     },
     // Si solo queda el calzado, no hay arriba ni abajo para nombrar el look.
     title: saved.title ?? ([top, bottom].flatMap((item) => (item ? [item.name] : [])).join(' + ') || garments[0].name),

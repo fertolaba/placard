@@ -1,4 +1,5 @@
 import type { GarmentCategory } from '../../domain/entities/Garment';
+import { CROPPED_EN_DUDA_HASTA, CROPPED_HASTA } from '../../domain/services/garmentAnalysis';
 import { GARMENT_COLORS } from '../../domain/services/garmentColors';
 
 /**
@@ -18,6 +19,16 @@ export const GARMENT_CUT_DEFINITIONS = `  - Arriba: "ajustado" (pegada al cuerpo
   - Abajo: "skinny" (pegado a toda la pierna), "slim" (angosto pero no pegado), "straight" (recto desde la cadera hasta el tobillo), "baggy" (holgado, con mucha tela, suele angostarse abajo), "wide leg" (ancho desde la cadera y en toda la pierna), "flared" (acampanado, oxford o pata de elefante: ajustado hasta la rodilla y se abre recién de la rodilla para abajo).
   - Pollera: "lápiz" (angosta y pegada, se cierra hacia la rodilla), "recta" (cae derecha desde la cadera, sin abrirse), "acampanada" (se abre desde la cintura en forma de A, sin pliegues marcados), "tableada" (con tablas o pliegues planchados, como la de colegio o una plisada), "cruzada" (envolvente o wrap: una tela se cruza sobre la otra adelante).
   - Calzado: "no_aplica".`;
+
+/**
+ * Para una foto de la prenda sola, donde no se ve si deja la cintura al aire. Va aparte de GARMENT_CUT_DEFINITIONS porque esa también
+ * la usa la función `referentes`, que siempre mira a una persona con la ropa puesta.
+ */
+export const GARMENT_SIN_CUERPO_DEFINITIONS = `  - presentacion: "sin_cuerpo" si la prenda está extendida, colgada o sola; "puesta" si la lleva una persona o un maniquí.
+  - proporcion_torso: el largo dividido por el ancho, con dos decimales. El largo va desde el hombro, al lado del cuello, hasta el ruedo. El ancho es el del cuerpo de la prenda, de costura a costura, justo debajo de las axilas: las mangas NO cuentan, aunque estén abiertas a los costados. Medí sobre la prenda aunque en la foto esté de costado, y poné lo que da, sin acomodarlo al corte que te parezca. Si está doblada o no se ve entera, 0.
+  - ruedo: "recto" si termina abajo en una línea horizontal, pareja de un costado al otro; "no_recto" si es curvo, en punta, desparejo o más largo atrás, como el de muchas camisas.
+  - Con eso, en una prenda sin cuerpo: hasta ${CROPPED_HASTA} y con el ruedo recto, el corte es probablemente "cropped". Más de ${CROPPED_EN_DUDA_HASTA}, no es "cropped". En el medio no se puede saber: elegí el que más se le parezca de los otros cortes.
+  - Si está puesta en alguien, "puesta", 0 y "no_aplica", y el corte se decide mirando cómo le queda.`;
 
 /** Solo calzado. Dónde va un mocasín lo aclara cada prompt: en el de las prendas, además, es clásico. */
 export const GARMENT_CALZADO_TIPO_DEFINITIONS = `  - "baja": zapatilla baja deportiva o urbana (Dunk low, Air Force 1 low, Samba, Stan Smith, zapatillas de skate bajas).
@@ -112,6 +123,13 @@ export const GARMENT_SUBTIPO_DEFINITIONS: Record<GarmentCategory, string> = {
   - "sandalia": abierta adelante o atrás: también ojotas, zuecos y Crocs.
   - "botin": SOLO el botín de fútbol, con tapones en la suela. Un zapato abotinado o una bota corta no es un botín.`,
 };
+
+/** Cuánto pesa un color secundario. Un "detalle" no cuenta al combinar la prenda: unas letras rojas no la vuelven roja. */
+export const GARMENT_ZONA_DE_COLOR_DEFINITIONS = `  - "grande": el color cubre una parte entera de la prenda: las mangas, un panel, la mitad del cuerpo, franjas anchas o los paneles de una zapatilla.
+  - "detalle": letras, números, un logo, un escudo, costuras, vivos, ribetes, cordones o botones.
+  - Las letras y los dibujos son "detalle" aunque el color sea fuerte, salvo que tapen casi todo el frente.
+  - Si dudás, guiate por la superficie: si todo lo que hay de ese color, sumado, es menos de una sexta parte de la prenda, es "detalle".
+  - Ejemplos: en una remera verde con letras rojas y azules, el rojo y el azul son "detalle". En una zapatilla blanca con paneles rojos, como una Jordan 1, el rojo es "grande". En una zapatilla verde agua con toques naranjas y rojos, el naranja y el rojo son "detalle".`;
 
 /** Los nombres de GARMENT_COLORS entre comillas, para pedir "escrito exactamente igual". */
 export const GARMENT_COLOR_NAMES_LIST = GARMENT_COLORS.map((color) => `"${color.name}"`).join(', ');

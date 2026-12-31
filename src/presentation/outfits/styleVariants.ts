@@ -1,8 +1,7 @@
 import { CATEGORY_ZONE, type BodyZone, type Garment } from '../../domain/entities/Garment';
 import type { StyleReference } from '../../domain/entities/StyleReference';
-import { scoreOutfit } from '../../domain/services/colorHarmony';
 import { garmentFitsStyle } from '../../domain/services/garmentFitsSlot';
-import { echoBonus } from '../../domain/services/outfitExplanation';
+import { colorMatch } from '../../domain/services/outfitExplanation';
 import { principalScore, sortByPrincipal } from '../../domain/services/styleAffinity';
 import { STYLE_REFERENCES } from '../../domain/services/styleCatalog';
 
@@ -97,7 +96,7 @@ export function buildStyleVariants(
           bottom,
           shoe,
           complete: items.length === STYLE_ZONES.length,
-          matchPercent: Math.min(100, scoreOutfit(items.map((item) => item.colorHex)) + echoBonus(items)),
+          matchPercent: colorMatch(items),
         });
       }
     }

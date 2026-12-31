@@ -1,5 +1,6 @@
 import type { Sex } from '../../domain/entities/Sex';
 import type { DetectionResult, GarmentTypeDetection } from '../../domain/services/CategoryDetector';
+import { cutsFor } from '../../domain/services/garmentCatalog';
 import type { GarmentColor } from '../../domain/services/garmentColors';
 import { analysisProblemOf, type AnalysisProblem } from '../components/garmentAnalysisStatus';
 import { fillFromDetection, isEmptyField } from './fillFromDetection';
@@ -35,6 +36,7 @@ export interface GarmentFormState {
   baseline: GarmentDraft; // cómo estaba al abrir, para saber si hay cambios sin guardar
   draft: GarmentDraft;
   touched: ReadonlySet<DraftField>; // lo que cargó la persona: la IA no lo pisa
+  notCropped: boolean; // contestó que no es cropped: no se le vuelve a preguntar ni se le pone
   sheet: { id: SheetId; draft: GarmentDraft } | null; // la hoja abierta trabaja sobre una copia: solo "Listo" la aplica
   phase: AnalysisPhase;
   problem: AnalysisProblem | null;
@@ -49,6 +51,7 @@ export type GarmentFormAction =
   | { type: 'editSheet'; draft: GarmentDraft }
   | { type: 'commitSheet' }
   | { type: 'closeSheet' }
+  | { type: 'answerCropped'; cropped: boolean }
   | { type: 'startAnalysis'; newPhoto: boolean }
   | { type: 'pixelColor'; color: GarmentColor | null }
   | { type: 'skipAnalysis'; sex: Sex | null }
@@ -59,7 +62,9 @@ export function createFormState(initial: GarmentFormInitial | undefined): Garmen
   return {
     baseline: draft,
     draft,
-    touched: new Set(initial ? DRAFT_FIELDS : []), // al editar, todo lo guardado cuenta como cargado a mano
+    // Al editar, todo lo guardado cuenta como cargado a mano. Un corte vacío no lo eligió nadie: se puede preguntar si es cropped.
+    touched: new Set(initial ? DRAFT_FIELDS.filter((field) => field !== 'corte' || !isEmptyField(draft, field)) : []),
+    notCropped: false,
     sheet: null,
     phase: 'idle',
     problem: null,
@@ -75,10 +80,12 @@ function clearUntouched(draft: GarmentDraft, touched: ReadonlySet<DraftField>): 
   return { ...EMPTY_DRAFT, ...kept };
 }
 
-/** Completa lo vacío y lo que nadie cargó a mano. */
+/** Completa lo vacío y lo que nadie cargó a mano. Si la persona dijo que no es cropped, justo ese corte no. */
 function fillDraft(state: GarmentFormState, detection: GarmentTypeDetection | null, sex: Sex | null) {
-  const { draft, touched, pixelColor } = state;
-  return fillFromDetection(draft, { detection, pixelColor }, sex, (field) => !touched.has(field) || isEmptyField(draft, field));
+  const { draft, touched, notCropped, pixelColor } = state;
+  const refused = (field: DraftField) => notCropped && field === 'corte' && detection?.cut === 'cropped';
+  const canFill = (field: DraftField) => (!touched.has(field) || isEmptyField(draft, field)) && !refused(field);
+  return fillFromDetection(draft, { detection, pixelColor }, sex, canFill);
 }
 
 function touchedBySheet(state: GarmentFormState, next: GarmentDraft): ReadonlySet<DraftField> {
@@ -86,6 +93,8 @@ function touchedBySheet(state: GarmentFormState, next: GarmentDraft): ReadonlySe
   if (changed.includes('formalidad')) changed.push('classic'); // van juntos: ver chooseFormalidad
   return new Set([...state.touched, ...changed]);
 }
+
+const withoutDoubt = (detection: GarmentTypeDetection | null) => detection && { ...detection, croppedEnDuda: false };
 
 export function garmentFormReducer(state: GarmentFormState, action: GarmentFormAction): GarmentFormState {
   switch (action.type) {
@@ -95,10 +104,26 @@ export function garmentFormReducer(state: GarmentFormState, action: GarmentFormA
       return state.phase === 'running' ? state : { ...state, sheet: { id: action.id, draft: state.draft } };
     case 'editSheet':
       return state.sheet ? { ...state, sheet: { ...state.sheet, draft: action.draft } } : state;
-    case 'commitSheet':
-      return state.sheet ? { ...state, draft: state.sheet.draft, touched: touchedBySheet(state, state.sheet.draft) } : state;
+    case 'commitSheet': {
+      if (!state.sheet) return state;
+      const { draft } = state.sheet;
+      const sameType = sameFields(state.draft, draft, ['category', 'corte']);
+      const detection = sameType ? state.detection : withoutDoubt(state.detection); // ya decidió: no hace falta preguntarle
+      return { ...state, draft, touched: touchedBySheet(state, draft), detection };
+    }
     case 'closeSheet':
       return { ...state, sheet: null };
+    case 'answerCropped': {
+      const detection = withoutDoubt(state.detection);
+      // El corte que queda lo puso la IA: otra foto lo puede cambiar.
+      if (!action.cropped) return { ...state, detection, notCropped: true };
+      return {
+        ...state,
+        draft: { ...state.draft, corte: 'cropped' },
+        touched: new Set([...state.touched, 'corte' as const]),
+        detection: detection && { ...detection, cut: 'cropped' }, // si no, la hoja Tipo ofrecería volver al otro corte
+      };
+    }
     case 'startAnalysis': {
       const fresh = { ...state, phase: 'running' as const, problem: null, filled: [] };
       if (!action.newPhoto) return fresh;
@@ -116,6 +141,14 @@ export function garmentFormReducer(state: GarmentFormState, action: GarmentFormA
       return { ...state, ...fillDraft(state, detection, sex), phase, problem, detection };
     }
   }
+}
+
+/** Si hay que preguntar "¿Es cropped?": la foto dejó la duda, nadie eligió el corte ni contestó y la categoría tiene esa opción. */
+export function asksCropped({ phase, detection, touched, notCropped, draft }: GarmentFormState, sex: Sex | null): boolean {
+  const { category } = draft;
+  if (phase !== 'completed' || !detection?.croppedEnDuda || notCropped) return false;
+  if (touched.has('corte') && !isEmptyField(draft, 'corte')) return false; // uno vacío pudo quedar así al cambiar la categoría
+  return category !== null && cutsFor(category, sex).includes('cropped');
 }
 
 /** Lo que la foto sugiere para la hoja abierta; null si no trajo nada para esos datos. */

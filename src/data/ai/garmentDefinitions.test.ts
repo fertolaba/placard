@@ -1,5 +1,12 @@
-import { GARMENT_CATEGORIES, GARMENT_SUBTIPOS, MATERIALES } from '../../domain/entities/Garment';
-import { GARMENT_MATERIAL_DEFINITIONS, GARMENT_SUBTIPO_DEFINITIONS } from './garmentDefinitions';
+import { GARMENT_CATEGORIES, GARMENT_SUBTIPOS, MATERIALES, ZONAS_DE_COLOR } from '../../domain/entities/Garment';
+import { CROPPED_EN_DUDA_HASTA, CROPPED_HASTA } from '../../domain/services/garmentAnalysis';
+import {
+  GARMENT_CUT_DEFINITIONS,
+  GARMENT_MATERIAL_DEFINITIONS,
+  GARMENT_SIN_CUERPO_DEFINITIONS,
+  GARMENT_SUBTIPO_DEFINITIONS,
+  GARMENT_ZONA_DE_COLOR_DEFINITIONS,
+} from './garmentDefinitions';
 
 /** Los valores que explica un bloque, en orden. Las líneas con más sangría son aclaraciones. */
 const valoresDe = (definiciones: string) => [...definiciones.matchAll(/^ {2}- "([^"]+)": \S/gm)].map(([, valor]) => valor);
@@ -22,5 +29,20 @@ describe('definiciones de tela y subtipo', () => {
     expect(lineaDe(GARMENT_MATERIAL_DEFINITIONS, 'tecnico')).toMatch(/nylon o poliéster deportivo.*Liso, parejo y mate.*costuras selladas/);
     expect(lineaDe(GARMENT_MATERIAL_DEFINITIONS, 'frisa')).toMatch(/Gruesa y opaca/);
     expect(GARMENT_MATERIAL_DEFINITIONS).toContain('Una campera negra no es de cuero por ser negra');
+  });
+});
+
+describe('definiciones de la zona de un color y del largo sin cuerpo', () => {
+  it('explican cada zona, con los casos que se confundían', () => {
+    expect(valoresDe(GARMENT_ZONA_DE_COLOR_DEFINITIONS)).toEqual(ZONAS_DE_COLOR);
+    expect(GARMENT_ZONA_DE_COLOR_DEFINITIONS).toMatch(/remera verde con letras rojas y azules, el rojo y el azul son "detalle"/);
+    expect(GARMENT_ZONA_DE_COLOR_DEFINITIONS).toMatch(/Jordan 1, el rojo es "grande"/);
+    expect(GARMENT_ZONA_DE_COLOR_DEFINITIONS).toMatch(/verde agua con toques naranjas y rojos, el naranja y el rojo son "detalle"/);
+  });
+
+  it('los límites de cropped son los del dominio, y no están en la definición que usa la función de los referentes', () => {
+    expect(GARMENT_SIN_CUERPO_DEFINITIONS).toContain(`hasta ${CROPPED_HASTA} y con el ruedo recto`);
+    expect(GARMENT_SIN_CUERPO_DEFINITIONS).toContain(`Más de ${CROPPED_EN_DUDA_HASTA}, no es "cropped"`);
+    expect(GARMENT_CUT_DEFINITIONS).not.toMatch(/sin cuerpo|proporci[oó]n|\d\.\d/);
   });
 });

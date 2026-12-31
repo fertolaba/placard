@@ -8,8 +8,6 @@ import { evaluateOutfitCoherence } from './outfitCoherence';
 import {
   buildPreferences,
   DISLIKE_EXCLUSION_DAYS,
-  diversify,
-  DIVERSITY_RUN,
   FEEDBACK_HALF_LIFE_DAYS,
   feedbackFromOutfit,
   feedbackWeight,
@@ -48,8 +46,6 @@ const remeraBlanca = garment('remera-blanca', 'Remera blanca', 'arriba', '#EDEAE
 const buzoGris = garment('buzo-gris', 'Buzo gris', 'arriba', '#8A8D91', { corte: 'regular' });
 const jean = garment('jean', 'Jean azul', 'abajo', '#5B7AA0', { corte: 'straight' });
 const pantalonNegro = garment('pantalon-negro', 'Pantalón negro', 'abajo', '#26262B', { corte: 'straight' });
-const jeanGris = garment('jean-gris', 'Jean gris oscuro', 'abajo', '#55555B', { corte: 'straight' });
-const cargoBeige = garment('cargo-beige', 'Cargo beige', 'abajo', '#D8C8A8', { corte: 'straight' });
 const zapatillasBlancas = garment('zapas-blancas', 'Zapatillas blancas', 'calzado', '#F2F2F2', { calzadoTipo: 'baja' });
 const zapatillasNegras = garment('zapas-negras', 'Zapatillas negras', 'calzado', '#26262B', { calzadoTipo: 'baja' });
 // El caso de conflicto duro de siempre: una prenda técnica con una clásica.
@@ -219,34 +215,6 @@ describe('bonificaciones', () => {
       swipe('dislike', [buzoGris, pantalonNegro], 0, { paletteRule: outfit.explanation.rule, sharedStyleId: outfit.sharedStyleId ?? 'streetwear' }),
     );
     expect(preferenceAdjustment(buildPreferences(dislikes, NOW), outfit)).toBeGreaterThanOrEqual(-2 * TASTE_CAP);
-  });
-});
-
-describe('diversidad', () => {
-  const look = (top: Garment, bottom: Garment) => ({ garments: [top, bottom] });
-
-  it(`nunca más de ${DIVERSITY_RUN} ideas seguidas con la misma prenda de arriba`, () => {
-    const ranked = [look(remeraBlanca, jean), look(remeraBlanca, pantalonNegro), look(remeraBlanca, jeanGris), look(buzoGris, jean)];
-    expect(diversify(ranked).map((item) => item.garments.map((g) => g.id).join('+'))).toEqual([
-      'remera-blanca+jean',
-      'remera-blanca+pantalon-negro',
-      'buzo-gris+jean',
-      'remera-blanca+jean-gris',
-    ]);
-  });
-
-  it('con una sola prenda de arriba no puede cumplirse: respeta el orden y no saca ideas', () => {
-    const ranked = [look(remeraBlanca, jean), look(remeraBlanca, pantalonNegro), look(remeraBlanca, jeanGris)];
-    expect(diversify(ranked)).toEqual(ranked);
-  });
-
-  it('el mazo con dos remeras y cuatro pantalones no muestra la misma prenda tres veces seguidas', async () => {
-    const outfits = await suggest([remeraBlanca, buzoGris, jean, pantalonNegro, jeanGris, cargoBeige, zapatillasBlancas]);
-    expect(outfits.length).toBeGreaterThan(DIVERSITY_RUN);
-    for (let i = DIVERSITY_RUN; i < outfits.length; i++) {
-      const window = outfits.slice(i - DIVERSITY_RUN, i + 1);
-      for (const slot of [0, 1]) expect(new Set(window.map((outfit) => outfit.garments[slot].id)).size).toBeGreaterThan(1);
-    }
   });
 });
 
