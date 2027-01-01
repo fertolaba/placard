@@ -19,6 +19,7 @@ import { readableOn } from '../../../core/utils/color';
 import { CATEGORY_ZONE, type Garment } from '../../../domain/entities/Garment';
 import type { Outfit } from '../../../domain/entities/Outfit';
 import { paletteDots } from '../../../domain/services/outfitPalette';
+import { conAccesorios } from '../../outfits/accesoriosEnFrase';
 import { decisionHaptic, thresholdHaptic } from '../../outfits/deckHaptics';
 import { paletteLabel } from '../../outfits/deckAppearance';
 import {
@@ -61,6 +62,13 @@ const COMPACT_TOP = 12;
 const SHOE_WIDTH = 190;
 const SHOE_HEIGHT = 76;
 const SHOE_TOP = 176;
+// Accesorios: uno a cada costado del calzado, a su altura. Con dos, el calzado se angosta; con uno, queda centrado en lo que sobra.
+const ACCESORIO_WIDTH = 66;
+const ACCESORIO_HEIGHT = 72;
+const ACCESORIO_SIDE = 10;
+const ACCESORIO_TOP = SHOE_TOP + (SHOE_HEIGHT - ACCESORIO_HEIGHT) / 2;
+const SHOE_WIDTH_ENTRE_DOS = 138;
+const SHOE_LEFT_CON_UNO = (ACCESORIO_SIDE + ACCESORIO_WIDTH + CARD_WIDTH - SHOE_WIDTH) / 2;
 const PLUS_SIZE = 32;
 const PLUS_SHOE_SIZE = 26;
 const VISIBLE_CARDS = 3;
@@ -83,7 +91,7 @@ const TALLEST_PANEL = PANEL_PADDING * 2 + CARD_HEIGHT + SHOE_EXTRA + STACK_PEEK;
 const BELOW_PANEL = PANEL_GAP + MAIN_BUTTON + HELP_MARGIN + HELP_LINE; // 112
 const TAB_BAR_CLEARANCE = 8;
 const MIN_SCALE = 0.72; // con letra muy grande no se achica más: la pantalla scrollea
-const DECK_TOP_ESTIMATE = 8 + 74 + 18; // padding + encabezado + fila "Por color", hasta que se mide de verdad
+const DECK_TOP_ESTIMATE = 8 + 74 + 36; // padding + encabezado + fila "Por color" (dos renglones), hasta que se mide de verdad
 const MAX_ROTATION = 18; // la rotación sigue a x también al salir: la carta se va con la inclinación que traía
 // Umbral, velocidades y salida: ver outfits/deckPhysics (todo en unidades de la carta, antes de escalar el stage).
 // Las de atrás suben y se agrandan a su lugar frenando suave, sin pasarse.
@@ -138,11 +146,11 @@ const CardPhoto = memo(function CardPhoto({
 });
 
 /** Cuadro ancho del calzado: la foto entera, como las de arriba y abajo, o, sin foto, la silueta punteada. */
-const ShoePhoto = memo(function ShoePhoto({ garment }: { garment: Garment }) {
+const ShoePhoto = memo(function ShoePhoto({ garment, accesorios }: { garment: Garment; accesorios: number }) {
   const { tokens } = useOutfitsTheme();
   const backgroundColor = garment.imageUri ? tokens.photoCell : garment.colorHex;
   return (
-    <View style={[styles.shoe, { backgroundColor }]}>
+    <View style={[styles.shoe, accesorios === 1 && styles.shoeConUno, accesorios > 1 && styles.shoeEntreDos, { backgroundColor }]}>
       {garment.imageUri ? (
         <Image source={{ uri: garment.imageUri }} style={StyleSheet.absoluteFill} contentFit="contain" recyclingKey={garment.id} />
       ) : (
@@ -152,11 +160,27 @@ const ShoePhoto = memo(function ShoePhoto({ garment }: { garment: Garment }) {
   );
 });
 
-const CardFace = memo(function CardFace({ outfit }: { outfit: Outfit }) {
+/** Un accesorio sugerido, con la foto entera como el calzado. */
+const AccesorioPhoto = memo(function AccesorioPhoto({ garment, side }: { garment: Garment; side: 'left' | 'right' }) {
+  const { tokens } = useOutfitsTheme();
+  const backgroundColor = garment.imageUri ? tokens.photoCell : garment.colorHex;
+  return (
+    <View style={[styles.accesorio, side === 'left' ? styles.accesorioLeft : styles.accesorioRight, { backgroundColor }]}>
+      {garment.imageUri ? (
+        <Image source={{ uri: garment.imageUri }} style={StyleSheet.absoluteFill} contentFit="contain" recyclingKey={garment.id} />
+      ) : (
+        <Ionicons name="pricetag-outline" size={26} color={readableOn(garment.colorHex)} />
+      )}
+    </View>
+  );
+});
+
+const CardFace = memo(function CardFace({ outfit, accesorios }: { outfit: Outfit; accesorios: readonly Garment[] }) {
   const { tokens, transition } = useOutfitsTheme();
   const shoe = shoeOf(outfit);
   const [first, second] = outfit.garments.filter((garment) => garment !== shoe);
   const compact = shoe !== null;
+  const [izquierda, derecha] = accesorios;
   return (
     <View style={styles.face}>
       {/* Fondo liso del tema: el color del look se cuenta solo con los puntos de paleta. */}
@@ -170,8 +194,10 @@ const CardFace = memo(function CardFace({ outfit }: { outfit: Outfit }) {
         </View>
         {shoe ? (
           <>
-            <ShoePhoto garment={shoe} />
-            <View style={[styles.plus, styles.plusShoe]}>
+            {izquierda ? <AccesorioPhoto garment={izquierda} side="left" /> : null}
+            {derecha ? <AccesorioPhoto garment={derecha} side="right" /> : null}
+            <ShoePhoto garment={shoe} accesorios={accesorios.length} />
+            <View style={[styles.plus, styles.plusShoe, accesorios.length === 1 && styles.plusShoeConUno]}>
               <Ionicons name="add" size={16} color={PAPER.heart} />
             </View>
           </>
@@ -213,6 +239,7 @@ interface SlotHandle {
 
 interface SlotProps {
   outfit: Outfit;
+  accesorios: readonly Garment[]; // los que se ven en la carta: ninguno, uno o dos
   cardIndex: number; // lugar de la carta en el mazo completo (index + position)
   position: number; // 0 = la carta de arriba
   /**
@@ -231,6 +258,7 @@ interface SlotProps {
 
 const DeckSlot = memo(function DeckSlot({
   outfit,
+  accesorios,
   cardIndex,
   position,
   front,
@@ -438,17 +466,18 @@ const DeckSlot = memo(function DeckSlot({
   });
 
   const isTop = position === 0;
+  const queLleva = conAccesorios(accesorios);
   const zoneHeight = { height: photoZoneHeight(outfit) };
   return (
     <GestureDetector gesture={pan} touchAction="pan-y">
       <Animated.View
         style={[styles.card, { height: cardHeight(outfit), zIndex: RENDERED_CARDS - position }, cardStyle]}
         accessible={isTop}
-        accessibilityLabel={`${outfit.title}, ${outfit.matchPercent}% match. ${outfit.description}`}
+        accessibilityLabel={`${outfit.title}, ${outfit.matchPercent}% match. ${outfit.description}${queLleva ? `. ${queLleva}` : ''}`}
         accessibilityElementsHidden={!isTop}
         importantForAccessibility={isTop ? 'yes' : 'no-hide-descendants'}
       >
-        <CardFace outfit={outfit} />
+        <CardFace outfit={outfit} accesorios={accesorios} />
         {/* Indicación al arrastrar, con opacidad según la distancia (llena en el umbral de decisión).
             A la derecha: borde terracota y corazón, como el botón de guardar. A la izquierda: "Otra idea" en tono neutro.
             Van centrados en la zona de fotos: no tapan el título ni el match. */}
@@ -471,8 +500,11 @@ const DeckSlot = memo(function DeckSlot({
   );
 });
 
+const SIN_ACCESORIOS: readonly Garment[] = []; // siempre la misma lista: las cartas no se vuelven a dibujar
+
 interface Props {
   outfits: readonly Outfit[];
+  accesorios: ReadonlyMap<string, readonly Garment[]>; // los de cada idea, por su id
   index: number;
   savedCount: number | null; // null = todavía no se sabe
   onDecide: (outfit: Outfit, decision: DeckDecision) => void;
@@ -481,7 +513,7 @@ interface Props {
   onRestart: () => void;
 }
 
-export function OutfitDeck({ outfits, index, savedCount, onDecide, onAdvance, onExplain, onRestart }: Props) {
+export function OutfitDeck({ outfits, accesorios, index, savedCount, onDecide, onAdvance, onExplain, onRestart }: Props) {
   const { tokens, transition, reducedMotion } = useOutfitsTheme();
   const topRef = useRef<SlotHandle>(null);
   const visible = useMemo(() => outfits.slice(index, index + RENDERED_CARDS), [outfits, index]);
@@ -586,6 +618,7 @@ export function OutfitDeck({ outfits, index, savedCount, onDecide, onAdvance, on
                 key={outfit.id}
                 ref={position === 0 ? topRef : undefined}
                 outfit={outfit}
+                accesorios={accesorios.get(outfit.id) ?? SIN_ACCESORIOS}
                 cardIndex={index + position}
                 position={position}
                 front={front}
@@ -716,6 +749,21 @@ const styles = StyleSheet.create({
     boxShadow: '0px 6px 14px rgba(0,0,0,0.2)',
     transform: [{ rotate: '-2deg' }],
   },
+  shoeConUno: { left: SHOE_LEFT_CON_UNO },
+  shoeEntreDos: { left: (CARD_WIDTH - SHOE_WIDTH_ENTRE_DOS) / 2, width: SHOE_WIDTH_ENTRE_DOS },
+  accesorio: {
+    position: 'absolute',
+    top: ACCESORIO_TOP,
+    width: ACCESORIO_WIDTH,
+    height: ACCESORIO_HEIGHT,
+    borderRadius: 16,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    boxShadow: '0px 6px 14px rgba(0,0,0,0.2)',
+  },
+  accesorioLeft: { left: ACCESORIO_SIDE, transform: [{ rotate: '-5deg' }] },
+  accesorioRight: { right: ACCESORIO_SIDE, transform: [{ rotate: '5deg' }] },
   // Cada "+" queda centrado entre las dos fotos (y el del calzado, sobre el borde de arriba de su cuadro).
   plus: {
     position: 'absolute',
@@ -736,6 +784,7 @@ const styles = StyleSheet.create({
     height: PLUS_SHOE_SIZE,
     borderRadius: PLUS_SHOE_SIZE / 2,
   },
+  plusShoeConUno: { left: SHOE_LEFT_CON_UNO + (SHOE_WIDTH - PLUS_SHOE_SIZE) / 2 },
   faceBottom: { height: 140, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: PAPER.background, gap: 3 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { flex: 1, fontSize: 22, lineHeight: 25, fontWeight: '700', color: PAPER.text },

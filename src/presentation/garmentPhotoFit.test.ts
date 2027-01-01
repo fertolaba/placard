@@ -40,7 +40,6 @@ describe('fotos de prendas', () => {
       'GarmentPhotoCard.tsx',
       'GarmentSwatch.tsx',
       'OutfitDeck.tsx',
-      'SavedOutfitCollage.tsx',
       'StyleGarmentsRow.tsx',
       'TuRopaArmada.tsx',
     ]);

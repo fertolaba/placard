@@ -6,19 +6,24 @@ import { ActivityIndicator, ScrollView, StyleSheet, View, type ScrollViewInstanc
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CATEGORY_ZONE, type Garment } from '../../domain/entities/Garment';
 import type { Outfit } from '../../domain/entities/Outfit';
 import type { SavedOutfit } from '../../domain/entities/SavedOutfit';
 import { STYLE_IDS, type StyleId } from '../../domain/entities/StyleReference';
+import { lugarDeAccesorio } from '../../domain/services/accesoriosDelLook';
 import { guardadoConEstasPrendas, propioConEstasPrendas } from '../../domain/services/outfitsPropios';
 import { garmentsForReferente } from '../../domain/services/referenteFit';
+import { sugerirAccesorios } from '../../domain/services/sugerirAccesorios';
 import { OutfitExplanationModal } from '../components/OutfitExplanationModal';
 import { OutfitDeck, type DeckDecision } from '../components/outfits/OutfitDeck';
 import { StyleCarousel } from '../components/outfits/StyleCarousel';
 import { StyleDetailCard } from '../components/outfits/StyleDetailCard';
 import { StyleVariantsSection } from '../components/outfits/StyleVariantsSection';
+import { PillSwitch } from '../components/profile/PillSwitch';
 import { StateMessage } from '../components/StateMessage';
 import { HeaderActions } from '../components/HeaderActions';
 import { Toast } from '../components/Toast';
+import { useAccesoriosEnOutfits } from '../hooks/useAccesoriosEnOutfits';
 import { useGuardadosVivos } from '../hooks/useGuardadosVivos';
 import { useReferente } from '../hooks/useReferente';
 import { useOutfitSuggestions } from '../hooks/useOutfitSuggestions';
@@ -34,6 +39,7 @@ const MAX_CONTENT_WIDTH = 480;
 const DECK_SIZE = 30; // el estado vacío invita a sumar prendas: el mazo no se puede cortar mucho antes de agotar las ideas
 
 const NOTICE_MS = 4000;
+const SIN_ACCESORIOS: ReadonlyMap<string, readonly Garment[]> = new Map();
 
 const saveHaptic = () => {
   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined); // sin vibración, se guarda igual
@@ -48,6 +54,17 @@ export function OutfitsScreen() {
   const { saved, total: savedCount, garments, status: garmentsStatus, reload: reloadGarments } = useGuardadosVivos();
   const savedIds = useMemo(() => new Set(saved.map((outfit) => outfit.id)), [saved]);
   const [explained, setExplained] = useState<Outfit | null>(null); // el look que muestra "Ver por qué"
+
+  // Van aparte de las ideas: prenderlos o apagarlos no cambia `outfits`, así que el mazo sigue en la misma carta.
+  const [mostrarAccesorios, setMostrarAccesorios] = useAccesoriosEnOutfits();
+  const hayAccesorios = useMemo(() => garments.some((garment) => lugarDeAccesorio(garment) !== null), [garments]);
+  const accesorios = useMemo(() => {
+    if (!mostrarAccesorios || !hayAccesorios) return SIN_ACCESORIOS;
+    // Se dibujan a los costados del calzado: una idea sin calzado no los muestra, así que tampoco los guarda ni los nombra.
+    const conCalzado = outfits.filter((outfit) => outfit.garments.some(({ category }) => CATEGORY_ZONE[category] === 'pies'));
+    const sugeridos = sugerirAccesorios(conCalzado.map((outfit) => outfit.garments), garments);
+    return new Map(conCalzado.map((outfit, index) => [outfit.id, sugeridos[index]]));
+  }, [outfits, garments, mostrarAccesorios, hayAccesorios]);
 
   // Si cambian las ideas (por ejemplo, una prenda nueva), el mazo arranca de cero y ya no hay descarte para deshacer.
   // Un swipe nunca vuelve a pedir las ideas: lo aprendido se nota en la próxima carga, no en lo que se está mirando.
@@ -147,12 +164,18 @@ export function OutfitsScreen() {
         outfits.findIndex((item) => item.id === outfit.id),
       );
       setUndo(null); // cualquier decisión nueva cierra el "Deshacer" anterior
-      void saveDeckDecision(outfit, decision, (garmentIds) => guardadoConEstasPrendas(saved, garmentIds) !== null, toggleSavedOutfit).then((result) => {
+      void saveDeckDecision(
+        outfit,
+        decision,
+        (garmentIds) => guardadoConEstasPrendas(saved, garmentIds) !== null,
+        toggleSavedOutfit,
+        accesorios.get(outfit.id),
+      ).then((result) => {
         if (result === 'failed') setNotice(SAVE_ERROR_MESSAGE);
         if (result === 'already') setNotice(ALREADY_SAVED_MESSAGE);
       });
     },
-    [outfits, saved],
+    [outfits, saved, accesorios],
   );
   const advance = useCallback(() => {
     setDeckIndex((index) => index + 1);
@@ -225,9 +248,12 @@ export function OutfitsScreen() {
           {status === 'ready' && outfits.length > 0 && (
             <>
               <View style={styles.deckLabelRow}>
-                <Animated.Text style={[styles.accentLabel, styles.deckLabel, { color: tokens.accent }, transition]}>
-                  Por color
-                </Animated.Text>
+                <View style={styles.deckLabel}>
+                  <Animated.Text style={[styles.accentLabel, { color: tokens.accent }, transition]}>Por color</Animated.Text>
+                  <Animated.Text style={[styles.ideaCount, { color: tokens.sub }, transition]}>
+                    Idea {ideaNumber} de {outfits.length}
+                  </Animated.Text>
+                </View>
                 {/* Espera al placard: aparece con su número, sin mover lo que tiene a los costados. */}
                 {savedCount === null ? null : (
                   <View
@@ -239,12 +265,24 @@ export function OutfitsScreen() {
                     <Animated.Text style={[styles.savedCount, { color: tokens.primary }, transition]}>{savedCount}</Animated.Text>
                   </View>
                 )}
-                <Animated.Text style={[styles.ideaCount, { color: tokens.sub }, transition]}>
-                  Idea {ideaNumber} de {outfits.length}
-                </Animated.Text>
+                {hayAccesorios && mostrarAccesorios !== null ? (
+                  <View style={styles.accesorios}>
+                    {/* VoiceOver lo lee en el interruptor. */}
+                    <Animated.Text
+                      style={[styles.ideaCount, { color: tokens.sub }, transition]}
+                      maxFontSizeMultiplier={1.3}
+                      accessibilityElementsHidden
+                      importantForAccessibility="no"
+                    >
+                      Accesorios
+                    </Animated.Text>
+                    <PillSwitch value={mostrarAccesorios} label="Accesorios en las ideas" onChange={setMostrarAccesorios} />
+                  </View>
+                ) : null}
               </View>
               <OutfitDeck
                 outfits={outfits}
+                accesorios={accesorios}
                 index={deckIndex}
                 savedCount={savedCount}
                 onDecide={decide}
@@ -314,7 +352,7 @@ export function OutfitsScreen() {
           <Toast key="notice" placement="top" message={notice} />
         ) : null}
       </Animated.View>
-      <OutfitExplanationModal outfit={explained} onClose={() => setExplained(null)} />
+      <OutfitExplanationModal outfit={explained} accesorios={explained ? accesorios.get(explained.id) : undefined} onClose={() => setExplained(null)} />
     </GestureHandlerRootView>
   );
 }
@@ -333,6 +371,7 @@ const styles = StyleSheet.create({
   saved: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   savedCount: { fontSize: 13, fontWeight: '700' },
   ideaCount: { fontSize: 13 },
+  accesorios: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   divider: { height: 1, marginHorizontal: 20, marginTop: 28 },
   sectionHeader: { paddingHorizontal: 20, paddingTop: 22, paddingBottom: 6, gap: 4 },
   sectionTitle: { fontSize: 22, fontWeight: '700' },

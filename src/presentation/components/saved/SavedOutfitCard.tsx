@@ -3,10 +3,10 @@ import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
-import { conAccesorios } from '../../outfits/accesoriosEnFrase';
+import { conAccesorios, conCuantosAccesorios } from '../../outfits/accesoriosEnFrase';
 import { PAPER, useOutfitsTheme } from '../../outfits/outfitsTheme';
 import type { SavedOutfitView } from '../../outfits/savedOutfitView';
-import { SavedOutfitCollage } from './SavedOutfitCollage';
+import { COLLAGE_HEIGHT, SavedOutfitCollage } from './SavedOutfitCollage';
 
 const ENTERING = FadeInDown.duration(350).withInitialValues({ opacity: 0, transform: [{ translateY: 12 }] });
 /** Cuando exista compartir en historias, pasar a true para mostrar el botón. */
@@ -30,21 +30,22 @@ export const SavedOutfitCard = memo(function SavedOutfitCard({ view, width, onRe
   const statusLabel = conflict ? `${matchLabel}. Ya no combina` : matchLabel;
 
   const conQue = conAccesorios(view.accesorios);
+  const cuantos = conCuantosAccesorios(view.accesorios.length).slice(0, -1); // "Con 3 accesorios", sin el punto
+  const renglon =
+    !variant.complete || view.accesorios.length === 0 ? matchLabel : propio ? cuantos : `${variant.matchPercent}% · ${cuantos.replace('Con ', '')}`;
 
   return (
     <Animated.View entering={reducedMotion ? undefined : ENTERING} style={{ width }}>
       <Animated.View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.cardBorder }, transition]}>
         {/* Lo lee el lector de pantalla desde la zona táctil de abajo: un toque que envolviera a los botones los escondería. */}
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          {/* Las fotos son las protagonistas: sin degradé ni tinte por look, sobre el color liso de la carta. */}
           <SavedOutfitCollage
             top={variant.top}
             bottom={variant.bottom}
             shoe={variant.shoe}
             extras={view.extras}
             accesorios={view.accesorios}
-            styleId={view.saved.styleId}
-            cornerRadius={CARD_RADIUS - CARD_BORDER}
+            ancho={width - CARD_BORDER * 2}
           />
           <View style={styles.bottom}>
             <Animated.Text style={[styles.origin, { color: tokens.accent }, transition]} numberOfLines={1}>
@@ -54,7 +55,7 @@ export const SavedOutfitCard = memo(function SavedOutfitCard({ view, width, onRe
               {title}
             </Animated.Text>
             <View style={styles.matchRow}>
-              <Animated.Text style={[styles.match, { color: tokens.sub }, transition]}>{matchLabel}</Animated.Text>
+              <Animated.Text style={[styles.match, { color: tokens.sub }, transition]}>{renglon}</Animated.Text>
               {conflict ? (
                 <Animated.View style={[styles.conflict, { backgroundColor: tokens.soft }, transition]}>
                   <Animated.Text style={[styles.conflictLabel, { color: tokens.danger }, transition]} numberOfLines={1}>
@@ -104,19 +105,17 @@ const styles = StyleSheet.create({
   card: { borderRadius: CARD_RADIUS, borderWidth: CARD_BORDER, overflow: 'hidden' },
   heart: {
     position: 'absolute',
-    top: 8,
-    right: 8,
-    width: 40,
+    top: COLLAGE_HEIGHT + 1,
+    right: 1,
+    width: 44,
     height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.9)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  bottom: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 4 },
-  origin: { fontSize: 12, fontWeight: '700' },
+  bottom: { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 12 },
+  origin: { fontSize: 12, fontWeight: '700', paddingRight: 32 },
   title: { fontSize: 16, lineHeight: 20, minHeight: 40, fontWeight: '600', marginTop: 2 },
-  matchRow: { height: 44, justifyContent: 'center' },
+  matchRow: { minHeight: 20, marginTop: 4, justifyContent: 'center' },
   match: { fontSize: 13, fontWeight: '700' },
   conflict: { alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, marginTop: 3 },
   conflictLabel: { fontSize: 11, fontWeight: '700' },

@@ -28,6 +28,7 @@ import { SupabaseCopiaParaBuscar } from '../../data/supabase/SupabaseCopiaParaBu
 import { SupabasePhotoStorage } from '../../data/supabase/SupabasePhotoStorage';
 import { UnconfiguredAuthRepository } from '../../data/repositories/UnconfiguredAuthRepository';
 import { createSupabaseClient } from '../../data/supabase/supabaseClient';
+import { AsyncStorageAccesoriosEnOutfitsRepository } from '../../data/repositories/AsyncStorageAccesoriosEnOutfitsRepository';
 import { AsyncStorageSeasonPreferenceRepository } from '../../data/repositories/AsyncStorageSeasonPreferenceRepository';
 import { AsyncStorageThemePreferenceRepository } from '@/domain/repositories/AsyncStorageThemePreferenceRepository';
 import { createColorDetector } from '../../data/color/createColorDetector';
@@ -73,6 +74,7 @@ import { OcultarLook } from '../../domain/usecases/OcultarLook';
 import { GetProfile } from '../../domain/usecases/GetProfile';
 import { GetReferentes } from '../../domain/usecases/GetReferentes';
 import { GetReferentesGuardados } from '../../domain/usecases/GetReferentesGuardados';
+import { GetAccesoriosEnOutfits } from '../../domain/usecases/GetAccesoriosEnOutfits';
 import { GetSeasonPreference } from '../../domain/usecases/GetSeasonPreference';
 import { GetSession } from '../../domain/usecases/GetSession';
 import { GetStyleMatches } from '../../domain/usecases/GetStyleMatches';
@@ -86,6 +88,7 @@ import { OrientacionDelCalzado } from '../../domain/usecases/OrientacionDelCalza
 import { OrientarFoto } from '../../domain/usecases/OrientarFoto';
 import { RemoveGarmentBackground } from '../../domain/usecases/RemoveGarmentBackground';
 import { SetProfilePhoto } from '../../domain/usecases/SetProfilePhoto';
+import { SetAccesoriosEnOutfits } from '../../domain/usecases/SetAccesoriosEnOutfits';
 import { SetSeasonPreference } from '../../domain/usecases/SetSeasonPreference';
 import { SetThemeMode } from '../../domain/usecases/SetThemeMode';
 import { SignIn } from '../../domain/usecases/SignIn';
@@ -154,6 +157,7 @@ const referenteRepository = new AsyncStorageReferenteRepository(currentUserId);
 const recientesRepository = new AsyncStorageRecientesRepository(currentUserId);
 const themePreferenceRepository = new AsyncStorageThemePreferenceRepository();
 const seasonPreferenceRepository = new AsyncStorageSeasonPreferenceRepository();
+const accesoriosEnOutfitsRepository = new AsyncStorageAccesoriosEnOutfitsRepository();
 const addGarment = new AddGarment(garmentRepository);
 // Uno solo para toda la app: es el que pone en fila los pedidos a la IA.
 const detectGarmentCategory = new DetectGarmentCategory(categoryDetector);
@@ -298,6 +302,8 @@ export const container = {
   setThemeMode: new SetThemeMode(themePreferenceRepository),
   getSeasonPreference: new GetSeasonPreference(seasonPreferenceRepository),
   setSeasonPreference: new SetSeasonPreference(seasonPreferenceRepository),
+  getAccesoriosEnOutfits: new GetAccesoriosEnOutfits(accesoriosEnOutfitsRepository),
+  setAccesoriosEnOutfits: new SetAccesoriosEnOutfits(accesoriosEnOutfitsRepository),
   authConfigured: supabase !== null,
   signUp: new SignUp(authRepository),
   signIn: new SignIn(authRepository),
