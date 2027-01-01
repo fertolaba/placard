@@ -1,15 +1,17 @@
 import { Text, useWindowDimensions, View } from 'react-native';
 import type { LecturaDeCombinacion } from '../../../domain/services/armarOutfit';
 import { NO_COMBINAN, textoDeMatch } from '../../combinar/match';
+import { conCuantosAccesorios } from '../../outfits/accesoriosEnFrase';
 import { makeStyles } from '../../theme/makeStyles';
 
 interface Props {
   lectura: LecturaDeCombinacion;
   match: number | null; // null = las prendas chocan
+  accesorios?: number; // cuántos lleva: no cambian el porcentaje
 }
 
 /** Debajo del lienzo: el título del look y qué lo explica, con el porcentaje grande a la derecha. */
-export function TextoDelLook({ lectura, match }: Props) {
+export function TextoDelLook({ lectura, match, accesorios = 0 }: Props) {
   const styles = useStyles();
   const { fontScale } = useWindowDimensions();
   return (
@@ -20,6 +22,7 @@ export function TextoDelLook({ lectura, match }: Props) {
           <Text style={styles.titulo} numberOfLines={fontScale > 1.2 ? 2 : 1} adjustsFontSizeToFit minimumFontScale={0.7}>
             {lectura.titulo}
           </Text>
+          {accesorios > 0 ? <Text style={styles.detalle}>{conCuantosAccesorios(accesorios)}</Text> : null}
           <Text style={styles.detalle}>{lectura.detalle}</Text>
         </View>
         {match === null ? (

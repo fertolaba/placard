@@ -14,7 +14,8 @@ export function parseSavedOutfits(text: string | null): SavedOutfit[] {
       const referente = typeof item.referente === 'string' ? { referente: item.referente } : {};
       const propioDesde = typeof item.propioDesde === 'string' ? { propioDesde: item.propioDesde } : {};
       const garmentIds = item.garmentIds.filter((id) => typeof id === 'string');
-      return [{ id: item.id, garmentIds, styleId, ...title, ...referente, ...propioDesde }];
+      const accesorioIds = Array.isArray(item.accesorioIds) ? item.accesorioIds.filter((id) => typeof id === 'string') : [];
+      return [{ id: item.id, garmentIds, styleId, ...title, ...referente, ...propioDesde, ...(accesorioIds.length > 0 ? { accesorioIds } : {}) }];
     });
   } catch {
     return [];

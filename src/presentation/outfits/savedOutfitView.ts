@@ -1,6 +1,7 @@
 import { CATEGORY_ZONE, type BodyZone, type Garment } from '../../domain/entities/Garment';
 import type { Outfit } from '../../domain/entities/Outfit';
 import type { SavedOutfit } from '../../domain/entities/SavedOutfit';
+import { accesoriosDelGuardado } from '../../domain/services/accesoriosDelLook';
 import { leerCombinacion } from '../../domain/services/armarOutfit';
 import { tienePrendaViva } from '../../domain/services/guardadosVivos';
 import { colorMatch, explainOutfit, type OutfitExplanation } from '../../domain/services/outfitExplanation';
@@ -17,6 +18,8 @@ export interface SavedOutfitView {
   variant: StyleVariant;
   /** Las que no entran en `variant`, que lleva una por zona: el look de una foto puede tener dos capas arriba. */
   extras: Garment[];
+  /** Uno por lugar. No cuentan para el match ni para saber si está completo. */
+  accesorios: Garment[];
   title: string;
   origin: string; // "Por color", el nombre del estilo, "Look de …" o "Tuyo"
   /** Lo armó la persona en "Armá tu outfit": no lleva porcentaje y se puede editar. */
@@ -50,6 +53,7 @@ export function savedOutfitView(saved: SavedOutfit, wardrobe: ReadonlyMap<string
     saved,
     garments,
     extras: garments.filter((item) => item !== top && item !== bottom && item !== shoe),
+    accesorios: accesoriosDelGuardado(saved, wardrobe),
     variant: {
       id: saved.id,
       top,

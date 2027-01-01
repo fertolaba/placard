@@ -8,6 +8,7 @@ import { NO_PREFERENCES } from '../../domain/services/outfitPreferences';
 import { placares } from '../../domain/testing/catorcePrendas';
 import { GuardarOutfitPropio } from '../../domain/usecases/GuardarOutfitPropio';
 import { SuggestOutfits } from '../../domain/usecases/SuggestOutfits';
+import { conAccesorios } from './accesoriosEnFrase';
 import { matchesSavedFilter, savedOutfitDetail, savedOutfitView } from './savedOutfitView';
 
 function garment(id: string, category: GarmentCategory, colorHex: string): Garment {
@@ -54,6 +55,33 @@ describe('savedOutfitView', () => {
 
   it('descarta el look si se borraron todas sus prendas', () => {
     expect(savedOutfitView({ id: 'x', garmentIds: ['borrada'], styleId: null }, wardrobe)).toBeNull();
+  });
+});
+
+describe('un look con accesorios', () => {
+  const gorra: Garment = { ...garment('gorra', 'accesorio', '#3E7B4F'), subtipo: 'gorra' };
+  const piluso: Garment = { ...garment('piluso', 'accesorio', '#26262B'), subtipo: 'piluso' };
+  const medias: Garment = { ...garment('medias', 'accesorio', '#EDEAE4'), subtipo: 'medias' };
+  const closet = new Map([...wardrobe, ...[gorra, piluso, medias].map((item) => [item.id, item] as const)]);
+  const sin: SavedOutfit = { id: 'a', garmentIds: ['t', 'p', 'z'], styleId: null, propioDesde: '2026-12-31T12:00:00.000Z' };
+  const con: SavedOutfit = { ...sin, accesorioIds: ['medias', 'gorra', 'piluso'] };
+
+  it('muestra uno por lugar, y el resto queda igual que sin ellos', () => {
+    const view = savedOutfitView(con, closet)!;
+    expect(view.accesorios).toEqual([gorra, medias]);
+    expect(conAccesorios(view.accesorios)).toBe('Con gorra y medias');
+    expect({ ...view, saved: sin, accesorios: [] }).toEqual(savedOutfitView(sin, closet));
+  });
+
+  it('borrar la gorra no lo deja incompleto', () => {
+    const sinGorra = new Map([...closet].filter(([id]) => id !== 'gorra' && id !== 'piluso'));
+    const view = savedOutfitView(con, sinGorra)!;
+    expect(view.accesorios).toEqual([medias]);
+    expect(view.variant.complete).toBe(true);
+  });
+
+  it('si solo le quedan accesorios, está vacío', () => {
+    expect(savedOutfitView(con, new Map([[gorra.id, gorra]]))).toBeNull();
   });
 });
 

@@ -216,7 +216,7 @@ export function SavedOutfitsScreen() {
       ) : aviso ? (
         <Toast key={aviso.vez} message={aviso.texto} />
       ) : null}
-      <OutfitExplanationModal outfit={detail} onClose={() => setExplained(null)} onEdit={explained?.propio ? edit : undefined} />
+      <OutfitExplanationModal outfit={detail} accesorios={explained?.accesorios} onClose={() => setExplained(null)} onEdit={explained?.propio ? edit : undefined} />
     </Animated.View>
   );
 }

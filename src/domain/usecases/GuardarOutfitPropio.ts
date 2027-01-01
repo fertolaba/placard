@@ -7,6 +7,7 @@ export interface PedidoDeOutfitPropio {
   id?: string; // el que se está editando; sin id, es nuevo
   garmentIds: readonly string[]; // en orden: arriba, abajo y, si lleva, calzado
   nombre: string;
+  accesorioIds?: readonly string[]; // uno por lugar; sin valor, el que se edita conserva los suyos
 }
 
 export interface OutfitPropioGuardado {
@@ -23,7 +24,7 @@ export class GuardarOutfitPropio {
   ) {}
 
   /** El nuevo va primero; el que se edita cambia en su lugar. Si lo borraron mientras tanto, se guarda como nuevo. */
-  async execute({ id, garmentIds, nombre }: PedidoDeOutfitPropio): Promise<OutfitPropioGuardado> {
+  async execute({ id, garmentIds, nombre, accesorioIds }: PedidoDeOutfitPropio): Promise<OutfitPropioGuardado> {
     const lista = await this.repository.getAll();
     const editado = lista.find((outfit) => outfit.id === id && esPropio(outfit)); // los que no armó la persona no se tocan
     const repetido = guardadoConEstasPrendas(lista, garmentIds, editado?.id);
@@ -32,12 +33,14 @@ export class GuardarOutfitPropio {
     // Sin nombre: el que se edita conserva el suyo, y uno nuevo se nombra por sus prendas, como las variantes.
     const title = nombreDeOutfit(nombre) || editado?.title;
     const mismasPrendas = editado !== undefined && outfitKey(editado.garmentIds) === outfitKey(garmentIds);
+    const accesorios = accesorioIds ?? editado?.accesorioIds ?? [];
     const outfit: SavedOutfit = {
       id: editado?.id ?? `propio-${this.newId()}`,
       garmentIds: [...garmentIds],
       styleId: null,
       ...(title ? { title } : {}),
       propioDesde: mismasPrendas ? editado.propioDesde : this.now().toISOString(),
+      ...(accesorios.length > 0 ? { accesorioIds: [...accesorios] } : {}),
     };
     const nueva = editado ? lista.map((item) => (item === editado ? outfit : item)) : [outfit, ...lista];
     await this.repository.setAll(nueva);

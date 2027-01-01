@@ -1,6 +1,7 @@
-import type { Garment } from '../../domain/entities/Garment';
+import type { Garment, LugarDeAccesorio } from '../../domain/entities/Garment';
 import type { SavedOutfit } from '../../domain/entities/SavedOutfit';
 import type { Sex } from '../../domain/entities/Sex';
+import { lugarDeAccesorio, unoPorLugar, type AccesoriosElegidos } from '../../domain/services/accesoriosDelLook';
 import {
   claveDeCombinacion,
   FILAS,
@@ -71,6 +72,8 @@ export interface Armado {
   vistas: readonly string[];
   /** El nombre que escribió la persona. null = no lo tocó: sigue al título. */
   nombre: string | null;
+  /** Los que sumó a mano, uno por lugar: "Mezclar" no los cambia. */
+  accesorios: AccesoriosElegidos;
   /** Si hizo algo desde que abrió la pantalla. */
   cambio: boolean;
 }
@@ -79,6 +82,7 @@ export type AccionDeArmado =
   | { tipo: 'elegir'; fila: Fila; id: string | null }
   | { tipo: 'candado'; fila: Fila }
   | { tipo: 'mezcla'; combinacion: Combinacion }
+  | { tipo: 'accesorio'; lugar: LugarDeAccesorio; id: string | null }
   | { tipo: 'nombre'; nombre: string | null };
 
 export const idDe = (garment: Garment | null): string | null => garment?.id ?? null;
@@ -135,6 +139,11 @@ export function reducirArmado(armado: Armado, accion: AccionDeArmado, filas: Fil
       const queda = <F extends Fila>(fila: F): Eleccion[F] => (armado.fijas.includes(fila) ? armado.eleccion[fila] : nueva[fila]);
       return pasarA(armado, { arriba: queda('arriba'), abajo: queda('abajo'), calzado: queda('calzado') }, filas);
     }
+    case 'accesorio': {
+      const { lugar, id } = accion;
+      if ((armado.accesorios[lugar] ?? null) === id) return armado;
+      return { ...armado, accesorios: { ...armado.accesorios, [lugar]: id ?? undefined }, cambio: true };
+    }
     case 'nombre':
       return accion.nombre === armado.nombre ? armado : { ...armado, nombre: accion.nombre, cambio: true };
   }
@@ -164,6 +173,7 @@ const empezarCon = (combinacion: Combinacion, nombre: string | null): Armado => 
   fijas: [],
   vistas: [claveDeCombinacion(combinacion)],
   nombre,
+  accesorios: {},
   cambio: false,
 });
 
@@ -187,12 +197,14 @@ function conEstasPrendas(ids: readonly string[], filas: FilasDeRopa, azar: Azar)
   return { combinacion: conIdea(base, quedan, filas, azar), completa: false };
 }
 
-/** Abre un outfit propio con sus prendas (ver conEstasPrendas). */
-export function empezarDePropio(propio: SavedOutfit, filas: FilasDeRopa, azar: Azar = {}): Armado {
+/** Abre un outfit propio con sus prendas (ver conEstasPrendas) y sus accesorios, que salen de `placard`. */
+export function empezarDePropio(propio: SavedOutfit, filas: FilasDeRopa, azar: Azar = {}, placard: readonly Garment[] = []): Armado {
   const { combinacion, completa } = conEstasPrendas(propio.garmentIds, filas, azar);
   // Con el nombre que le puso la app, nunca lo tocó: si cambia la combinación, el nombre sigue al título.
   const puestoPorLaApp = completa && propio.title === nombreDeOutfit(leerCombinacion(combinacion).titulo);
-  return empezarCon(combinacion, puestoPorLaApp ? null : (propio.title ?? null));
+  const suyos = unoPorLugar(placard.filter(({ id }) => propio.accesorioIds?.includes(id)));
+  const accesorios = Object.fromEntries(suyos.map((garment) => [lugarDeAccesorio(garment), garment.id]));
+  return { ...empezarCon(combinacion, puestoPorLaApp ? null : (propio.title ?? null)), accesorios };
 }
 
 /**

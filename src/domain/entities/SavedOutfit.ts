@@ -9,4 +9,6 @@ export interface SavedOutfit {
   referente?: string; // viene de "Recreá este look": de quién era la foto. Puede tener más de tres prendas
   /** Solo los que armó la persona en "Armá tu outfit": desde cuándo tiene esta combinación (ISO). De ahí sale cuánto pesa en el mazo. */
   propioDesde?: string;
+  /** Los accesorios que le sumó la persona. Aparte de `garmentIds`: no cambian el match, las preferencias ni los repetidos. Sin valor, ninguno. */
+  accesorioIds?: string[];
 }

@@ -1,6 +1,7 @@
 import type { Garment, GarmentCategory } from '../../domain/entities/Garment';
 import type { SavedOutfit } from '../../domain/entities/SavedOutfit';
 import { claveDeCombinacion, filasDeRopa, leerCombinacion, SIN_REPETIR, type FilasDeRopa } from '../../domain/services/armarOutfit';
+import { accesoriosElegidos } from '../../domain/services/accesoriosDelLook';
 import {
   combinacionDe,
   empezarConFijada,
@@ -57,6 +58,7 @@ const armado = (cambios: Partial<Armado> = {}): Armado => ({
   fijas: [],
   vistas: [],
   nombre: null,
+  accesorios: {},
   cambio: false,
   ...cambios,
 });
@@ -165,6 +167,37 @@ describe('empezar uno nuevo', () => {
     expect(sePuedeArmar(filas)).toBe(true);
     expect(sePuedeArmar(filasDeRopa([blanca, zapas], 'masculino'))).toBe(false);
     expect(sePuedeArmar(filasDeRopa([], null))).toBe(false);
+  });
+});
+
+describe('los accesorios', () => {
+  const gorra = prenda('gorra', 'accesorio', '#3E7B4F', 'Verde', { subtipo: 'gorra' });
+  const piluso = prenda('piluso', 'accesorio', '#26262B', 'Negro', { subtipo: 'piluso' });
+  const medias = prenda('medias', 'accesorio', '#EDEAE4', 'Blanco', { subtipo: 'medias' });
+  const conAccesorios = [...placard, gorra, piluso, medias];
+  const puestos = (uno: Armado) => accesoriosElegidos(uno.accesorios, conAccesorios).map(({ id }) => id);
+
+  it('uno por lugar: el piluso reemplaza a la gorra, y "Ninguna" lo saca', () => {
+    const poner = (uno: Armado, id: string | null) => reducirArmado(uno, { tipo: 'accesorio', lugar: 'cabeza', id }, filas);
+    const conMedias = reducirArmado(poner(armado(), gorra.id), { tipo: 'accesorio', lugar: 'medias', id: medias.id }, filas);
+    expect(puestos(conMedias)).toEqual(['gorra', 'medias']);
+    expect(puestos(poner(conMedias, piluso.id))).toEqual(['piluso', 'medias']);
+    expect(puestos(poner(conMedias, null))).toEqual(['medias']);
+    expect(conMedias.cambio).toBe(true);
+  });
+
+  it('"Mezclar" no los cambia', () => {
+    const antes = armado({ accesorios: { cabeza: gorra.id } });
+    const mezclado = reducirArmado(antes, { tipo: 'mezcla', combinacion: { arriba: roja, abajo: beige, calzado: null } }, filas);
+    expect(ids(mezclado)).toEqual([roja.id, beige.id]);
+    expect(mezclado.accesorios).toEqual(antes.accesorios);
+  });
+
+  it('al editar vuelven los guardados; el que se borró no, y uno viejo abre sin ninguno', () => {
+    const viejo: SavedOutfit = { id: 'propio-1', garmentIds: [roja.id, jean.id], styleId: null, propioDesde: '2026-12-31T12:00:00.000Z' };
+    const abrir = (propio: SavedOutfit) => puestos(empezarDePropio(propio, filas, { random }, conAccesorios));
+    expect(abrir({ ...viejo, accesorioIds: ['medias', 'gorra', 'borrado'] })).toEqual(['gorra', 'medias']);
+    expect(abrir(viejo)).toEqual([]);
   });
 });
 

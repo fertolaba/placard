@@ -3,6 +3,7 @@ import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
+import { conAccesorios } from '../../outfits/accesoriosEnFrase';
 import { PAPER, useOutfitsTheme } from '../../outfits/outfitsTheme';
 import type { SavedOutfitView } from '../../outfits/savedOutfitView';
 import { SavedOutfitCollage } from './SavedOutfitCollage';
@@ -28,6 +29,8 @@ export const SavedOutfitCard = memo(function SavedOutfitCard({ view, width, onRe
   // Un look guardado antes de una regla nueva que ahora la rompe: se avisa, pero no se borra.
   const statusLabel = conflict ? `${matchLabel}. Ya no combina` : matchLabel;
 
+  const conQue = conAccesorios(view.accesorios);
+
   return (
     <Animated.View entering={reducedMotion ? undefined : ENTERING} style={{ width }}>
       <Animated.View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.cardBorder }, transition]}>
@@ -39,6 +42,7 @@ export const SavedOutfitCard = memo(function SavedOutfitCard({ view, width, onRe
             bottom={variant.bottom}
             shoe={variant.shoe}
             extras={view.extras}
+            accesorios={view.accesorios}
             styleId={view.saved.styleId}
             cornerRadius={CARD_RADIUS - CARD_BORDER}
           />
@@ -66,7 +70,7 @@ export const SavedOutfitCard = memo(function SavedOutfitCard({ view, width, onRe
           onPress={() => onOpen(view)}
           style={StyleSheet.absoluteFill}
           accessibilityRole="button"
-          accessibilityLabel={`${title}, ${origin}, ${statusLabel}. ${propio ? 'Ver el outfit' : 'Ver por qué combina'}`}
+          accessibilityLabel={`${title}, ${origin}, ${statusLabel}. ${conQue ? `${conQue}. ` : ''}${propio ? 'Ver el outfit' : 'Ver por qué combina'}`}
         />
         <Pressable
           onPress={() => onRemove(view)}

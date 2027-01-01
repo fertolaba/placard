@@ -6,6 +6,7 @@ const armado = (arriba: string): Armado => ({
   fijas: [],
   vistas: [],
   nombre: null,
+  accesorios: {},
   cambio: true,
 });
 

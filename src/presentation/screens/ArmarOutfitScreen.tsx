@@ -4,10 +4,15 @@ import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { LugarDeAccesorio } from '../../domain/entities/Garment';
+import { lugarDeAccesorio, tapaLasMedias } from '../../domain/services/accesoriosDelLook';
+import { ordenarAccesorios } from '../../domain/services/ordenarAccesorios';
 import { matchDe } from '../combinar/match';
+import { FilaDeAccesorios } from '../components/armar/FilaDeAccesorios';
+import { HojaDeAccesorio } from '../components/armar/HojaDeAccesorio';
 import { estaEnBlanco, HojaDeGuardar } from '../components/armar/HojaDeGuardar';
 import { LienzoDeOutfit } from '../components/armar/LienzoDeOutfit';
-import { ALTO_DEL_TEXTO, altoDelLienzo, SEPARACION } from '../components/armar/medidasDelLienzo';
+import { ALTO_DEL_TEXTO_DE_ARMAR, altoDelLienzoDeArmar, SEPARACION } from '../components/armar/medidasDelLienzo';
 import { vibrarSuave } from '../components/armar/vibracion';
 import { BarraDeAtras } from '../components/BarraDeAtras';
 import { TextoDelLook } from '../components/combinar/TextoDelLook';
@@ -43,10 +48,11 @@ function Armar({ pedido }: { pedido: PedidoDeArmar }) {
   const router = useRouter();
   const { width, fontScale } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
-  const { pantalla, mezclas, puedeMezclar, reintentar, elegir, alternarCandado, nombrar, otraIdea, guardar } = useArmarOutfit(pedido);
+  const { pantalla, mezclas, puedeMezclar, reintentar, elegir, alternarCandado, ponerAccesorio, nombrar, otraIdea, guardar } = useArmarOutfit(pedido);
 
   const [altoLibre, setAltoLibre] = useState(0); // 0 = todavía no se midió
   const [hoja, setHoja] = useState(false);
+  const [lugar, setLugar] = useState<LugarDeAccesorio | null>(null); // el casillero con la hoja abierta
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saliendo, setSaliendo] = useState(false);
@@ -60,6 +66,11 @@ function Armar({ pedido }: { pedido: PedidoDeArmar }) {
 
   const volver = () => (router.canGoBack() ? router.back() : router.replace('/guardados'));
   const agregarPrenda = () => router.push('/add-garment'); // al guardarla, el placard se vuelve a leer y la pantalla cambia sola
+
+  const cargarAccesorio = () => {
+    setLugar(null); // la hoja es una ventana: se saca antes de cambiar de pantalla
+    setTimeout(agregarPrenda, reducedMotion ? 0 : HOJA_MS);
+  };
 
   const mezclar = () => {
     if (otraIdea()) vibrarSuave(); // una sola para las tres filas
@@ -128,7 +139,8 @@ function Armar({ pedido }: { pedido: PedidoDeArmar }) {
     );
   }
 
-  const { filas, armado, combinacion, lectura } = listo;
+  const { filas, armado, combinacion, lectura, accesorios, placard } = listo;
+  const look = [combinacion.arriba, combinacion.abajo, ...(combinacion.calzado ? [combinacion.calzado] : [])];
   const repetido = saliendo ? null : listo.repetido; // recién guardado, ya es uno de los guardados
   const ancho = Math.min(width, MAX_CONTENT_WIDTH) - LADO * 2;
 
@@ -150,16 +162,19 @@ function Armar({ pedido }: { pedido: PedidoDeArmar }) {
               armado={armado}
               mezclas={mezclas}
               ancho={ancho}
-              alto={altoDelLienzo(altoLibre, fontScale)}
+              alto={altoDelLienzoDeArmar(altoLibre, fontScale)}
               onElegir={elegir}
               onCandado={alternarCandado}
             />
+            <View style={styles.accesorios}>
+              <FilaDeAccesorios accesorios={accesorios} mediasTapadas={tapaLasMedias(combinacion.abajo)} ancho={ancho} onAbrir={setLugar} />
+            </View>
             {/* En iPhone lo dice useAnuncioDeArmado. */}
             <View
-              style={[styles.texto, { minHeight: ALTO_DEL_TEXTO * fontScale }]}
+              style={[styles.texto, { minHeight: ALTO_DEL_TEXTO_DE_ARMAR * fontScale }]}
               accessibilityLiveRegion={Platform.OS === 'ios' ? undefined : 'polite'}
             >
-              <TextoDelLook lectura={lectura} match={matchDe(combinacion)} />
+              <TextoDelLook lectura={lectura} match={matchDe(combinacion)} accesorios={accesorios.length} />
             </View>
           </>
         ) : null}
@@ -193,6 +208,17 @@ function Armar({ pedido }: { pedido: PedidoDeArmar }) {
         </Pressable>
       </View>
 
+      {lugar ? (
+        <HojaDeAccesorio
+          key={lugar}
+          lugar={lugar}
+          opciones={ordenarAccesorios(placard.filter((garment) => lugarDeAccesorio(garment) === lugar), look)}
+          elegida={accesorios.find((garment) => lugarDeAccesorio(garment) === lugar)?.id ?? null}
+          onListo={(elegido) => ponerAccesorio(lugar, elegido)}
+          onCargar={cargarAccesorio}
+          onCerrada={() => setLugar(null)}
+        />
+      ) : null}
       <HojaDeGuardar
         visible={hoja}
         editando={pedido.propioId !== null}
@@ -220,6 +246,7 @@ const useStyles = makeStyles((colors) => ({
   encabezado: { flex: 1, fontSize: 17, fontWeight: '700', color: colors.text, textAlign: 'center', paddingRight: ANCHO_DE_ATRAS },
   scroll: { flex: 1 },
   contenido: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center', paddingHorizontal: LADO, paddingTop: SEPARACION / 2 },
+  accesorios: { marginTop: SEPARACION },
   texto: { marginTop: SEPARACION, marginBottom: SEPARACION / 2 },
   pie: {
     width: '100%',

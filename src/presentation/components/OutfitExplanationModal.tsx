@@ -1,7 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { Garment } from '../../domain/entities/Garment';
 import type { Outfit } from '../../domain/entities/Outfit';
+import { conAccesorios } from '../outfits/accesoriosEnFrase';
 import { useTapaAvisos } from '../state/avisosDeTodaLaApp';
 import { makeStyles } from '../theme/makeStyles';
 import { useTheme } from '../theme/ThemeProvider';
@@ -10,13 +12,15 @@ import { GarmentSwatch } from './GarmentSwatch';
 
 interface Props {
   outfit: Outfit | null; // null = cerrado
+  /** Los que le sumó la persona: se ven, pero no entran en la explicación. */
+  accesorios?: readonly Garment[];
   onClose: () => void;
   /** Solo para los que armó la persona: suma "Editar", y en lugar de calificarlos muestra su nombre. */
   onEdit?: () => void;
 }
 
 /** Ventana de "Ver por qué": la regla de color del look, los detalles que se repiten y el contraste de luz. */
-export function OutfitExplanationModal({ outfit, onClose, onEdit }: Props) {
+export function OutfitExplanationModal({ outfit, accesorios = [], onClose, onEdit }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -51,6 +55,22 @@ export function OutfitExplanationModal({ outfit, onClose, onEdit }: Props) {
                   </View>
                 ))}
               </View>
+
+              {accesorios.length > 0 ? (
+                <>
+                  <View style={styles.pieces}>
+                    {accesorios.map((garment) => (
+                      <View key={garment.id} style={styles.accessory}>
+                        <GarmentSwatch garment={garment} height={52} iconSize={20} />
+                        <Text style={styles.pieceName} numberOfLines={1}>
+                          {garment.name}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                  <Text style={styles.text}>{conAccesorios(accesorios)}</Text>
+                </>
+              ) : null}
 
               <View style={styles.ruleRow}>
                 <View style={styles.ruleBadge}>
@@ -157,6 +177,7 @@ const useStyles = makeStyles((colors) => ({
   body: { paddingBottom: 16 },
   pieces: { flexDirection: 'row', gap: 8, marginTop: 8 },
   piece: { flex: 1 },
+  accessory: { width: '22%' }, // entran los cuatro
   pieceName: { fontSize: 12, fontWeight: '600', color: colors.text, marginTop: 6 },
   ruleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 18, gap: 8 },
   ruleBadge: {

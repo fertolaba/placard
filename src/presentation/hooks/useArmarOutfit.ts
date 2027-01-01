@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { container } from '../../core/di/container';
+import type { Garment, LugarDeAccesorio } from '../../domain/entities/Garment';
 import type { SavedOutfit } from '../../domain/entities/SavedOutfit';
+import { accesoriosElegidos } from '../../domain/services/accesoriosDelLook';
 import {
   leerCombinacion,
   mezclar,
@@ -43,6 +45,8 @@ interface Listo {
   armado: Armado;
   combinacion: Combinacion;
   lectura: LecturaDeCombinacion;
+  accesorios: Garment[]; // los elegidos, uno por lugar
+  placard: readonly Garment[];
   repetido: SavedOutfit | null; // otro guardado que ya tiene justo estas prendas
 }
 /** 'no-esta' = el outfit que se quería editar ya no existe. */
@@ -91,9 +95,9 @@ export function useArmarOutfit({ propioId, fijada }: PedidoDeArmar) {
   useEffect(() => {
     if (!empieza) return;
     const azar = { preferencias: preferencias.current };
-    const inicial = propio ? empezarDePropio(propio, filas, azar) : fijada ? empezarConFijada(fijada, filas, azar) : empezarNuevo(filas, azar);
+    const inicial = propio ? empezarDePropio(propio, filas, azar, garments) : fijada ? empezarConFijada(fijada, filas, azar) : empezarNuevo(filas, azar);
     escribirBorrador(cuenta, cual, inicial);
-  }, [empieza, cuenta, cual, propio, fijada, filas]);
+  }, [empieza, cuenta, cual, propio, fijada, filas, garments]);
 
   // Lo guardado se olvida recién al salir: antes, la pantalla quedaría vacía al irse.
   const guardado = useRef(false);
@@ -110,6 +114,8 @@ export function useArmarOutfit({ propioId, fijada }: PedidoDeArmar) {
   const eleccion = armado?.eleccion ?? null;
   const combinacion = useMemo(() => (eleccion && alcanza ? combinacionDe(eleccion, filas) : null), [eleccion, alcanza, filas]);
   const lectura = useMemo(() => combinacion && leerCombinacion(combinacion), [combinacion]);
+  const elegidos = armado?.accesorios ?? null;
+  const accesorios = useMemo(() => (elegidos ? accesoriosElegidos(elegidos, garments) : []), [elegidos, garments]);
   const repetido = useMemo(
     () => combinacion && guardadoConEstasPrendas(guardados, prendasDe(combinacion), propioId ?? undefined),
     [combinacion, guardados, propioId],
@@ -125,6 +131,10 @@ export function useArmarOutfit({ propioId, fijada }: PedidoDeArmar) {
   );
   const elegir = useCallback((fila: Fila, id: string | null) => actuar({ tipo: 'elegir', fila, id }), [actuar]);
   const alternarCandado = useCallback((fila: Fila) => actuar({ tipo: 'candado', fila }), [actuar]);
+  const ponerAccesorio = useCallback(
+    (lugar: LugarDeAccesorio, id: string | null) => actuar({ tipo: 'accesorio', lugar, id }),
+    [actuar],
+  );
   const nombrar = useCallback((nombre: string | null) => actuar({ tipo: 'nombre', nombre }), [actuar]);
 
   const [mezclas, setMezclas] = useState(0);
@@ -152,6 +162,7 @@ export function useArmarOutfit({ propioId, fijada }: PedidoDeArmar) {
       ...(propioId === null ? {} : { id: propioId }),
       garmentIds: prendasDe(combinacion),
       nombre: nombreParaGuardar(armado, lectura.titulo),
+      accesorioIds: accesorios.map(({ id }) => id),
     });
     if (resultado.estado === 'guardado') guardado.current = true;
     return resultado;
@@ -165,7 +176,7 @@ export function useArmarOutfit({ propioId, fijada }: PedidoDeArmar) {
         : hayPlacard && !alcanza
           ? { fase: 'faltan-prendas' }
           : armado && combinacion && lectura && !buscandolo
-            ? { fase: 'listo', filas, armado, combinacion, lectura, repetido }
+            ? { fase: 'listo', filas, armado, combinacion, lectura, repetido, accesorios, placard: garments }
             : { fase: 'cargando' };
 
   return {
@@ -175,6 +186,7 @@ export function useArmarOutfit({ propioId, fijada }: PedidoDeArmar) {
     reintentar: reload,
     elegir,
     alternarCandado,
+    ponerAccesorio,
     nombrar,
     otraIdea,
     guardar,

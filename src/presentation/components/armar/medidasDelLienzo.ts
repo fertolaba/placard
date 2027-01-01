@@ -18,6 +18,18 @@ export function altoDelLienzo(altoLibre: number, escalaDeLetra: number): number 
   return Math.max(ALTO_MINIMO, Math.floor(altoLibre - SEPARACION * 2 - ALTO_DEL_TEXTO * escalaDeLetra));
 }
 
+/** El casillero de un accesorio, debajo del lienzo de "Armá tu outfit". */
+export const ALTO_DE_CASILLERO = 86;
+/** El de armar lleva un renglón más: "Con 3 accesorios.". El lugar está siempre, así el lienzo no cambia al sumar el primero. */
+export const ALTO_DEL_TEXTO_DE_ARMAR = ALTO_DEL_TEXTO + 20;
+/** Con los casilleros abajo, un poco menos que ALTO_MINIMO: en un iPhone chico entra todo sin deslizar. */
+export const ALTO_MINIMO_DE_ARMAR = 300;
+
+/** El lienzo de "Armá tu outfit": cede justo el alto de los casilleros y del renglón de más. */
+export function altoDelLienzoDeArmar(altoLibre: number, escalaDeLetra: number): number {
+  return Math.max(ALTO_MINIMO_DE_ARMAR, Math.floor(altoLibre - SEPARACION * 3 - ALTO_DE_CASILLERO - ALTO_DEL_TEXTO_DE_ARMAR * escalaDeLetra));
+}
+
 /** Arriba 40 %, abajo 38 % y calzado 22 %. Suman justo el alto de adentro. Sin calzado, las otras dos se reparten su lugar. */
 export function altosDeFilas(altoDelLienzo: number, conCalzado = true): Record<Fila, number> {
   const adentro = altoDelLienzo - (BORDE + MARGEN_VERTICAL) * 2;

@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { LUGAR_DE_ACCESORIO, LUGARES_DE_ACCESORIO, type Garment, type LugarDeAccesorio } from '../../domain/entities/Garment';
+import { LUGARES_DE_ACCESORIO, type Garment, type LugarDeAccesorio } from '../../domain/entities/Garment';
+import { lugarDeAccesorio } from '../../domain/services/accesoriosDelLook';
 import { useThemeColors, type ThemeColorMap } from '../theme/SeasonThemeProvider';
 import { PressableScale } from './PressableScale';
 
@@ -8,11 +9,10 @@ export type LugarElegido = LugarDeAccesorio | 'todos';
 
 const LABELS: Record<LugarElegido, string> = { todos: 'Todos', cabeza: 'Cabeza', lentes: 'Lentes', medias: 'Medias', bolso: 'Bolsos' };
 const OPCIONES: readonly LugarElegido[] = ['todos', ...LUGARES_DE_ACCESORIO];
-const LUGARES: Partial<Record<string, LugarDeAccesorio>> = LUGAR_DE_ACCESORIO;
 
 /** Los accesorios de ese lugar. Uno sin subtipo no se sabe de dónde es: está solo en "Todos". */
 export const delLugar = (accesorios: Garment[], lugar: LugarElegido): Garment[] =>
-  lugar === 'todos' ? accesorios : accesorios.filter(({ subtipo }) => subtipo !== undefined && LUGARES[subtipo] === lugar);
+  lugar === 'todos' ? accesorios : accesorios.filter((garment) => lugarDeAccesorio(garment) === lugar);
 
 const CHIP_COLORS: ThemeColorMap = { backgroundColor: 'categoryTrack' };
 const CHIP_SELECTED_COLORS: ThemeColorMap = { backgroundColor: 'categorySelected' };

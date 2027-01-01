@@ -48,6 +48,18 @@ it('cambiarle solo el nombre conserva la fecha, aunque una variante tenga las mi
   expect(escrito()).toEqual([[igual, { ...propio, garmentIds: ['jean', 'buzo'], title: 'Otro' }]]);
 });
 
+it('guarda los accesorios; al editar cambian sin renovar la fecha, y sin mandarlos quedan los que tenía', async () => {
+  const { guardar } = preparar([propio]);
+  const nuevo = await guardar.execute({ garmentIds: ['buzo', 'bermuda'], nombre: 'Otro', accesorioIds: ['gorra', 'medias'] });
+  expect(nuevo.outfit.accesorioIds).toEqual(['gorra', 'medias']);
+
+  const con = { ...propio, accesorioIds: ['gorra'] };
+  const editar = (accesorioIds?: string[]) => preparar([con]).guardar.execute({ id: con.id, garmentIds: con.garmentIds, nombre: 'Mío', accesorioIds });
+  expect((await editar(['lentes'])).outfit).toEqual({ ...con, accesorioIds: ['lentes'] });
+  expect((await editar()).outfit).toEqual(con);
+  expect((await editar([])).outfit).toEqual(propio);
+});
+
 it.each([
   ['del mazo, en otro orden', delMazo, ['jean', 'remera']],
   ['de una variante', variante, ['zapas', 'camisa', 'jean']],

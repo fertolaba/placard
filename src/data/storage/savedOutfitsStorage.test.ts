@@ -13,6 +13,14 @@ it('uno armado a mano vuelve completo, con su nombre y desde cuándo', () => {
   expect(parseSavedOutfits(JSON.stringify([propio]))).toEqual([propio]);
 });
 
+it('los accesorios vuelven, y los dañados se descartan sin perder el outfit', () => {
+  const con = { id: 'propio-1', garmentIds: ['remera', 'jean'], styleId: null, propioDesde: '2026-12-31T12:00:00.000Z', accesorioIds: ['gorra'] };
+  expect(parseSavedOutfits(JSON.stringify([con]))).toEqual([con]);
+  const [mezclados, danados] = parseSavedOutfits(JSON.stringify([{ ...con, accesorioIds: ['gorra', 3] }, { ...con, accesorioIds: 'gorra' }]));
+  expect(mezclados.accesorioIds).toEqual(['gorra']);
+  expect(danados).not.toHaveProperty('accesorioIds');
+});
+
 it('propioDesde solo vale si es texto', () => {
   const [conNumero, conNull] = parseSavedOutfits(
     '[{"id":"a","garmentIds":["t"],"styleId":null,"propioDesde":5},{"id":"b","garmentIds":["t"],"styleId":null,"propioDesde":null}]',

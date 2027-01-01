@@ -1,13 +1,18 @@
 import type { BodyZone } from '../../../domain/entities/Garment';
 import {
   AIRE_DE_MINIATURA,
+  ALTO_DE_CASILLERO,
+  ALTO_DEL_TEXTO_DE_ARMAR,
   ALTO_MINIMO,
+  ALTO_MINIMO_DE_ARMAR,
   altoDelLienzo,
+  altoDelLienzoDeArmar,
   altosDeFilas,
   BORDE,
   cuadrosDeMiniatura,
   MARGEN_DE_MINIATURA,
   MARGEN_VERTICAL,
+  SEPARACION,
 } from './medidasDelLienzo';
 
 it('arriba 40 %, abajo 38 % y calzado 22 %, sin superponerse', () => {
@@ -53,6 +58,14 @@ describe('la miniatura', () => {
       }
     }
   });
+});
+
+it('en un iPhone chico, el lienzo de armar, los casilleros y el texto entran sin deslizar', () => {
+  const libre = 667 - 68 - 70;
+  const lienzo = altoDelLienzoDeArmar(libre, 1);
+  expect(lienzo).toBeGreaterThan(ALTO_MINIMO_DE_ARMAR);
+  expect(lienzo + ALTO_DE_CASILLERO + ALTO_DEL_TEXTO_DE_ARMAR + SEPARACION * 3).toBeLessThanOrEqual(libre);
+  expect(altosDeFilas(ALTO_MINIMO_DE_ARMAR).calzado).toBeGreaterThanOrEqual(44); // entra el candado
 });
 
 it('en un iPhone chico se queda con casi todo el alto, y con letra grande no baja del mínimo', () => {
