@@ -1,12 +1,8 @@
-import { File, Paths } from 'expo-file-system';
 import type { BackgroundRemover } from '../../domain/services/BackgroundRemover';
+import { cacheFile, prepareLocalPhoto, type LocalPhoto } from './fotoLocal';
 
 const HEALTH_TIMEOUT_MS = 1500;
 const REMOVE_TIMEOUT_MS = 60000;
-
-function cacheFile(prefix: string, extension: string): File {
-  return new File(Paths.cache, `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${extension}`);
-}
 
 /** Corre un pedido con tiempo máximo: al vencer, cancela lo que use la señal. */
 async function withTimeout<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -17,28 +13,6 @@ async function withTimeout<T>(ms: number, run: (signal: AbortSignal) => Promise<
   } finally {
     clearTimeout(timer);
   }
-}
-
-interface LocalPhoto {
-  file: File;
-  temporary: boolean; // copia hecha solo para este envío: se borra al terminar
-}
-
-/** Deja la foto en un archivo file:// legible, que es lo único que se puede adjuntar al envío. */
-async function prepareLocalPhoto(imageUri: string, signal: AbortSignal): Promise<LocalPhoto> {
-  // Una prenda ya guardada en la nube tiene una dirección https: primero se baja al teléfono.
-  if (/^https?:/i.test(imageUri)) {
-    return { file: await File.downloadFileAsync(imageUri, cacheFile('original', 'jpg'), { signal }), temporary: true };
-  }
-  const source = new File(imageUri);
-  if (/^file:/i.test(imageUri)) {
-    if (!source.exists) throw new Error('El archivo de la foto no existe');
-    return { file: source, temporary: false };
-  }
-  // ph://, content:// u otra dirección que no es un archivo común: se trabaja con una copia en la cache.
-  const copy = cacheFile('original', 'jpg');
-  await source.copy(copy);
-  return { file: copy, temporary: true };
 }
 
 /**

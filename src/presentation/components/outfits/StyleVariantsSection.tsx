@@ -5,6 +5,7 @@ import { FlatList, Pressable, StyleSheet, Text, View, type DimensionValue } from
 import Animated from 'react-native-reanimated';
 import type { SavedOutfit } from '../../../domain/entities/SavedOutfit';
 import type { StyleId } from '../../../domain/entities/StyleReference';
+import type { OutfitPreferences } from '../../../domain/services/outfitPreferences';
 import { PAPER, useOutfitsTheme } from '../../outfits/outfitsTheme';
 import { buildStyleVariants, type StyleCoverage, type StyleVariant } from '../../outfits/styleVariants';
 import { StyleGarmentsRow } from './StyleGarmentsRow';
@@ -66,16 +67,17 @@ export const VariantCard = memo(function VariantCard({ variant, styleId, width, 
 
 interface Props {
   coverage: StyleCoverage;
+  preferences: OutfitPreferences; // lo aprendido: desempata el orden
   savedIds: ReadonlySet<string>;
   onToggleSave: (outfit: SavedOutfit) => void;
 }
 
 /** Se monta con key={estilo}: al cambiar de estilo vuelve solo al modo plegado. */
-export function StyleVariantsSection({ coverage, savedIds, onToggleSave }: Props) {
+export function StyleVariantsSection({ coverage, preferences, savedIds, onToggleSave }: Props) {
   const { tokens, transition } = useOutfitsTheme();
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
-  const variants = useMemo(() => buildStyleVariants(coverage), [coverage]);
+  const variants = useMemo(() => buildStyleVariants(coverage, preferences), [coverage, preferences]);
   const styleId = coverage.reference.id;
   const toggle = useCallback(
     ({ id, top, bottom, shoe }: StyleVariant) =>

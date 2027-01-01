@@ -1,7 +1,9 @@
 import { CATEGORY_ZONE, type BodyZone, type Garment } from '../../domain/entities/Garment';
 import type { StyleReference } from '../../domain/entities/StyleReference';
 import { garmentFitsStyle } from '../../domain/services/garmentFitsSlot';
+import { orderByMatch } from '../../domain/services/outfitDeck';
 import { colorMatch } from '../../domain/services/outfitExplanation';
+import { learnedPoints, NO_PREFERENCES, type OutfitPreferences } from '../../domain/services/outfitPreferences';
 import { principalScore, sortByPrincipal } from '../../domain/services/styleAffinity';
 import { STYLE_REFERENCES } from '../../domain/services/styleCatalog';
 
@@ -71,20 +73,23 @@ function boundedOptions({ byZone }: StyleCoverage): (Garment | null)[][] {
   return options;
 }
 
+const garmentsOf = ({ top, bottom, shoe }: StyleVariant): Garment[] => [top, bottom, shoe].filter((item) => item !== null);
+
 /**
- * Todas las combinaciones: primero las de prendas más protagonistas del estilo y, a igual suma, las de mejor puntaje
- * de color (el mismo de SuggestOutfits). Las incompletas van al final.
+ * Las combinaciones del estilo. Entran hasta `limit`: las completas, después las de prendas más protagonistas y, a igual suma, las de
+ * mejor puntaje de color (el mismo de SuggestOutfits). Se muestran en el mismo orden que el mazo (ver orderByMatch): de mayor a menor
+ * match y, si empatan, según lo aprendido, sin repetir prendas pegadas y las más protagonistas primero.
  */
 export function buildStyleVariants(
   coverage: StyleCoverage,
+  preferences: OutfitPreferences = NO_PREFERENCES,
   limit = MAX_VARIANTS,
   references: readonly StyleReference[] = STYLE_REFERENCES,
 ): StyleVariant[] {
   if (coverage.garments.length === 0) return [];
   const [tops, bottoms, shoes] = boundedOptions(coverage);
   const scores = new Map(coverage.garments.map((garment) => [garment.id, principalScore(garment, coverage.reference, references) ?? 0]));
-  const principalSum = ({ top, bottom, shoe }: StyleVariant) =>
-    [top, bottom, shoe].reduce((total, item) => total + (item ? (scores.get(item.id) ?? 0) : 0), 0);
+  const principalSum = (variant: StyleVariant) => garmentsOf(variant).reduce((total, item) => total + (scores.get(item.id) ?? 0), 0);
   const variants: StyleVariant[] = [];
   for (const top of tops) {
     for (const bottom of bottoms) {
@@ -101,10 +106,14 @@ export function buildStyleVariants(
       }
     }
   }
-  return variants
+  const shown = variants
     .sort(
       (a, b) =>
         Number(b.complete) - Number(a.complete) || principalSum(b) - principalSum(a) || b.matchPercent - a.matchPercent,
     )
     .slice(0, limit);
+  return orderByMatch(shown, (variant) => {
+    const garments = garmentsOf(variant);
+    return { garments, match: variant.matchPercent, learned: learnedPoints(preferences, garments) };
+  });
 }

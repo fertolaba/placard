@@ -46,6 +46,13 @@ export function filasDeRopa(garments: readonly Garment[], sex: Sex | null): Fila
   return { arriba: enZona('torso'), abajo: enZona('piernas'), calzado: [...enZona('pies'), null] };
 }
 
+/** Un outfit como lo muestra el lienzo. null = le falta la de arriba o la de abajo. */
+export function combinacionDeOutfit(garments: readonly Garment[]): Combinacion | null {
+  const enZona = (zona: BodyZone) => garments.find(({ category }) => CATEGORY_ZONE[category] === zona) ?? null;
+  const [arriba, abajo] = [enZona('torso'), enZona('piernas')];
+  return arriba && abajo && { arriba, abajo, calzado: enZona('pies') };
+}
+
 /** La misma clave que usan los descartes del mazo y Guardados. */
 export function claveDeCombinacion({ arriba, abajo, calzado }: Combinacion): string {
   return outfitKey([arriba, abajo, ...(calzado ? [calzado] : [])].map(({ id }) => id));

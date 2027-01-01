@@ -1,8 +1,13 @@
 import { parseSavedOutfits } from '../../data/storage/savedOutfitsStorage';
 import type { Garment, GarmentCategory } from '../../domain/entities/Garment';
 import type { SavedOutfit } from '../../domain/entities/SavedOutfit';
+import type { GarmentRepository } from '../../domain/repositories/GarmentRepository';
 import { leerCombinacion } from '../../domain/services/armarOutfit';
+import { opcionesPara } from '../../domain/services/combinarPrenda';
+import { NO_PREFERENCES } from '../../domain/services/outfitPreferences';
+import { placares } from '../../domain/testing/catorcePrendas';
 import { GuardarOutfitPropio } from '../../domain/usecases/GuardarOutfitPropio';
+import { SuggestOutfits } from '../../domain/usecases/SuggestOutfits';
 import { matchesSavedFilter, savedOutfitDetail, savedOutfitView } from './savedOutfitView';
 
 function garment(id: string, category: GarmentCategory, colorHex: string): Garment {
@@ -213,5 +218,23 @@ describe('uno que armó la persona', () => {
     expect(filtros.map((filter) => matchesSavedFilter(propio, filter))).toEqual([true, true, false, false]);
     const delMazo = savedOutfitView({ id: 'm', garmentIds: ['tech', 'zapas'], styleId: null }, closet)!;
     expect(filtros.map((filter) => matchesSavedFilter(delMazo, filter))).toEqual([true, false, true, false]);
+  });
+});
+
+describe('el mismo outfit muestra el mismo porcentaje en el mazo, en Guardados y en "¿Con qué la combino?"', () => {
+  it.each(placares)('con las 14 prendas ($name)', async ({ wardrobe: prendas }) => {
+    const mazo = await new SuggestOutfits({ getAll: async () => prendas } as unknown as GarmentRepository).execute(30);
+    const closet = new Map(prendas.map((item) => [item.id, item]));
+    const enElMazo = new Map(mazo.map(({ id, matchPercent }) => [id, matchPercent]));
+    for (const { id, garments, matchPercent } of mazo) {
+      const view = savedOutfitView({ id, garmentIds: garments.map((item) => item.id), styleId: null }, closet)!;
+      expect([id, view.variant.matchPercent, savedOutfitDetail(view).matchPercent]).toEqual([id, matchPercent, matchPercent]);
+    }
+
+    const enOpciones = prendas.flatMap((prenda) => opcionesPara(prenda, prendas, NO_PREFERENCES).opciones).filter(({ id }) => enElMazo.has(id));
+    for (const { id, matchPercent } of enOpciones) expect([id, matchPercent]).toEqual([id, enElMazo.get(id)]);
+    // Entre las que se ven en las tres están las que repiten el color, con la suba: 98% y no 94%.
+    expect(new Set(enOpciones.map(({ id }) => id)).size).toBeGreaterThan(10);
+    expect(enOpciones.find(({ id }) => id === 'roja-jean-z-rojas')?.matchPercent).toBe(98);
   });
 });

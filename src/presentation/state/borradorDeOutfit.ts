@@ -1,28 +1,31 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import type { Armado } from '../outfits/armado';
+import type { Armado, PedidoDeArmar } from '../outfits/armado';
 
 /**
- * Lo que quedó a medio armar en "Armá tu outfit": vive en memoria mientras la app esté abierta. Hay uno por cada outfit que se edita y
- * uno para el nuevo ('' en la clave), y cada cuenta tiene los suyos: otra nunca los ve.
+ * Lo que quedó a medio armar en "Armá tu outfit": vive en memoria mientras la app esté abierta. Hay uno por cada outfit que se edita, uno
+ * para el nuevo (`cual` null) y uno por cada vez que se abre con una prenda fijada. Cada cuenta tiene los suyos: otra nunca los ve.
  */
 const borradores = new Map<string, Map<string, Armado>>();
 const listeners = new Set<() => void>();
 
 const avisar = () => listeners.forEach((listener) => listener());
 
-export const leerBorrador = (cuenta: string | null, propioId: string | null): Armado | null =>
-  borradores.get(cuenta ?? '')?.get(propioId ?? '') ?? null;
+/** Cuál le toca a la pantalla. `entrada` es distinta cada vez que se entra: con una prenda fijada siempre se empieza de cero. */
+export const cualBorrador = ({ propioId, fijada }: PedidoDeArmar, entrada: string): string | null => (fijada ? `fijada ${entrada}` : propioId);
 
-export function escribirBorrador(cuenta: string | null, propioId: string | null, armado: Armado): void {
-  if (leerBorrador(cuenta, propioId) === armado) return;
+export const leerBorrador = (cuenta: string | null, cual: string | null): Armado | null =>
+  borradores.get(cuenta ?? '')?.get(cual ?? '') ?? null;
+
+export function escribirBorrador(cuenta: string | null, cual: string | null, armado: Armado): void {
+  if (leerBorrador(cuenta, cual) === armado) return;
   const suyos = borradores.get(cuenta ?? '') ?? new Map<string, Armado>();
-  suyos.set(propioId ?? '', armado);
+  suyos.set(cual ?? '', armado);
   borradores.set(cuenta ?? '', suyos);
   avisar();
 }
 
-export function olvidarBorrador(cuenta: string | null, propioId: string | null): void {
-  if (borradores.get(cuenta ?? '')?.delete(propioId ?? '')) avisar();
+export function olvidarBorrador(cuenta: string | null, cual: string | null): void {
+  if (borradores.get(cuenta ?? '')?.delete(cual ?? '')) avisar();
 }
 
 function suscribir(listener: () => void): () => void {
@@ -32,7 +35,7 @@ function suscribir(listener: () => void): () => void {
   };
 }
 
-export function useBorradorDeOutfit(cuenta: string | null, propioId: string | null): Armado | null {
-  const leer = useCallback(() => leerBorrador(cuenta, propioId), [cuenta, propioId]);
+export function useBorradorDeOutfit(cuenta: string | null, cual: string | null): Armado | null {
+  const leer = useCallback(() => leerBorrador(cuenta, cual), [cuenta, cual]);
   return useSyncExternalStore(suscribir, leer, leer);
 }

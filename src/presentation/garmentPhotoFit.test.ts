@@ -12,6 +12,7 @@ const NOT_GARMENTS = [
   'DestacadoCard.tsx',
   'LookCard.tsx',
   'FotoEntera.tsx',
+  'FotoElegible.tsx',
   'VisorDeLook.tsx',
   'FotoDelLook.tsx',
   'FondoDeFoto.tsx',
@@ -35,10 +36,10 @@ describe('fotos de prendas', () => {
       .filter(({ source }) => /<Image\b/.test(source));
 
     expect(files.map(({ name }) => name).sort()).toEqual([
+      'FotoFundida.tsx',
       'GarmentPhotoCard.tsx',
       'GarmentSwatch.tsx',
       'OutfitDeck.tsx',
-      'PrendaEnLienzo.tsx',
       'SavedOutfitCollage.tsx',
       'StyleGarmentsRow.tsx',
       'TuRopaArmada.tsx',

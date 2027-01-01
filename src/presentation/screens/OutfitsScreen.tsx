@@ -19,7 +19,7 @@ import { StyleVariantsSection } from '../components/outfits/StyleVariantsSection
 import { StateMessage } from '../components/StateMessage';
 import { HeaderActions } from '../components/HeaderActions';
 import { Toast } from '../components/Toast';
-import { useGarments } from '../hooks/useGarments';
+import { useGuardadosVivos } from '../hooks/useGuardadosVivos';
 import { useReferente } from '../hooks/useReferente';
 import { useOutfitSuggestions } from '../hooks/useOutfitSuggestions';
 import { useStyleMatches } from '../hooks/useStyleMatches';
@@ -28,7 +28,7 @@ import { ALREADY_SAVED_MESSAGE, SAVE_ERROR_MESSAGE, saveDeckDecision } from '../
 import { useOutfitsTheme } from '../outfits/outfitsTheme';
 import { styleCoverage } from '../outfits/styleVariants';
 import { deckFeedback } from '../state/deckFeedback';
-import { toggleSavedOutfit, useSavedOutfits } from '../state/savedOutfits';
+import { toggleSavedOutfit } from '../state/savedOutfits';
 
 const MAX_CONTENT_WIDTH = 480;
 const DECK_SIZE = 30; // el estado vacío invita a sumar prendas: el mazo no se puede cortar mucho antes de agotar las ideas
@@ -42,8 +42,10 @@ const saveHaptic = () => {
 export function OutfitsScreen() {
   const insets = useSafeAreaInsets();
   const { tokens, transition } = useOutfitsTheme();
-  const { outfits, status, reload } = useOutfitSuggestions(DECK_SIZE);
-  const saved = useSavedOutfits();
+  const { outfits, preferences, status, reload } = useOutfitSuggestions(DECK_SIZE);
+  // `saved` son todos, para saber qué ya estaba guardado; el número del corazón es el de los que se ven en Guardados.
+  // GetStyleMatches asigna una sola prenda por pieza; las variantes necesitan todas las del placard (`garments`).
+  const { saved, total: savedCount, garments, status: garmentsStatus, reload: reloadGarments } = useGuardadosVivos();
   const savedIds = useMemo(() => new Set(saved.map((outfit) => outfit.id)), [saved]);
   const [explained, setExplained] = useState<Outfit | null>(null); // el look que muestra "Ver por qué"
 
@@ -61,8 +63,6 @@ export function OutfitsScreen() {
 
   // Los estilos van aparte de los outfits por color: cada parte carga (o falla) sin afectar a la otra.
   const { matches, status: stylesStatus, reload: reloadStyles } = useStyleMatches();
-  // GetStyleMatches asigna una sola prenda por pieza; las variantes necesitan todas las del placard.
-  const { garments, status: garmentsStatus, reload: reloadGarments } = useGarments('todo');
   const [selectedStyleId, setSelectedStyleId] = useState<StyleId | null>(null);
 
   // Inspiración puede abrir esta pestaña con un estilo (y el referente que lo inspira): se selecciona y se baja hasta esa sección.
@@ -228,14 +228,17 @@ export function OutfitsScreen() {
                 <Animated.Text style={[styles.accentLabel, styles.deckLabel, { color: tokens.accent }, transition]}>
                   Por color
                 </Animated.Text>
-                <View
-                  style={styles.saved}
-                  accessible
-                  accessibilityLabel={`${savedIds.size} ${savedIds.size === 1 ? 'outfit guardado' : 'outfits guardados'}`}
-                >
-                  <Ionicons name="heart" size={14} color={tokens.primary} />
-                  <Animated.Text style={[styles.savedCount, { color: tokens.primary }, transition]}>{savedIds.size}</Animated.Text>
-                </View>
+                {/* Espera al placard: aparece con su número, sin mover lo que tiene a los costados. */}
+                {savedCount === null ? null : (
+                  <View
+                    style={styles.saved}
+                    accessible
+                    accessibilityLabel={`${savedCount} ${savedCount === 1 ? 'outfit guardado' : 'outfits guardados'}`}
+                  >
+                    <Ionicons name="heart" size={14} color={tokens.primary} />
+                    <Animated.Text style={[styles.savedCount, { color: tokens.primary }, transition]}>{savedCount}</Animated.Text>
+                  </View>
+                )}
                 <Animated.Text style={[styles.ideaCount, { color: tokens.sub }, transition]}>
                   Idea {ideaNumber} de {outfits.length}
                 </Animated.Text>
@@ -243,7 +246,7 @@ export function OutfitsScreen() {
               <OutfitDeck
                 outfits={outfits}
                 index={deckIndex}
-                savedCount={savedIds.size}
+                savedCount={savedCount}
                 onDecide={decide}
                 onAdvance={advance}
                 onExplain={setExplained}
@@ -287,12 +290,16 @@ export function OutfitsScreen() {
               </View>
               <StyleCarousel coverages={coverages} selectedId={currentStyle.reference.id} onSelect={selectStyle} />
               <StyleDetailCard coverage={currentStyle} />
-              <StyleVariantsSection
-                key={currentStyle.reference.id}
-                coverage={currentStyle}
-                savedIds={savedIds}
-                onToggleSave={toggleVariant}
-              />
+              {/* Esperan a lo aprendido: si no, las que empatan cambiarían de lugar mientras se miran. */}
+              {preferences && (
+                <StyleVariantsSection
+                  key={currentStyle.reference.id}
+                  coverage={currentStyle}
+                  preferences={preferences}
+                  savedIds={savedIds}
+                  onToggleSave={toggleVariant}
+                />
+              )}
             </View>
           )}
         </ScrollView>

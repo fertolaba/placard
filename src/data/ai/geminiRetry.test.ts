@@ -208,6 +208,44 @@ describe('completar la tela y el subtipo de una prenda cargada', () => {
   });
 });
 
+describe('mirar hacia dónde apunta un calzado cargado', () => {
+  const lado = (punta: unknown, punta_x: unknown, talon_x: unknown) => answer(JSON.stringify({ punta_x, talon_x, punta }));
+
+  it('devuelve el lado, o null si no se sabe, con una llamada por foto', async () => {
+    const { useCase, calls } = makeDetector({ [GEMINI_MODEL]: [lado('izquierda', 90, 880), lado('derecha', 880, 90), lado('no_se_sabe', 480, 510)] });
+    expect(await useCase.mirarPunta('a')).toEqual({ status: 'ok', punta: 'izquierda' });
+    expect(await useCase.mirarPunta('b')).toEqual({ status: 'ok', punta: 'derecha' });
+    expect(await useCase.mirarPunta('c')).toEqual({ status: 'ok', punta: null });
+    expect(calls).toEqual([GEMINI_MODEL, GEMINI_MODEL, GEMINI_MODEL]);
+  });
+
+  it('una foto que Gemini no quiere mirar queda como que no se sabe, sin reintentar', async () => {
+    const { useCase, calls } = makeDetector({ [GEMINI_MODEL]: [{ status: 200, body: { promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } } }] });
+    expect(await useCase.mirarPunta('foto.jpg')).toEqual({ status: 'ok', punta: null });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('con la IA saturada reintenta igual que la detección y termina en el modelo alternativo', async () => {
+    const { useCase, calls, waits } = makeDetector({ 'gemini-alternativo': [lado('izquierda', 90, 880)] }, { fallbackModel: 'gemini-alternativo' });
+    const onRetry = jest.fn();
+    expect(await useCase.mirarPunta('foto.jpg', { onRetry })).toEqual({ status: 'ok', punta: 'izquierda' });
+    expect(calls).toEqual([...Array(RETRY_DELAYS_MS.length + 1).fill(GEMINI_MODEL), 'gemini-alternativo']);
+    expect(waits).toEqual(RETRY_DELAYS_MS);
+    expect(onRetry).toHaveBeenCalledTimes(RETRY_DELAYS_MS.length + 1);
+  });
+
+  it('nunca lanza: saturada, sin conexión, con un JSON cortado o sin clave', async () => {
+    expect(await makeDetector({}).useCase.mirarPunta('foto.jpg')).toEqual({ status: 'saturated' });
+    const sinRed = makeDetector({ [GEMINI_MODEL]: ['network', 'network', 'network', 'network'] });
+    expect(await sinRed.useCase.mirarPunta('foto.jpg')).toEqual({ status: 'failed' });
+    const cortado = makeDetector({ [GEMINI_MODEL]: [answer('{"punta_x":9')] });
+    expect(await cortado.useCase.mirarPunta('foto.jpg')).toEqual({ status: 'failed' });
+    const sinClave = makeDetector({}, { apiKey: '' });
+    expect(await sinClave.useCase.mirarPunta('foto.jpg')).toEqual({ status: 'failed' });
+    expect(sinClave.calls).toEqual([]);
+  });
+});
+
 describe('fila de análisis', () => {
   it('analiza de a una prenda, con la pausa mínima entre una y otra', async () => {
     let clock = 0;
@@ -226,6 +264,12 @@ describe('fila de análisis', () => {
         clock += 1_000;
         return {};
       }),
+      detectPunta: jest.fn(async (uri: string) => {
+        events.push(`mira la punta de ${uri} en ${clock}`);
+        await Promise.resolve();
+        clock += 1_000;
+        return { punta: null };
+      }),
     };
     const useCase = new DetectGarmentCategory(detector, {
       now: () => clock,
@@ -236,7 +280,7 @@ describe('fila de análisis', () => {
       minPauseMs: 4_000,
     });
 
-    await Promise.all([useCase.execute('a'), useCase.execute('b'), useCase.execute('c'), useCase.detallar('d', 'abajo', []), useCase.execute('e')]);
+    await Promise.all([useCase.execute('a'), useCase.execute('b'), useCase.execute('c'), useCase.detallar('d', 'abajo', []), useCase.mirarPunta('e'), useCase.execute('f')]);
     expect(events).toEqual([
       'empieza a en 0',
       'termina a en 1000',
@@ -249,8 +293,10 @@ describe('fila de análisis', () => {
       'espera 4000',
       'detalla d (abajo) en 15000', // completar datos va en la misma fila
       'espera 4000',
-      'empieza e en 20000',
-      'termina e en 21000',
+      'mira la punta de e en 20000', // y revisar el calzado, también
+      'espera 4000',
+      'empieza f en 25000',
+      'termina f en 26000',
     ]);
   });
 
@@ -258,10 +304,12 @@ describe('fila de análisis', () => {
     const detector = {
       detect: jest.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce(null),
       detectDetalle: jest.fn().mockRejectedValueOnce(new Error('boom')),
+      detectPunta: jest.fn().mockRejectedValueOnce(new Error('boom')),
     };
     const useCase = new DetectGarmentCategory(detector, { sleep: async () => {}, minPauseMs: 0 });
     expect(await useCase.execute('a')).toEqual({ status: 'failed' });
     expect(await useCase.detallar('a', 'arriba', [])).toEqual({ status: 'failed' });
+    expect(await useCase.mirarPunta('a')).toEqual({ status: 'failed' });
     expect(await useCase.execute('b')).toEqual({ status: 'ok', detection: null });
   });
 });

@@ -1,4 +1,14 @@
-import { ALTO_MINIMO, altoDelLienzo, altosDeFilas, BORDE, MARGEN_VERTICAL } from './medidasDelLienzo';
+import type { BodyZone } from '../../../domain/entities/Garment';
+import {
+  AIRE_DE_MINIATURA,
+  ALTO_MINIMO,
+  altoDelLienzo,
+  altosDeFilas,
+  BORDE,
+  cuadrosDeMiniatura,
+  MARGEN_DE_MINIATURA,
+  MARGEN_VERTICAL,
+} from './medidasDelLienzo';
 
 it('arriba 40 %, abajo 38 % y calzado 22 %, sin superponerse', () => {
   for (const alto of [ALTO_MINIMO, 433, 640]) {
@@ -9,6 +19,40 @@ it('arriba 40 %, abajo 38 % y calzado 22 %, sin superponerse', () => {
     expect(abajo / adentro).toBeCloseTo(0.38, 1);
     expect(calzado).toBeGreaterThanOrEqual(44); // entra el candado
   }
+});
+
+it('sin calzado, las otras dos se reparten todo el alto', () => {
+  for (const alto of [ALTO_MINIMO, 433, 640]) {
+    const conCalzado = altosDeFilas(alto);
+    const { arriba, abajo, calzado } = altosDeFilas(alto, false);
+    expect(calzado).toBe(0);
+    expect(arriba + abajo).toBe(alto - (BORDE + MARGEN_VERTICAL) * 2);
+    expect(arriba).toBeGreaterThan(conCalzado.arriba);
+    expect(abajo).toBeGreaterThan(conCalzado.abajo);
+  }
+});
+
+describe('la miniatura', () => {
+  const pares: BodyZone[][] = [['piernas', 'pies'], ['torso', 'pies'], ['torso', 'piernas'], ['torso'], ['piernas']];
+
+  it('parada, una arriba de la otra; cuadrada o ancha, una al lado de la otra', () => {
+    expect(cuadrosDeMiniatura(['piernas', 'pies'], 64, 88).apiladas).toBe(true);
+    expect(cuadrosDeMiniatura(['piernas', 'pies'], 72, 72).apiladas).toBe(false);
+    expect(cuadrosDeMiniatura(['piernas', 'pies'], 96, 72).apiladas).toBe(false);
+  });
+
+  it('las prendas entran sin tocarse', () => {
+    for (const zonas of pares) {
+      for (const [ancho, alto] of [[64, 64], [64, 88], [80, 104], [96, 72], [96, 128]]) {
+        const { apiladas, cuadros } = cuadrosDeMiniatura(zonas, ancho, alto);
+        const suma = (medidas: number[]) => medidas.reduce((a, b) => a + b, AIRE_DE_MINIATURA * (medidas.length - 1));
+        const [anchos, altos] = [cuadros.map((cuadro) => cuadro.ancho), cuadros.map((cuadro) => cuadro.alto)];
+        expect(apiladas ? Math.max(...anchos) : suma(anchos)).toBeLessThanOrEqual(ancho - MARGEN_DE_MINIATURA * 2);
+        expect(apiladas ? suma(altos) : Math.max(...altos)).toBeLessThanOrEqual(alto - MARGEN_DE_MINIATURA * 2);
+        expect(Math.min(...anchos, ...altos)).toBeGreaterThanOrEqual(24);
+      }
+    }
+  });
 });
 
 it('en un iPhone chico se queda con casi todo el alto, y con letra grande no baja del mínimo', () => {

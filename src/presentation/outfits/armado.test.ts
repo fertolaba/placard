@@ -3,11 +3,15 @@ import type { SavedOutfit } from '../../domain/entities/SavedOutfit';
 import { claveDeCombinacion, filasDeRopa, leerCombinacion, SIN_REPETIR, type FilasDeRopa } from '../../domain/services/armarOutfit';
 import {
   combinacionDe,
+  empezarConFijada,
   empezarDePropio,
   empezarNuevo,
+  filasParaArmar,
   nombreALaVista,
   nombreMientrasSeEscribe,
   nombreParaGuardar,
+  paramsConFijada,
+  pedidoDeArmar,
   ponerAlDia,
   prendasDe,
   reducirArmado,
@@ -192,6 +196,88 @@ describe('editar uno propio', () => {
   it('conserva el nombre que eligió la persona; el que puso la app sigue al título', () => {
     expect(empezarDePropio(propio([roja.id, beige.id, rojas.id], 'Cumple de Juli'), filas).nombre).toBe('Cumple de Juli');
     expect(empezarDePropio(propio([roja.id, beige.id, rojas.id], 'Rojo de arriba a abajo'), filas).nombre).toBeNull();
+  });
+});
+
+describe('con una prenda fijada', () => {
+  /** Lo que hace la pantalla con los parámetros que recibe. */
+  const abrir = (params: ReturnType<typeof paramsConFijada>, ropa = placard, azar = random) => {
+    const { fijada } = pedidoDeArmar(params);
+    const suyas = filasParaArmar(ropa, 'masculino', fijada);
+    const uno = empezarConFijada(fijada!, suyas, { random: azar });
+    return { ids: ids(uno, suyas), fijas: uno.fijas, suyas, uno };
+  };
+
+  it.each([
+    ['de arriba', roja, 'arriba'],
+    ['de abajo', beige, 'abajo'],
+    ['de calzado', rojas, 'calzado'],
+  ] as const)('"Cambiar algo" abre con ese outfit y el candado en la prenda %s', (_, elegida, fila) => {
+    const { ids: abre, fijas } = abrir(paramsConFijada(elegida.id, [roja, beige, rojas]));
+    expect(abre).toEqual([roja.id, beige.id, rojas.id]);
+    expect(fijas).toEqual([fila]);
+  });
+
+  it('"Cambiar algo" con un outfit sin calzado abre "Sin calzado", aunque haya', () => {
+    const { ids: abre, fijas } = abrir(paramsConFijada(beige.id, [roja, beige]));
+    expect(abre).toEqual([roja.id, beige.id]);
+    expect(fijas).toEqual(['abajo']);
+  });
+
+  it.each([
+    ['de arriba', negra, 'arriba'],
+    ['de abajo', beige, 'abajo'],
+    ['de calzado', rojas, 'calzado'],
+  ] as const)('"Armarlo a mano" abre con la prenda %s y otras que la acompañan', (_, elegida, fila) => {
+    for (const azar of [() => 0, () => 0.5, () => 0.99]) {
+      const { ids: abre, fijas } = abrir(paramsConFijada(elegida.id), placard, azar);
+      expect(abre).toContain(elegida.id);
+      expect(abre).toHaveLength(3);
+      expect(fijas).toEqual([fila]);
+    }
+  });
+
+  it('"Armarlo a mano" abre igual si con esa prenda todo choca, o si no hay calzado', () => {
+    const smoking = prenda('camisa de vestir', 'arriba', '#F2F2F2', 'Blanco', { formalidad: 'clasico', classic: true });
+    const futbol = prenda('short de fútbol', 'abajo', '#C8202B', 'Rojo', { formalidad: 'deportivo', sporty: true });
+    const { ids: abre, fijas, suyas, uno } = abrir(paramsConFijada(smoking.id), [smoking, futbol]);
+    expect(leerCombinacion(combinacionDe(uno.eleccion, suyas)).aviso).not.toBeNull();
+    expect(abre).toEqual([smoking.id, futbol.id]);
+    expect(fijas).toEqual(['arriba']);
+  });
+
+  it('"Mezclar" la respeta', () => {
+    const { uno, suyas } = abrir(paramsConFijada(roja.id, [roja, beige, rojas]));
+    const otra = reducirArmado(uno, { tipo: 'mezcla', combinacion: { arriba: negra, abajo: jean, calzado: zapas } }, suyas);
+    expect(ids(otra, suyas)).toEqual([roja.id, jean.id, zapas.id]);
+  });
+
+  it('un top o una pollera que el perfil no ofrece igual están en su fila; las demás que no ofrece, no', () => {
+    const top = prenda('top', 'top', '#26262B', 'Negro');
+    const pollera = prenda('pollera', 'pollera', '#26262B', 'Negro');
+    const ropa = [prenda('otro top', 'top', '#26262B', 'Negro'), ...placard, top, pollera];
+    expect(abrir(paramsConFijada(top.id, [top, pollera, zapas]), ropa)).toMatchObject({ ids: [top.id, pollera.id, zapas.id], fijas: ['arriba'] });
+    const { ids: abre, suyas } = abrir(paramsConFijada(pollera.id), ropa);
+    expect(abre).toContain(pollera.id);
+    expect(suyas.arriba).toEqual([blanca, roja, negra]);
+    expect(filasParaArmar(ropa, 'masculino', null)).toEqual(filasDeRopa(ropa, 'masculino'));
+  });
+
+  it('si la prenda se borró, abre sin candado; si se borró otra, la reemplaza', () => {
+    const sinRoja = placard.filter((item) => item !== roja);
+    expect(abrir(paramsConFijada(roja.id), sinRoja).fijas).toEqual([]);
+    const conOutfit = abrir(paramsConFijada(roja.id, [roja, beige, rojas]), sinRoja);
+    expect(conOutfit.fijas).toEqual([]);
+    expect(conOutfit.ids.slice(1)).toEqual([beige.id, rojas.id]);
+    const sinBeige = abrir(paramsConFijada(roja.id, [roja, beige, rojas]), placard.filter((item) => item !== beige));
+    expect(sinBeige).toMatchObject({ ids: [roja.id, jean.id, rojas.id], fijas: ['arriba'] });
+  });
+
+  it('sin `fija` es uno nuevo, y con `id` se edita ese', () => {
+    expect(pedidoDeArmar({})).toEqual({ propioId: null, fijada: null });
+    expect(pedidoDeArmar({ prendas: 'a,b' })).toEqual({ propioId: null, fijada: null });
+    expect(pedidoDeArmar({ id: 'propio-1', fija: 'a' })).toEqual({ propioId: 'propio-1', fijada: null });
+    expect(pedidoDeArmar({ fija: 'a' })).toEqual({ propioId: null, fijada: { id: 'a', outfit: [] } });
   });
 });
 

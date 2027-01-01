@@ -38,6 +38,8 @@ const SHOE: GarmentTypeDetection = {
   seasons: ['verano', 'entretiempo', 'invierno'],
   cut: null,
   croppedEnDuda: false,
+  modelo: null,
+  punta: null,
   calzadoTipo: 'baja',
   sporty: false,
   classic: false,
@@ -58,7 +60,6 @@ const SAVED: GarmentFormInitial = {
   seasons: ['verano'],
   sporty: false,
   classic: false,
-  imageUri: 'https://ejemplo.test/remera.jpg',
 };
 
 const finish = (result: DetectionResult): GarmentFormAction => ({ type: 'finishAnalysis', result, sex: null, aiAvailable: true });
@@ -392,5 +393,32 @@ describe('qué prenda es exactamente y la tela', () => {
 
     const byHand = run(state, { type: 'openSheet', id: 'tipo' }, { type: 'editSheet', draft: { ...state.draft, material: 'lona' } });
     expect(sheetSuggestion(byHand, null, false)).toMatchObject({ applied: true, value: 'Arriba · Regular', draft: { material: 'lona' } });
+  });
+});
+
+describe('el nombre guardado cambia con la ficha abierta', () => {
+  const renombrada: GarmentFormAction = { type: 'renombrada', name: 'Nike SB Dunk Low Rodeo' };
+  const sinCambios = ({ draft, baseline }: GarmentFormState) => sameFields(draft, baseline);
+
+  it('se ve el nuevo sin que quede un cambio por guardar, y las demás ediciones siguen', () => {
+    const abierta = createFormState(SAVED);
+    const state = run(abierta, renombrada);
+    expect([state.draft.name, sinCambios(state)]).toEqual(['Nike SB Dunk Low Rodeo', true]);
+
+    const enLaHoja: GarmentDraft = { ...abierta.draft, seasons: ['invierno'] };
+    const editada = run(abierta, { type: 'openSheet', id: 'clima' }, { type: 'editSheet', draft: enLaHoja }, { type: 'commitSheet' });
+    const despues = run(editada, renombrada);
+    expect(despues.draft).toEqual({ ...editada.draft, name: 'Nike SB Dunk Low Rodeo' });
+    expect(sameFields(despues.draft, despues.baseline, ['name'])).toBe(true);
+  });
+
+  it('lo que la persona está escribiendo no se pisa', () => {
+    const state = run(createFormState(SAVED), { type: 'rename', name: 'Las del rec' }, renombrada);
+    expect([state.draft.name, state.baseline.name]).toEqual(['Las del rec', 'Nike SB Dunk Low Rodeo']);
+  });
+
+  it('con una hoja abierta, "Listo" no trae de vuelta el nombre de antes', () => {
+    const state = run(createFormState(SAVED), { type: 'openSheet', id: 'clima' }, renombrada, { type: 'commitSheet' });
+    expect([state.draft.name, sinCambios(state)]).toEqual(['Nike SB Dunk Low Rodeo', true]);
   });
 });

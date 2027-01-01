@@ -63,6 +63,16 @@ describe('evaluateOutfitCoherence', () => {
     expect(result.sharedStyles[0]).toBe('techwear');
   });
 
+  it.each(["Nike Blazer Mid '77", 'Polo Ralph Lauren Court'])('buzo + jogger deportivos con unas %s: se combinan igual que con unas "Zapatilla"', (modelo) => {
+    const buzo = garment('buzo', 'Buzo deportivo', 'arriba', '#26262B', { formalidad: 'deportivo' });
+    const jogger = garment('jogger', 'Jogger', 'abajo', '#26262B', { formalidad: 'deportivo' });
+    const zapa = garment('zapa', 'Zapatilla', 'calzado', '#F2F2F2', { formalidad: 'casual', calzadoTipo: 'baja' });
+    const conModelo = { ...zapa, name: modelo };
+    expect(evaluateOutfitCoherence(buzo, jogger, conModelo)).toEqual(evaluateOutfitCoherence(buzo, jogger, zapa));
+    expect(garmentFormality({ ...conModelo, formalidad: undefined })).toBeNull(); // una vieja sin el dato sigue neutra
+    expect(garmentFormality(garment('saco', 'Blazer', 'arriba', '#26262B'))).toBe(0);
+  });
+
   it('camiseta de fútbol + pantalón sastrero: conflicto duro', () => {
     expect(evaluateOutfitCoherence(camisetaFutbol, sastrero).hardConflict).toBe(true);
   });

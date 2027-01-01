@@ -14,7 +14,7 @@ import {
 } from '../../domain/entities/Garment';
 import { SEASONS, normalizeSeasons } from '../../domain/entities/Season';
 import type { CurrentUserId } from '../../domain/repositories/AuthRepository';
-import type { GarmentRepository } from '../../domain/repositories/GarmentRepository';
+import type { GarmentChanges, GarmentRepository } from '../../domain/repositories/GarmentRepository';
 import type { SessionCache } from '../../domain/services/SessionCache';
 import { parseSecondaryColors, sumarZonas } from '../mappers/secondaryColors';
 import { SignedUrls } from '../supabase/SignedUrls';
@@ -49,6 +49,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const LOAD_ERROR = 'No pudimos cargar tus prendas. Revisá tu conexión y probá de nuevo.';
 const SAVE_ERROR = 'No pudimos guardar la prenda. Revisá tu conexión y probá de nuevo.';
+const DELETE_ERROR = 'No pudimos borrar la prenda. Revisá tu conexión y probá de nuevo.';
 const NOT_FOUND = 'La prenda ya no existe.';
 
 interface SupabaseError {
@@ -71,9 +72,9 @@ function fail(message: string, error: SupabaseError): Error {
   return new Error(message);
 }
 
-function toRow(data: NewGarment, conDetalle: boolean) {
+function toRow(data: GarmentChanges, conDetalle: boolean) {
   return {
-    name: data.name,
+    ...(data.name !== undefined && { name: data.name }),
     category: data.category,
     color_hex: data.colorHex,
     color_name: data.colorName,
@@ -85,7 +86,7 @@ function toRow(data: NewGarment, conDetalle: boolean) {
     calzado_tipo: data.calzadoTipo ?? null,
     estampado: data.estampado ?? null,
     formalidad: data.formalidad ?? null,
-    photo_path: data.photoRef,
+    ...(data.photoRef !== undefined && { photo_path: data.photoRef }),
     ...(conDetalle && { subtipo: data.subtipo ?? null, material: data.material ?? null }),
   };
 }
@@ -198,7 +199,7 @@ export class SupabaseGarmentRepository implements GarmentRepository, SessionCach
     return (await this.toGarments([data as GarmentRow]))[0];
   }
 
-  async update(id: string, data: NewGarment): Promise<Garment> {
+  async update(id: string, data: GarmentChanges): Promise<Garment> {
     if (!UUID.test(id)) throw new Error(NOT_FOUND);
     const userId = await this.currentUserId();
     const { data: row, error } = await this.pedir((conDetalle) =>
@@ -215,11 +216,13 @@ export class SupabaseGarmentRepository implements GarmentRepository, SessionCach
     return (await this.toGarments([row as GarmentRow]))[0];
   }
 
+  /** Lanza un error si no borró ninguna fila: Supabase no lo toma como una falla, y pasa si se cambió de cuenta con el borrado en camino. */
   async remove(id: string): Promise<void> {
     if (!UUID.test(id)) return;
     const userId = await this.currentUserId();
-    const { error } = await this.client.from('garments').delete().eq('id', id).eq('user_id', userId);
-    if (error) throw fail('No pudimos borrar la prenda. Revisá tu conexión y probá de nuevo.', error);
+    const { data, error } = await this.client.from('garments').delete().eq('id', id).eq('user_id', userId).select('id');
+    if (error) throw fail(DELETE_ERROR, error);
+    if (data.length === 0) throw new Error(DELETE_ERROR);
   }
 
   /** Lo contesta lo que ya se haya pedido; si todavía no se pidió nada, lo averigua. Lanza un error si no pudo, y no lo recuerda. */
@@ -272,5 +275,30 @@ export class SupabaseGarmentRepository implements GarmentRepository, SessionCach
       : pedido.is(columna, null));
     if (faltaElDetalle(error)) this.anotarQueFalta(error);
     else if (error) throw fail(SAVE_ERROR, error);
+  }
+
+  async cambiarFoto(id: string, photoRef: string, anterior: string): Promise<Garment | null> {
+    return this.cambiarSiSigue('photo_path', id, photoRef, anterior);
+  }
+
+  async cambiarNombre(id: string, nombre: string, anterior: string): Promise<Garment | null> {
+    return this.cambiarSiSigue('name', id, nombre, anterior);
+  }
+
+  private async cambiarSiSigue(columna: 'photo_path' | 'name', id: string, valor: string, anterior: string): Promise<Garment | null> {
+    if (!UUID.test(id)) return null;
+    const userId = await this.currentUserId();
+    const { data: row, error } = await this.pedir((conDetalle) =>
+      this.client
+        .from('garments')
+        .update({ [columna]: valor })
+        .eq('id', id)
+        .eq('user_id', userId)
+        .eq(columna, anterior)
+        .select(columnas(conDetalle))
+        .maybeSingle(),
+    );
+    if (error) throw fail(SAVE_ERROR, error);
+    return row ? (await this.toGarments([row as GarmentRow]))[0] : null;
   }
 }

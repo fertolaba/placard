@@ -95,7 +95,7 @@ export function reintentarCaidas({ salieron }: HistorialDeLooks): HistorialDeLoo
   return { salieron: salieron.filter(({ motivo }) => motivo === 'oculta'), descartadas: [] };
 }
 
-interface Medidas {
+export interface Medidas {
   ancho: number;
   alto: number;
 }

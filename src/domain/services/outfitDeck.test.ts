@@ -1,5 +1,6 @@
 import type { Garment, GarmentCategory } from '../entities/Garment';
-import { arrangeDeck, DIVERSITY_RUN, MAX_IDEAS_PER_PAIR } from './outfitDeck';
+import { azar } from '../testing/catorcePrendas';
+import { arrangeDeck, DIVERSITY_RUN, MAX_IDEAS_PER_PAIR, orderByMatch } from './outfitDeck';
 
 function garment(id: string, category: GarmentCategory): Garment {
   return {
@@ -108,9 +109,7 @@ describe('arrangeDeck', () => {
 });
 
 describe('arrangeDeck con placares al azar', () => {
-  // Siempre los mismos: un generador con semilla fija.
-  let seed = 20261231;
-  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const random = azar(20261231);
   const upTo = (max: number) => 1 + Math.floor(random() * max);
   const names = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => `${prefix}${index}`);
 
@@ -154,5 +153,114 @@ describe('arrangeDeck con placares al azar', () => {
         expect(Math.min(...full)).toBe(MAX_IDEAS_PER_PAIR);
       }
     }
+  });
+});
+
+describe('orderByMatch', () => {
+  /** "remera+jean+blancas 97", con lo aprendido si hay: "remera+jean+blancas 97 2.5". */
+  const idea = (text: string) => {
+    const [names, match, learned = '0'] = text.split(' ');
+    const [top, bottom, shoe] = names.split('+');
+    return { ...look(top, bottom, shoe), match: Number(match), learned: Number(learned) };
+  };
+  const ordered = (...texts: string[]) => orderByMatch(texts.map(idea), (item) => item).map(nameOf);
+  /** Cuántas veces queda pegado el calzado (si hay más de uno) o la prenda de arriba. */
+  const repeatsIn = (looks: readonly Look[]) => {
+    const shoes = new Set(looks.map(shoeOf).filter((shoe) => shoe !== undefined)).size;
+    return looks.slice(1).reduce((total, item, i) => {
+      const sameShoe = shoes > 1 && shoeOf(item) !== undefined && shoeOf(item) === shoeOf(looks[i]);
+      return total + Number(topOf(item) === topOf(looks[i])) + Number(sameShoe);
+    }, 0);
+  };
+
+  it('va de mayor a menor match, aunque queden pegados el calzado y la prenda de arriba', () => {
+    expect(ordered('buzo+jean+negras 90', 'remera+jean+blancas 95', 'remera+negro+blancas 97')).toEqual([
+      'remera+negro+blancas',
+      'remera+jean+blancas',
+      'buzo+jean+negras',
+    ]);
+  });
+
+  it('a igual match gana lo aprendido, que nunca le gana a un punto más de match', () => {
+    expect(ordered('a+jean+blancas 95 -2', 'b+jean+negras 95 4', 'c+jean+rojas 96 -21', 'd+jean+azules 95 1.5')).toEqual([
+      'c+jean+rojas',
+      'b+jean+negras',
+      'd+jean+azules',
+      'a+jean+blancas',
+    ]);
+  });
+
+  it('una diferencia de redondeo en lo aprendido es un empate: queda el orden en que vienen', () => {
+    expect(ordered(`a+jean+blancas 95 ${0.1 + 0.2}`, 'b+jean+negras 95 0.3', `c+jean+rojas 95 ${0.3 + 1e-12}`)).toEqual([
+      'a+jean+blancas',
+      'b+jean+negras',
+      'c+jean+rojas',
+    ]);
+  });
+
+  it('a igual todo, no deja pegados ni el calzado ni la prenda de arriba, y cambia lo justo', () => {
+    expect(ordered('a+jean+blancas 95', 'a+negro+negras 95', 'b+jean+negras 95', 'c+jean+rojas 95')).toEqual([
+      'a+jean+blancas',
+      'b+jean+negras',
+      'c+jean+rojas',
+      'a+negro+negras',
+    ]);
+    const sinRepetidas = ['a+jean+blancas 95', 'b+jean+negras 95', 'a+negro+blancas 95', 'c+jean+rojas 95'];
+    expect(ordered(...sinRepetidas)).toEqual(sinRepetidas.map((text) => text.split(' ')[0])); // ya estaban bien: no se tocan
+  });
+
+  it('también mira la última de las que tienen más match, y la primera de las que tienen menos', () => {
+    expect(ordered('a+jean+blancas 97', 'a+negro+negras 95', 'b+jean+blancas 95', 'c+jean+rojas 95')).toEqual([
+      'a+jean+blancas',
+      'c+jean+rojas',
+      'a+negro+negras',
+      'b+jean+blancas',
+    ]);
+    expect(ordered('a+jean+blancas 97', 'b+jean+negras 97', 'b+jean+rojas 95')).toEqual(['b+jean+negras', 'a+jean+blancas', 'b+jean+rojas']);
+  });
+
+  it('con un solo calzado, o sin calzado, solo cuenta la prenda de arriba', () => {
+    expect(ordered('a+jean+blancas 95', 'b+jean+blancas 95', 'a+negro+blancas 95')).toEqual(['a+jean+blancas', 'b+jean+blancas', 'a+negro+blancas']);
+    expect(ordered('a+jean 95', 'a+negro 95', 'b+jean 95')).toEqual(['a+jean', 'b+jean', 'a+negro']);
+    expect(ordered()).toEqual([]);
+  });
+
+  it('60 empatadas que llegan agrupadas por remera: ninguna queda pegada', () => {
+    const looks = every(['a', 'b', 'c'], ['jean', 'negro', 'gris', 'cargo'], ['v', 'w', 'x', 'y', 'z']);
+    const deck = orderByMatch(looks, ({ garments }) => ({ garments, match: 100, learned: 0 }));
+    expect(new Set(deck)).toEqual(new Set(looks));
+    expect(repeatsIn(deck)).toBe(0);
+    expect(orderByMatch(looks, ({ garments }) => ({ garments, match: 100, learned: 0 }))).toEqual(deck); // siempre igual
+  });
+
+  it('con mazos al azar, no hay un orden con menos repetidas pegadas (probándolos todos)', () => {
+    const random = azar(20261231);
+    const upTo = (max: number) => 1 + Math.floor(random() * max);
+    type Ranked = Look & { match: number };
+    /** El mínimo entre todos los órdenes que van de mayor a menor match. */
+    const fewest = (left: readonly Ranked[], before: readonly Look[] = []): number => {
+      if (left.length === 0) return repeatsIn(before);
+      const top = Math.max(...left.map(({ match }) => match));
+      return Math.min(...left.filter(({ match }) => match === top).map((item) => fewest(left.filter((other) => other !== item), [...before, item])));
+    };
+    let avoided = 0;
+    for (let round = 0; round < 250; round++) {
+      const [tops, bottoms, shoes] = [upTo(4), upTo(3), upTo(4)];
+      const pool = every(
+        Array.from({ length: tops }, (_, i) => `r${i}`),
+        Array.from({ length: bottoms }, (_, i) => `p${i}`),
+        Array.from({ length: shoes }, (_, i) => `z${i}`),
+      );
+      const looks = pool
+        .map((item) => ({ item, at: random() }))
+        .sort((a, b) => a.at - b.at)
+        .slice(0, upTo(7))
+        .map(({ item }): Ranked => ({ ...item, match: 95 + upTo(2) }));
+      const deck = orderByMatch(looks, (item) => ({ ...item, learned: 0 }));
+      expect(deck.map(({ match }) => match)).toEqual(looks.map(({ match }) => match).sort((a, b) => b - a));
+      expect({ round, repeats: repeatsIn(deck) }).toEqual({ round, repeats: fewest(looks) });
+      if (repeatsIn(deck) < repeatsIn([...looks].sort((a, b) => b.match - a.match))) avoided++;
+    }
+    expect(avoided).toBeGreaterThan(50);
   });
 });

@@ -1,10 +1,9 @@
 import { memo } from 'react';
-import { StyleSheet, View } from 'react-native';
 import { FILAS, type Fila, type FilasDeRopa } from '../../../domain/services/armarOutfit';
 import type { Armado } from '../../outfits/armado';
-import { useOutfitsTheme } from '../../outfits/outfitsTheme';
 import { FilaDePrendas } from './FilaDePrendas';
-import { altosDeFilas, BORDE, MARGEN_VERTICAL } from './medidasDelLienzo';
+import { MarcoDeLienzo } from './MarcoDeLienzo';
+import { altosDeFilas, BORDE } from './medidasDelLienzo';
 
 interface Props {
   filas: FilasDeRopa;
@@ -16,13 +15,12 @@ interface Props {
   onCandado: (fila: Fila) => void;
 }
 
-/** El lienzo claro, de día y de noche, con las tres filas como la ropa puesta. Liso y opaco: las fotos se funden con él. */
+/** El lienzo con las tres filas como la ropa puesta. Cada una se desliza y se fija. */
 export const LienzoDeOutfit = memo(function LienzoDeOutfit({ filas, armado, mezclas, ancho, alto, onElegir, onCandado }: Props) {
-  const { tokens } = useOutfitsTheme();
   const altos = altosDeFilas(alto);
   const adentro = ancho - BORDE * 2;
   return (
-    <View style={[styles.lienzo, { width: ancho, height: alto, backgroundColor: tokens.lienzo, borderColor: tokens.lienzoLinea }]}>
+    <MarcoDeLienzo ancho={ancho} alto={alto}>
       {FILAS.map((fila) => (
         <FilaDePrendas
           key={`${fila}-${adentro}`}
@@ -37,10 +35,6 @@ export const LienzoDeOutfit = memo(function LienzoDeOutfit({ filas, armado, mezc
           onCandado={onCandado}
         />
       ))}
-    </View>
+    </MarcoDeLienzo>
   );
-});
-
-const styles = StyleSheet.create({
-  lienzo: { borderRadius: 28, borderWidth: BORDE, paddingVertical: MARGEN_VERTICAL, overflow: 'hidden' },
 });

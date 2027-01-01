@@ -2,6 +2,7 @@ import type { Formalidad } from '../entities/Formality';
 import type { CalzadoTipo, ColorSecundario, DetalleDePrenda, Estampado, GarmentCategory, Material, Subtipo, ZonaDeColor } from '../entities/Garment';
 import type { Season } from '../entities/Season';
 import type { GarmentColor } from './garmentColors';
+import type { Punta } from './orientacion';
 
 /** Largo de manga que se ve en la foto. */
 export type SleeveLength = 'larga' | 'corta';
@@ -23,6 +24,8 @@ export interface GarmentTypeDetection {
   material: Material | null; // null = no se distingue
   dominantColor: GarmentColor | null; // el color que ocupa más superficie de la prenda (de "color_dominante"); null = no lo dijo
   secondaryColors: ColorSecundario[]; // los otros colores (de "colores_secundarios"), sin el dominante; vacío si es lisa
+  modelo: string | null; // solo calzado: marca y línea ("Nike SB Dunk Low"), hasta 40 letras; null = no está seguro o no es calzado
+  punta: Punta | null; // solo calzado: hacia qué lado de la foto apunta; null = no se sabe o no es calzado
 }
 
 /** Avisos mientras se analiza: la IA está con mucha demanda y se vuelve a intentar. */
@@ -56,6 +59,9 @@ export interface DetalleVisto extends DetalleDePrenda {
 /** Lo mismo, para completar los datos de una prenda ya cargada. */
 export type DetalleResult = { status: 'ok'; detalle: DetalleVisto } | { status: DetectionFailure };
 
+/** Hacia dónde apunta un calzado ya cargado. `punta` null = no se sabe. */
+export type PuntaResult = { status: 'ok'; punta: Punta | null } | { status: DetectionFailure };
+
 /** Mira una foto y dice qué prenda es (null si no es una prenda que la app maneje). Lanza DetectionUnavailableError si no pudo mirarla. */
 export interface CategoryDetector {
   detect(photoUri: string, hooks?: DetectionHooks): Promise<GarmentTypeDetection | null>;
@@ -65,4 +71,9 @@ export interface CategoryDetector {
    * DetectionUnavailableError si no pudo mirarla.
    */
   detectDetalle(photoUri: string, category: GarmentCategory, colores: readonly string[], hooks?: DetectionHooks): Promise<DetalleVisto | null>;
+  /**
+   * Mira solo hacia dónde apunta un calzado que ya está cargado. `punta` null = no se sabe. null = sin IA configurada. Lanza
+   * DetectionUnavailableError si no pudo mirarlo.
+   */
+  detectPunta(photoUri: string, hooks?: DetectionHooks): Promise<{ punta: Punta | null } | null>;
 }

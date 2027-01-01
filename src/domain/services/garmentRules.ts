@@ -42,7 +42,7 @@ export const zonasDe = (colors: readonly ColorSecundario[]): ReadonlyMap<string,
   new Map(colors.flatMap(({ hex, zona }) => (zona ? [[hex.toUpperCase(), zona] as const] : [])));
 
 /** Reglas de negocio de una prenda: devuelve los datos limpios o lanza un error con el motivo. */
-export function normalizeGarmentData(input: NewGarment): NewGarment {
+export function normalizeGarmentData<T extends Omit<NewGarment, 'photoRef'>>(input: T): T {
   const name = input.name.trim();
   if (name === '') throw new Error('La prenda necesita un nombre.');
   if (name.length > 40) throw new Error('El nombre puede tener hasta 40 caracteres.');

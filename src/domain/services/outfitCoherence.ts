@@ -63,6 +63,9 @@ export function formalityFromName(text: string): Formality | null {
   return null;
 }
 
+/** En un calzado, "Blazer" son unas Nike y "Polo", una marca: no dicen que sea de vestir. */
+const nombreQueSeLee = ({ name, category }: Garment): string => (category === 'calzado' ? name.replace(/\b(?:blazer|polo)\b/gi, ' ') : name);
+
 /**
  * Nivel de formalidad de una prenda. Fuente principal: la formalidad guardada (la elige la IA o la persona). Si está
  * vacía, se deduce de las marcas classic/sporty, del nombre y del corte ("sastrero"). Sin nada de eso: null (neutro).
@@ -71,13 +74,13 @@ export function garmentFormality(garment: Garment): Formality | null {
   if (garment.formalidad) return FORMALITY_OF[garment.formalidad];
   if (garment.classic) return 0;
   if (garment.sporty) return 2;
-  return formalityFromName(garment.name) ?? (garment.corte ? formalityFromName(garment.corte) : null);
+  return formalityFromName(nombreQueSeLee(garment)) ?? (garment.corte ? formalityFromName(garment.corte) : null);
 }
 
 type ShoeKind = 'formal' | 'technical' | 'rugged' | 'neutral';
 
 function shoeKind(shoe: Garment): ShoeKind {
-  const name = normalize(shoe.name);
+  const name = normalize(nombreQueSeLee(shoe));
   if (shoe.formalidad === 'clasico') return 'formal';
   if (shoe.formalidad === 'deportivo') return 'technical';
   if (shoe.classic || FORMAL_NAME.test(name)) return 'formal';

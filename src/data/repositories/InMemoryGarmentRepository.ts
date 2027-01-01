@@ -8,7 +8,7 @@ import {
   type ZonaDeColor,
 } from '../../domain/entities/Garment';
 import type { CurrentUserId } from '../../domain/repositories/AuthRepository';
-import type { GarmentRepository } from '../../domain/repositories/GarmentRepository';
+import type { GarmentChanges, GarmentRepository } from '../../domain/repositories/GarmentRepository';
 import { conZonas } from '../../domain/services/garmentRules';
 import { SAMPLE_GARMENTS } from '../seed/sampleGarments';
 
@@ -74,11 +74,11 @@ export class InMemoryGarmentRepository implements GarmentRepository {
     return this.present(record);
   }
 
-  async update(id: string, data: NewGarment): Promise<Garment> {
+  async update(id: string, { photoRef, ...data }: GarmentChanges): Promise<Garment> {
     const { userId, records } = await this.records();
     const existing = records.find((item) => item.id === id);
     if (!existing) throw new Error('La prenda ya no existe.');
-    const record: StoredGarment = { ...existing, ...data };
+    const record: StoredGarment = { ...existing, ...data, ...(photoRef !== undefined && { photoRef }) };
     this.recordsByUser.set(
       userId,
       records.map((item) => (item.id === id ? record : item)),
@@ -119,5 +119,25 @@ export class InMemoryGarmentRepository implements GarmentRepository {
       userId,
       records.map((item) => (item.id === id ? { ...item, secondaryColors: conZonas(item.secondaryColors, zonas) } : item)),
     );
+  }
+
+  async cambiarFoto(id: string, photoRef: string, anterior: string): Promise<Garment | null> {
+    return this.cambiarSi(id, ({ photoRef: actual }) => actual === anterior, { photoRef });
+  }
+
+  async cambiarNombre(id: string, nombre: string, anterior: string): Promise<Garment | null> {
+    return this.cambiarSi(id, ({ name }) => name === anterior, { name: nombre });
+  }
+
+  private async cambiarSi(id: string, sigue: (record: StoredGarment) => boolean, cambio: Partial<StoredGarment>): Promise<Garment | null> {
+    const { userId, records } = await this.records();
+    const existing = records.find((item) => item.id === id && sigue(item));
+    if (!existing) return null;
+    const record: StoredGarment = { ...existing, ...cambio };
+    this.recordsByUser.set(
+      userId,
+      records.map((item) => (item.id === id ? record : item)),
+    );
+    return this.present(record);
   }
 }

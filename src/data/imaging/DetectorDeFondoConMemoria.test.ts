@@ -58,6 +58,16 @@ describe('DetectorDeFondoConMemoria', () => {
     expect(detectar).toHaveBeenCalledTimes(2);
   });
 
+  it('una foto recién sacada se mira, pero no queda en el teléfono: tampoco cuando después se guarda otra', async () => {
+    const detector = nuevo();
+    const local = foto(null, 'file:///cache/nueva.jpg');
+    expect(await detector.detectar(local)).toEqual(CLARO);
+    expect(await detector.recordado(local)).toBeNull();
+    expect(mockGuardado.size).toBe(0);
+    await detector.detectar(foto('a.jpg'));
+    expect([...mockGuardado.values()]).toEqual(['{"a.jpg":0.93}']);
+  });
+
   it('cada cuenta tiene lo suyo, y algo dañado no rompe', async () => {
     const detector = nuevo();
     await detector.detectar(foto('a.jpg'));

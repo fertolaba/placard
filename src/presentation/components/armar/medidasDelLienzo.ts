@@ -1,3 +1,4 @@
+import type { BodyZone } from '../../../domain/entities/Garment';
 import type { Fila } from '../../../domain/services/armarOutfit';
 
 export const BORDE = 1;
@@ -17,10 +18,40 @@ export function altoDelLienzo(altoLibre: number, escalaDeLetra: number): number 
   return Math.max(ALTO_MINIMO, Math.floor(altoLibre - SEPARACION * 2 - ALTO_DEL_TEXTO * escalaDeLetra));
 }
 
-/** Arriba 40 %, abajo 38 % y calzado 22 %. Suman justo el alto de adentro. */
-export function altosDeFilas(altoDelLienzo: number): Record<Fila, number> {
+/** Arriba 40 %, abajo 38 % y calzado 22 %. Suman justo el alto de adentro. Sin calzado, las otras dos se reparten su lugar. */
+export function altosDeFilas(altoDelLienzo: number, conCalzado = true): Record<Fila, number> {
   const adentro = altoDelLienzo - (BORDE + MARGEN_VERTICAL) * 2;
-  const arriba = Math.round(adentro * 0.4);
-  const abajo = Math.round(adentro * 0.38);
+  const total = conCalzado ? 1 : 0.4 + 0.38;
+  const arriba = Math.round((adentro * 0.4) / total);
+  const abajo = conCalzado ? Math.round(adentro * 0.38) : adentro - arriba;
   return { arriba, abajo, calzado: adentro - arriba - abajo };
+}
+
+/** Del borde de afuera a las prendas, contando el borde de la tarjeta. */
+export const MARGEN_DE_MINIATURA = 6;
+export const AIRE_DE_MINIATURA = 4;
+/** Las fotos suelen ser más altas que anchas: una arriba de la otra se leen mejor recién en una tarjeta bien parada. */
+const PARADA_DESDE = 1.25;
+/** Una arriba de la otra, el calzado va un poco más chico, como en el lienzo. */
+const PARTE_DEL_CALZADO = 0.42;
+
+/** Dónde va cada prenda de una miniatura: una arriba de la otra o una al lado de la otra, lo que las deje más grandes. */
+export function cuadrosDeMiniatura(
+  zonas: readonly BodyZone[],
+  ancho: number,
+  alto: number,
+): { apiladas: boolean; cuadros: { ancho: number; alto: number }[] } {
+  const apiladas = alto >= ancho * PARADA_DESDE;
+  const entre = AIRE_DE_MINIATURA * (zonas.length - 1);
+  const [libreAncho, libreAlto] = [ancho - MARGEN_DE_MINIATURA * 2, alto - MARGEN_DE_MINIATURA * 2];
+  const parteDe = (zona: BodyZone): number => {
+    if (zonas.length === 1 || !zonas.includes('pies')) return 1 / zonas.length;
+    return zona === 'pies' ? PARTE_DEL_CALZADO : 1 - PARTE_DEL_CALZADO;
+  };
+  const cuadros = zonas.map((zona) =>
+    apiladas
+      ? { ancho: libreAncho, alto: Math.floor((libreAlto - entre) * parteDe(zona)) }
+      : { ancho: Math.floor((libreAncho - entre) / zonas.length), alto: libreAlto },
+  );
+  return { apiladas, cuadros };
 }

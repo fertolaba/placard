@@ -1,5 +1,5 @@
 import type { Armado } from '../outfits/armado';
-import { escribirBorrador, leerBorrador, olvidarBorrador } from './borradorDeOutfit';
+import { cualBorrador, escribirBorrador, leerBorrador, olvidarBorrador } from './borradorDeOutfit';
 
 const armado = (arriba: string): Armado => ({
   eleccion: { arriba, abajo: 'jean', calzado: null },
@@ -24,4 +24,20 @@ it('al guardar se olvida solo ese', () => {
   olvidarBorrador('juli', 'propio-1');
   expect(leerBorrador('juli', 'propio-1')).toBeNull();
   expect(leerBorrador('juli', null)).not.toBeNull();
+});
+
+it('"Cambiar algo" no toca el de "+ Armar" ni el de un propio, y cada entrada empieza de cero', () => {
+  const fijada = { id: 'remera', outfit: ['remera', 'jean'] };
+  const [nuevo, editado] = [armado('remera'), armado('camisa')];
+  escribirBorrador('ana', cualBorrador({ propioId: null, fijada: null }, ':r1:'), nuevo);
+  escribirBorrador('ana', cualBorrador({ propioId: 'propio-1', fijada: null }, ':r2:'), editado);
+
+  const cual = cualBorrador({ propioId: null, fijada }, ':r3:');
+  expect(leerBorrador('ana', cual)).toBeNull();
+  escribirBorrador('ana', cual, armado('buzo'));
+  expect(leerBorrador('ana', cualBorrador({ propioId: null, fijada }, ':r4:'))).toBeNull();
+  olvidarBorrador('ana', cual);
+
+  expect(leerBorrador('ana', null)).toBe(nuevo);
+  expect(leerBorrador('ana', 'propio-1')).toBe(editado);
 });

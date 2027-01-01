@@ -4,16 +4,16 @@ import type { GarmentRepository } from '../repositories/GarmentRepository';
 import type { OutfitFeedbackRepository } from '../repositories/OutfitFeedbackRepository';
 import type { SavedOutfitRepository } from '../repositories/SavedOutfitRepository';
 import { evaluateOutfitCoherence, lookFormalityLabel, PENALTY_HEM_CHUNKY, type OutfitCoherence } from '../services/outfitCoherence';
-import { arrangeDeck } from '../services/outfitDeck';
-import { colorMatch, colorRuleOf, detailEchoes, explainOutfit } from '../services/outfitExplanation';
+import { arrangeDeck, orderByMatch } from '../services/outfitDeck';
+import { colorMatch, detailEchoes, explainOutfit } from '../services/outfitExplanation';
 import { evaluatePalette, OFF_RULE_MAX_MATCH, type PaletteEvaluation } from '../services/outfitPalette';
 import {
   buildPreferences,
   isExcluded,
+  learnedPoints,
   likesDePropios,
   NO_PREFERENCES,
   outfitKey,
-  preferenceAdjustment,
   type OutfitPreferences,
 } from '../services/outfitPreferences';
 import { STYLE_REFERENCES } from '../services/styleCatalog';
@@ -23,14 +23,10 @@ export const COLOR_WEIGHT = 0.5;
 export const COHERENCE_WEIGHT = 0.5;
 /** Por debajo de esta coherencia la idea no se propone, aunque el color sea perfecto. */
 export const MIN_COHERENCE = 0.4;
-/**
- * Lo que adelanta en el orden (no en el match) un calzado del color del arriba. Alcanza para ganarle a cualquiera neutro para la misma
- * ropa aunque tenga un defecto leve: ser de otro estilo (le saca 5 puntos al match) o de suela gruesa con un pantalón ajustado (7,5).
- * Con más que eso no adelanta nada: unas zapatillas de running rojas no le ganan a los mocasines por ir con una chomba roja.
- */
-export const REPEATED_COLOR_LEAD = 9;
-/** Un poco más si entre los dos también se repite un color secundario. */
-export const REPEATED_DETAIL_LEAD = 1;
+/** Cuánto de lo que le falta al match para llegar a 100 suma un calzado del color del arriba: la mitad, así 94 pasa a 97. */
+export const REPEATED_COLOR_LIFT = 0.5;
+/** Un punto más si entre los dos también se repite un detalle. */
+export const REPEATED_DETAIL_BONUS = 1;
 /** Lo máximo que el mazo espera los swipes (y lo guardado) antes de salir sin ese aprendizaje. */
 export const FEEDBACK_READ_TIMEOUT_MS = 3000;
 
@@ -38,6 +34,12 @@ export const FEEDBACK_READ_TIMEOUT_MS = 3000;
 export function finalMatch(colorPercent: number, coherence: number): number {
   const value = COLOR_WEIGHT * Math.min(100, colorPercent) + COHERENCE_WEIGHT * 100 * coherence;
   return Math.floor(value + 1e-9); // el margen evita que 100 quede en 99 por el redondeo de los decimales
+}
+
+/** El match de un look que repite el color arriba y en los pies, a partir del que tendría sin contarlo. */
+export function repeatedColorMatch(match: number, repeatsDetail: boolean): number {
+  const lifted = Math.floor(match + REPEATED_COLOR_LIFT * (100 - match));
+  return Math.min(100, lifted + (repeatsDetail ? REPEATED_DETAIL_BONUS : 0));
 }
 
 /** El título sale de los acentos del look, contando los secundarios vivos: "Rojo con neutros" incluye el rojo de unas zapatillas. El que se repite arriba y en los pies manda. */
@@ -49,7 +51,7 @@ export function describeLook(garments: Garment[], { groups, repeated }: PaletteE
   return { title: 'Combinación de colores', summary };
 }
 
-/** Cómo califican las reglas actuales un look, se proponga o no. Lo usan el mazo y Guardados. */
+/** Cómo califican las reglas actuales un look, se proponga o no. Lo usan el mazo, "¿Con qué la combino?" y Guardados. */
 export interface OutfitRating {
   garments: Garment[];
   coherence: OutfitCoherence;
@@ -63,32 +65,47 @@ export interface OutfitRating {
 
 const lookOf = (top: Garment, bottom: Garment, shoe: Garment | null): Garment[] => (shoe ? [top, bottom, shoe] : [top, bottom]);
 
+/**
+ * Si el calzado le va a la ropa, con un defecto leve como mucho: ser de otro estilo, o de suela gruesa con un pantalón ajustado (el más
+ * caro). Unas zapatillas de running rojas con una chomba roja y un sastrero, no.
+ */
+const shoeFits = (coherence: OutfitCoherence, clothes: OutfitCoherence): boolean => clothes.score - coherence.score <= PENALTY_HEM_CHUNKY + 1e-9;
+
+/** `clothes` es la coherencia de la misma ropa sin calzado: si ya se calculó, no se repite. */
 export function rateOutfit(
   top: Garment,
   bottom: Garment,
   shoe: Garment | null,
   coherence: OutfitCoherence = evaluateOutfitCoherence(top, bottom, shoe),
   palette: PaletteEvaluation = evaluatePalette(lookOf(top, bottom, shoe)),
+  clothes?: OutfitCoherence,
 ): OutfitRating {
   const garments = lookOf(top, bottom, shoe);
-  const match = finalMatch(colorMatch(garments), coherence.score);
+  const conflict = coherence.conflictReason ?? (palette.discard ? (palette.reasons[0] ?? 'Los colores chocan') : null);
+  const { repeated, offRule } = palette;
+  let match = finalMatch(colorMatch(garments), coherence.score);
+  // Un look que choca no sube: su coherencia es 0 con cualquier calzado, y parecería que le va.
+  if (repeated && conflict === null && shoeFits(coherence, clothes ?? evaluateOutfitCoherence(top, bottom))) {
+    match = repeatedColorMatch(match, detailEchoes([repeated.top, repeated.shoe]).length > 0);
+  }
   const sharedStyle = STYLE_REFERENCES.find((reference) => reference.id === coherence.sharedStyles[0])?.name;
   return {
     garments,
     coherence,
     palette,
-    matchPercent: palette.offRule ? Math.min(match, OFF_RULE_MAX_MATCH) : match,
-    conflict: coherence.conflictReason ?? (palette.discard ? (palette.reasons[0] ?? 'Los colores chocan') : null),
+    matchPercent: offRule ? Math.min(match, OFF_RULE_MAX_MATCH) : match,
+    conflict,
     ...(sharedStyle ? { sharedStyle } : {}),
     lookFormality: lookFormalityLabel(garments),
   };
 }
 
-/** Una idea válida y su puntaje para ordenar: el match, lo que adelanta por repetir el color y el ajuste por preferencias. */
-interface RankedLook {
+/** Una idea válida, lo que le suma (o le resta) lo aprendido y el puntaje con el que se la elige. */
+export interface RankedLook {
   garments: Garment[];
   rating: OutfitRating;
-  rank: number; // el match que se muestra no cambia
+  learned: number;
+  rank: number; // el match más lo aprendido; el match que se muestra no cambia
 }
 
 export const isCoherent = ({ hardConflict, score }: OutfitCoherence) => !hardConflict && score >= MIN_COHERENCE;
@@ -113,16 +130,9 @@ function rankLook(
   const garments = lookOf(top, bottom, shoe);
   const palette = evaluatePalette(garments);
   if ((!propia && choca({ coherence, palette })) || isExcluded(preferences, { garments })) return null;
-  const rating = rateOutfit(top, bottom, shoe, coherence, palette);
-  const learned =
-    preferences === NO_PREFERENCES
-      ? 0
-      : preferenceAdjustment(preferences, { garments, sharedStyleId: coherence.sharedStyles[0], explanation: { rule: colorRuleOf(garments) } });
-  const shoeFits = clothes.score - coherence.score <= PENALTY_HEM_CHUNKY + 1e-9; // el defecto leve más caro
-  const { repeated } = palette;
-  const repeatsDetail = repeated !== null && detailEchoes([repeated.top, repeated.shoe]).length > 0;
-  const lead = repeated && shoeFits ? REPEATED_COLOR_LEAD + (repeatsDetail ? REPEATED_DETAIL_LEAD : 0) : 0;
-  return { garments, rating, rank: rating.matchPercent + lead + learned };
+  const rating = rateOutfit(top, bottom, shoe, coherence, palette, clothes);
+  const learned = learnedPoints(preferences, garments, coherence);
+  return { garments, rating, learned, rank: rating.matchPercent + learned };
 }
 
 /**
@@ -153,7 +163,7 @@ export function* looksFor(top: Garment, bottom: Garment, shoes: Iterable<Garment
   if (!someShoeFits && !propios?.has(null)) yield look(null);
 }
 
-function toOutfit({ garments, rating }: RankedLook): Outfit {
+export function toOutfit({ garments, rating }: Pick<RankedLook, 'garments' | 'rating'>): Outfit {
   const { coherence, palette, matchPercent, sharedStyle, lookFormality } = rating;
   const sharedStyleId = coherence.sharedStyles[0];
   const explanation = explainOutfit(garments);
@@ -185,7 +195,7 @@ export class SuggestOutfits {
   /** Lo aprendido, para que "Mezclar" lo tenga en cuenta. Nunca falla: sin datos, NO_PREFERENCES. */
   async preferencias(): Promise<OutfitPreferences> {
     try {
-      return (await this.read()).preferences;
+      return (await this.leer()).preferences;
     } catch {
       return NO_PREFERENCES; // no se pudieron leer las prendas
     }
@@ -194,11 +204,21 @@ export class SuggestOutfits {
   /**
    * Arma looks con una prenda de torso (de "arriba" o un "top"), una de piernas (de "abajo" o una "pollera") y un
    * calzado. Descarta las que no combinan entre sí (corte, tipo, estilo, bocamanga con calzado y colores) y puntúa el
-   * resto por el match final (mitad color, mitad coherencia), el color que se repite, lo que se guardó y descartó en el
-   * mazo y lo que la persona armó a mano (ver outfitPreferences). Cuáles salen y en qué orden, para que haya variedad, lo decide outfitDeck.
+   * resto por el match final (mitad color, mitad coherencia, y lo que suma el color que se repite), lo que se guardó y descartó en el
+   * mazo y lo que la persona armó a mano (ver outfitPreferences). Con ese puntaje y la variedad, outfitDeck elige cuáles salen;
+   * después van de mayor a menor match.
    */
   async execute(limit = 5): Promise<Outfit[]> {
-    const { garments, preferences } = await this.read();
+    return (await this.conLoAprendido(limit)).outfits;
+  }
+
+  /** Las ideas de execute y lo aprendido con lo que se armaron, de una sola lectura: "Por estilo" desempata con lo mismo que el mazo. */
+  async conLoAprendido(limit: number): Promise<{ outfits: Outfit[]; preferences: OutfitPreferences }> {
+    const { garments, preferences } = await this.leer();
+    return { outfits: this.armar(garments, preferences, limit), preferences };
+  }
+
+  private armar(garments: readonly Garment[], preferences: OutfitPreferences, limit: number): Outfit[] {
     const tops = garments.filter((garment) => CATEGORY_ZONE[garment.category] === 'torso');
     const bottoms = garments.filter((garment) => CATEGORY_ZONE[garment.category] === 'piernas');
     const shoes = garments.filter((garment) => CATEGORY_ZONE[garment.category] === 'pies');
@@ -207,11 +227,12 @@ export class SuggestOutfits {
     const looks = tops.flatMap((top) => bottoms.flatMap((bottom) => [...looksFor(top, bottom, shoes, preferences)].filter((look) => look !== null)));
     // sort es estable: a igual puntaje y match, queda el orden de las prendas.
     looks.sort((a, b) => b.rank - a.rank || b.rating.matchPercent - a.rating.matchPercent);
-    return arrangeDeck(looks, limit).map(toOutfit);
+    const deck = arrangeDeck(looks, limit);
+    return orderByMatch(deck, ({ garments: worn, rating, learned }) => ({ garments: worn, match: rating.matchPercent, learned })).map(toOutfit);
   }
 
-  /** Las prendas y lo aprendido. */
-  private async read(): Promise<{ garments: Garment[]; preferences: OutfitPreferences }> {
+  /** Las prendas y lo aprendido: lo que usan el mazo y "¿Con qué la combino?". */
+  async leer(): Promise<{ garments: Garment[]; preferences: OutfitPreferences }> {
     const [garments, history, guardados] = await Promise.all([
       this.repository.getAll(),
       this.orNothing(async () => this.feedback?.listRecent()),

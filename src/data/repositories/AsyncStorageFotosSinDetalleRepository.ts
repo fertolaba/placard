@@ -2,8 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { CurrentUserId } from '../../domain/repositories/AuthRepository';
 import type { FotosSinDetalleRepository } from '../../domain/repositories/FotosSinDetalleRepository';
 
-/** Qué no se distinguió: la tela o el subtipo, o la zona de algún color. */
-export type ListaDeFotos = 'fotosSinDetalle' | 'fotosSinZona';
+/** Qué se anota de cada prenda: que no se distinguió la tela o el subtipo, o la zona de algún color, o que su calzado ya está acomodado. */
+export type ListaDeFotos = 'fotosSinDetalle' | 'fotosSinZona' | 'calzadoAcomodado';
 
 /** Lo que esté dañado se descarta sin perder el resto: a lo sumo se vuelve a mirar una foto. */
 function parseFotos(raw: string | null): Map<string, string> {

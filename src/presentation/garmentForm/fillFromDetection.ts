@@ -59,7 +59,8 @@ export function fillFromDetection(
       next = changeCategory(next, category);
       filled.push('category');
     }
-    fill('name', detection.type);
+    // El modelo ("Nike SB Dunk Low") dice más que "Zapatillas". Si la persona cargó que es otra prenda, ya no vale.
+    fill('name', next.category === 'calzado' && detection.modelo ? detection.modelo : detection.type);
     // El subtipo, el corte, el tipo de calzado y la camiseta de fútbol valen para la categoría que vio la IA.
     if (detection.category === next.category) {
       fill('subtipo', detection.subtipo);

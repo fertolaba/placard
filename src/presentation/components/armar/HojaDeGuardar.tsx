@@ -17,6 +17,7 @@ import { PHOTO_VIEWER_BACKGROUND } from '../../../core/theme/palettes';
 import type { Combinacion } from '../../../domain/services/armarOutfit';
 import { MAX_NOMBRE_DE_OUTFIT, nombreDeOutfit } from '../../../domain/services/outfitsPropios';
 import { nombreMientrasSeEscribe } from '../../outfits/armado';
+import { useTapaAvisos } from '../../state/avisosDeTodaLaApp';
 import { makeStyles } from '../../theme/makeStyles';
 import { useTheme } from '../../theme/ThemeProvider';
 import { PrendaEnLienzo } from './PrendaEnLienzo';
@@ -48,6 +49,7 @@ export function HojaDeGuardar({ visible, editando, combinacion, nombre, nombreDe
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
+  useTapaAvisos(visible);
   const titulo = editando ? 'Guardar cambios' : 'Guardar outfit';
 
   const prendas = [combinacion.arriba, combinacion.abajo, ...(combinacion.calzado ? [combinacion.calzado] : [])];

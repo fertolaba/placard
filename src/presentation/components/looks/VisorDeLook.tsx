@@ -2,6 +2,7 @@ import { Image, type ImageSource } from 'expo-image';
 import { Modal, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PHOTO_VIEWER_BACKGROUND } from '../../../core/theme/palettes';
+import { useTapaAvisos } from '../../state/avisosDeTodaLaApp';
 import { BotonSobreFoto } from './BotonSobreFoto';
 
 interface Foto {
@@ -19,6 +20,7 @@ interface Props {
 /** Una de las fotos de "Elegir fotos" a pantalla completa, sin recortar. Los looks de la ficha se abren en su propia pantalla. */
 export function VisorDeLook({ foto, onCerrar }: Props) {
   const insets = useSafeAreaInsets();
+  useTapaAvisos(foto !== null);
   return (
     <Modal visible={foto !== null} animationType="fade" onRequestClose={onCerrar}>
       <View style={styles.screen}>

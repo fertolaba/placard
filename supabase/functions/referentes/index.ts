@@ -374,6 +374,8 @@ const GARMENT_COLORS = [
     { name: 'Azul marino', hex: '#1F2F4F' },
     { name: 'Turquesa', hex: '#2BA6A4' },
     { name: 'Menta', hex: '#A8D8C0' },
+    { name: 'Verde agua', hex: '#8CC5AC' },
+    { name: 'Verde claro', hex: '#9DB57A' },
     { name: 'Verde oliva', hex: '#6B705C' },
     { name: 'Verde', hex: '#3E7B4F' },
     { name: 'Verde botella', hex: '#1F4D3A' },

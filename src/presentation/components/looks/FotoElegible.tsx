@@ -1,35 +1,35 @@
 import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
 import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import type { VersionDeLook } from '../../referentes/lugaresDeLooks';
+import { useReducedMotion } from 'react-native-reanimated';
+import { direccionDe } from '../../referentes/lugaresDeLooks';
 import type { FotoParaElegir } from '../../referentes/seleccionDeFotos';
 import { makeStyles } from '../../theme/makeStyles';
-import { FotoEntera } from './FotoEntera';
 import { LOOK_RADIUS } from './medidas';
 
 interface Props {
   item: FotoParaElegir;
   numero: number; // en qué orden se eligió, desde 1; 0 = no está elegida
   etiqueta: string; // para VoiceOver: qué lugar ocupa
+  izquierda: number;
+  arriba: number;
   ancho: number;
-  alto: number;
+  alto: number; // con el ancho, la proporción de su foto
   bloqueada: boolean; // se está armando la versión
   onTocar: (id: string, elegida: boolean) => void;
   onVer: (item: FotoParaElegir) => void;
-  onCargada: (id: string, version: VersionDeLook) => void;
-  onCaida: (id: string, version: VersionDeLook) => void;
 }
 
 /**
- * Una foto de la grilla de "Elegir fotos". Un toque la marca o la desmarca y, manteniéndola apretada, se ve grande. Memo:
- * pueden ser más de 60, y al tocar una se dibujan de nuevo solo las que cambian de número.
+ * Una foto de la grilla de "Elegir fotos", que ya se sabe que carga. Un toque la marca o la desmarca y, manteniéndola apretada,
+ * se ve grande. Memo: pueden ser más de 60, y al tocar una se dibujan de nuevo solo las que cambian de número.
  */
-export const FotoElegible = memo(function FotoElegible({ item, numero, etiqueta, ancho, alto, bloqueada, onTocar, onVer, onCargada, onCaida }: Props) {
+export const FotoElegible = memo(function FotoElegible({ item, numero, etiqueta, izquierda, arriba, ancho, alto, bloqueada, onTocar, onVer }: Props) {
   const styles = useStyles();
-  const { foto, version, cargada } = item;
+  const reducedMotion = useReducedMotion();
+  const { foto, version } = item;
   const elegida = numero > 0;
-  // Hasta que cargó puede salir de la grilla y correr a las que siguen: el dedo iría a otra. Si ya venía elegida, sí se saca.
-  const quieta = bloqueada || (!cargada && !elegida);
   const mantenerApretada = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
     onVer(item);
@@ -37,25 +37,25 @@ export const FotoElegible = memo(function FotoElegible({ item, numero, etiqueta,
   return (
     <Pressable
       onPress={() => onTocar(foto.id, elegida)}
-      onLongPress={cargada ? mantenerApretada : undefined} // al soltar no cuenta como un toque: no la marca
-      disabled={quieta}
+      onLongPress={mantenerApretada} // al soltar no cuenta como un toque: no la marca
+      disabled={bloqueada}
       accessibilityRole="imagebutton"
       accessibilityLabel={elegida ? `${etiqueta}. Elegida, número ${numero}` : etiqueta}
       accessibilityHint={elegida ? 'La saca de tu elección' : 'La suma a tu elección'}
-      accessibilityState={{ selected: elegida, busy: !cargada, disabled: quieta }}
+      accessibilityState={{ selected: elegida, disabled: bloqueada }}
       accessibilityActions={ACCIONES}
       onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === 'ver' && cargada && !bloqueada) onVer(item);
+        if (event.nativeEvent.actionName === 'ver' && !bloqueada) onVer(item);
       }}
-      style={({ pressed }) => pressed && styles.pressed}
+      style={({ pressed }) => [styles.tarjeta, { left: izquierda, top: arriba, width: ancho, height: alto }, pressed && styles.pressed]}
     >
-      <FotoEntera
-        look={foto}
-        version={version}
-        conMiniatura
-        onCargada={(cual) => onCargada(foto.id, cual)}
-        onCaida={(cual) => onCaida(foto.id, cual)}
-        style={[{ width: ancho, height: alto }, !cargada && styles.cargando]}
+      <Image
+        source={{ uri: direccionDe(foto, version) }}
+        contentFit="cover" // la tarjeta tiene la proporción de la foto: la llena sin recortarla, salvo las que pasan el límite
+        contentPosition={ENCUADRE}
+        cachePolicy="disk" // las originales pueden ser enormes
+        transition={reducedMotion ? 0 : FUNDIDO_MS}
+        style={StyleSheet.absoluteFill}
       />
       {elegida ? (
         <View style={[StyleSheet.absoluteFill, styles.marco]} pointerEvents="none">
@@ -71,11 +71,13 @@ export const FotoElegible = memo(function FotoElegible({ item, numero, etiqueta,
 });
 
 const ACCIONES = [{ name: 'ver', label: 'Ver la foto grande' }];
+const FUNDIDO_MS = 200;
+const ENCUADRE = { left: '50%', top: '20%' } as const; // de una muy alta se corta más de abajo que de arriba: ahí está la cabeza
 const NUMERO = 30;
 
 const useStyles = makeStyles((colors) => ({
+  tarjeta: { position: 'absolute', borderRadius: LOOK_RADIUS, overflow: 'hidden', backgroundColor: colors.line }, // como los lugares vacíos
   pressed: { opacity: 0.7 },
-  cargando: { opacity: 0.45 }, // se ve su miniatura, pero todavía no se puede elegir
   marco: { borderRadius: LOOK_RADIUS, borderWidth: 4, borderColor: colors.primary },
   // Con su propio borde, para que se distinga sobre cualquier foto.
   numero: {

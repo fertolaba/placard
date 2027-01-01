@@ -4,6 +4,7 @@ import type { StyleId } from '../entities/StyleReference';
 import { GetStyleMatches } from '../usecases/GetStyleMatches';
 import { buildStyleVariants, styleCoverage, zoneGarments } from '../../presentation/outfits/styleVariants';
 import { garmentFitsSlot } from './garmentFitsSlot';
+import { NO_PREFERENCES } from './outfitPreferences';
 import { affinity, ESTAMPADO_PENALTY, homeStyle, principalScore } from './styleAffinity';
 import { STYLE_REFERENCES } from './styleCatalog';
 
@@ -102,9 +103,13 @@ describe('afinidad de Techwear', () => {
   });
 
   it('la primera variante y GetStyleMatches usan la campera tech', async () => {
-    const [first] = buildStyleVariants(styleCoverage(techwear, wardrobe));
-    expect(first.top?.id).toBe('campera');
-    expect(first.bottom?.id).toBe('jogger');
+    const variants = buildStyleVariants(styleCoverage(techwear, wardrobe));
+    expect(variants[0].top?.id).toBe('campera');
+    // Van de mayor a menor match: el jean le pone más color (90%) que el jogger tech (85%).
+    expect(variants.map(({ bottom, matchPercent }) => `${bottom?.id} ${matchPercent}`).slice(0, 3)).toEqual(['jean 90', 'jean 86', 'jogger 85']);
+    // Si entra una sola, es la de las prendas principales.
+    const [main] = buildStyleVariants(styleCoverage(techwear, wardrobe), NO_PREFERENCES, 1);
+    expect([main.top?.id, main.bottom?.id]).toEqual(['campera', 'jogger']);
 
     const repository = { getAll: async () => wardrobe } as unknown as GarmentRepository;
     const match = (await new GetStyleMatches(repository).execute()).find((item) => item.reference.id === 'techwear')!;

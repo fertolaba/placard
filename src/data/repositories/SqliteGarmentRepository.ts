@@ -13,7 +13,7 @@ import {
 } from '../../domain/entities/Garment';
 import { SEASONS, normalizeSeasons, type Season } from '../../domain/entities/Season';
 import type { CurrentUserId } from '../../domain/repositories/AuthRepository';
-import type { GarmentRepository } from '../../domain/repositories/GarmentRepository';
+import type { GarmentChanges, GarmentRepository } from '../../domain/repositories/GarmentRepository';
 import { parseSecondaryColors, sumarZonas } from '../mappers/secondaryColors';
 
 /** Forma de la fila tal como está en la tabla (con nombres en snake_case). */
@@ -126,11 +126,12 @@ export class SqliteGarmentRepository implements GarmentRepository {
     };
   }
 
-  async update(id: string, data: NewGarment): Promise<Garment> {
+  async update(id: string, data: GarmentChanges): Promise<Garment> {
+    const foto = data.photoRef === undefined ? [] : [data.photoRef];
     const [db, userId] = await Promise.all([this.getDatabase(), this.currentUserId()]);
     const result = await db.runAsync(
-      'UPDATE garments SET name = ?, category = ?, color_hex = ?, color_name = ?, secondary_colors = ?, seasons = ?, sporty = ?, classic = ?, corte = ?, calzado_tipo = ?, estampado = ?, formalidad = ?, subtipo = ?, material = ?, photo_ref = ? WHERE id = ? AND user_id = ?',
-      data.name,
+      `UPDATE garments SET name = COALESCE(?, name), category = ?, color_hex = ?, color_name = ?, secondary_colors = ?, seasons = ?, sporty = ?, classic = ?, corte = ?, calzado_tipo = ?, estampado = ?, formalidad = ?, subtipo = ?, material = ?${foto.length > 0 ? ', photo_ref = ?' : ''} WHERE id = ? AND user_id = ?`,
+      data.name ?? null,
       data.category,
       data.colorHex,
       data.colorName,
@@ -144,7 +145,7 @@ export class SqliteGarmentRepository implements GarmentRepository {
       data.formalidad ?? null,
       data.subtipo ?? null,
       data.material ?? null,
-      data.photoRef,
+      ...foto,
       id,
       userId,
     );
@@ -187,5 +188,25 @@ export class SqliteGarmentRepository implements GarmentRepository {
       userId,
       row.secondary_colors,
     );
+  }
+
+  async cambiarFoto(id: string, photoRef: string, anterior: string): Promise<Garment | null> {
+    return this.cambiarSiSigue('photo_ref', id, photoRef, anterior);
+  }
+
+  async cambiarNombre(id: string, nombre: string, anterior: string): Promise<Garment | null> {
+    return this.cambiarSiSigue('name', id, nombre, anterior);
+  }
+
+  private async cambiarSiSigue(columna: 'photo_ref' | 'name', id: string, valor: string, anterior: string): Promise<Garment | null> {
+    const [db, userId] = await Promise.all([this.getDatabase(), this.currentUserId()]);
+    const { changes } = await db.runAsync(
+      `UPDATE garments SET ${columna} = ? WHERE id = ? AND user_id = ? AND ${columna} = ?`,
+      valor,
+      id,
+      userId,
+      anterior,
+    );
+    return changes === 0 ? null : this.getById(id);
   }
 }

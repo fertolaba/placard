@@ -1,3 +1,4 @@
+import { marcaDeFoto } from '../../domain/services/fotoEspejada';
 import type { PhotoStorage } from '../../domain/services/PhotoStorage';
 
 /** Fotos guardadas en el propio teléfono: la dirección para mostrarlas se calcula al instante desde la referencia. */
@@ -12,7 +13,8 @@ export function extensionOf(uri: string): string {
   return match ? match[1].toLowerCase() : 'jpg';
 }
 
-/** Arma una referencia única como "garments/m1abc-x7k2pq.jpg". */
-export function buildPhotoRef(directory: string, sourceUri: string, now = Date.now(), random = Math.random()): string {
-  return `${directory}/${now.toString(36)}-${random.toString(36).slice(2, 8)}.${extensionOf(sourceUri)}`;
+/** Arma una referencia única como "garments/m1abc-x7k2pq.jpg", o "garments/m1abc-x7k2pq-espejada.jpg". */
+export function buildPhotoRef(directory: string, sourceUri: string, espejada = false): string {
+  const unica = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  return `${directory}/${unica}${marcaDeFoto(espejada)}.${extensionOf(sourceUri)}`;
 }

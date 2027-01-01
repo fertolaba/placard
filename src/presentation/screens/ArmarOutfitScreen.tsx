@@ -1,20 +1,22 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { matchDe } from '../combinar/match';
 import { estaEnBlanco, HojaDeGuardar } from '../components/armar/HojaDeGuardar';
 import { LienzoDeOutfit } from '../components/armar/LienzoDeOutfit';
 import { ALTO_DEL_TEXTO, altoDelLienzo, SEPARACION } from '../components/armar/medidasDelLienzo';
 import { vibrarSuave } from '../components/armar/vibracion';
 import { BarraDeAtras } from '../components/BarraDeAtras';
+import { TextoDelLook } from '../components/combinar/TextoDelLook';
 import { StateMessage } from '../components/StateMessage';
 import { Toast } from '../components/Toast';
 import { useAnuncioDeArmado } from '../hooks/useAnuncioDeArmado';
 import { useArmarOutfit } from '../hooks/useArmarOutfit';
 import { useAviso } from '../hooks/useAviso';
-import { nombreALaVista } from '../outfits/armado';
+import { nombreALaVista, pedidoDeArmar, type PedidoDeArmar } from '../outfits/armado';
 import { SAVE_ERROR_MESSAGE } from '../outfits/deckSave';
 import { makeStyles } from '../theme/makeStyles';
 import { useTheme } from '../theme/ThemeProvider';
@@ -24,20 +26,24 @@ const LADO = 16; // el lienzo no llega al borde: ahí empieza el gesto de volver
 /** Lo que tarda en bajar la hoja: recién después se cambia de pantalla. */
 const HOJA_MS = 320;
 
-/** "Armá tu outfit": la persona combina a mano sus prendas. Con `id`, edita uno propio. */
+/**
+ * "Armá tu outfit": la persona combina a mano sus prendas. Con `id`, edita uno propio. Con `fija`, abre con esa prenda y el candado
+ * puesto; `prendas` son las del outfit con el que abre, separadas por coma.
+ */
 export function ArmarOutfitScreen() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
-  return <Armar key={id ?? ''} propioId={id ? id : null} />;
+  const { id, fija, prendas } = useLocalSearchParams<{ id?: string; fija?: string; prendas?: string }>();
+  const pedido = useMemo(() => pedidoDeArmar({ id, fija, prendas }), [id, fija, prendas]);
+  return <Armar key={[id, fija, prendas].join('|')} pedido={pedido} />;
 }
 
-function Armar({ propioId }: { propioId: string | null }) {
+function Armar({ pedido }: { pedido: PedidoDeArmar }) {
   const styles = useStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { width, fontScale } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
-  const { pantalla, mezclas, puedeMezclar, reintentar, elegir, alternarCandado, nombrar, otraIdea, guardar } = useArmarOutfit(propioId);
+  const { pantalla, mezclas, puedeMezclar, reintentar, elegir, alternarCandado, nombrar, otraIdea, guardar } = useArmarOutfit(pedido);
 
   const [altoLibre, setAltoLibre] = useState(0); // 0 = todavía no se midió
   const [hoja, setHoja] = useState(false);
@@ -153,9 +159,7 @@ function Armar({ propioId }: { propioId: string | null }) {
               style={[styles.texto, { minHeight: ALTO_DEL_TEXTO * fontScale }]}
               accessibilityLiveRegion={Platform.OS === 'ios' ? undefined : 'polite'}
             >
-              <Text style={styles.titulo}>{lectura.titulo}</Text>
-              <Text style={styles.detalle}>{lectura.detalle}</Text>
-              {lectura.aviso ? <Text style={styles.aviso}>{lectura.aviso}</Text> : null}
+              <TextoDelLook lectura={lectura} match={matchDe(combinacion)} />
             </View>
           </>
         ) : null}
@@ -191,7 +195,7 @@ function Armar({ propioId }: { propioId: string | null }) {
 
       <HojaDeGuardar
         visible={hoja}
-        editando={propioId !== null}
+        editando={pedido.propioId !== null}
         combinacion={combinacion}
         nombre={nombreALaVista(armado, lectura.titulo)}
         nombreDeLaApp={armado.nombre === null}
@@ -217,9 +221,6 @@ const useStyles = makeStyles((colors) => ({
   scroll: { flex: 1 },
   contenido: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center', paddingHorizontal: LADO, paddingTop: SEPARACION / 2 },
   texto: { marginTop: SEPARACION, marginBottom: SEPARACION / 2 },
-  titulo: { fontSize: 22, lineHeight: 28, fontWeight: '700', color: colors.text },
-  detalle: { fontSize: 15, lineHeight: 20, color: colors.textMuted, marginTop: 2 },
-  aviso: { fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.link, marginTop: 2 },
   pie: {
     width: '100%',
     maxWidth: MAX_CONTENT_WIDTH,

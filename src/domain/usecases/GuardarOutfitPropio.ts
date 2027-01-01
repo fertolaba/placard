@@ -17,7 +17,7 @@ export interface OutfitPropioGuardado {
 
 export class GuardarOutfitPropio {
   constructor(
-    private readonly repository: SavedOutfitRepository,
+    private readonly repository: Pick<SavedOutfitRepository, 'getAll' | 'setAll'>,
     private readonly newId: () => string,
     private readonly now: () => Date = () => new Date(),
   ) {}

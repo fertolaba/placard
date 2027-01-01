@@ -3,14 +3,14 @@ import type { Outfit } from '../entities/Outfit';
 import type { FeedbackValue, OutfitFeedback } from '../entities/OutfitFeedback';
 import type { SavedOutfit } from '../entities/SavedOutfit';
 import type { StyleId } from '../entities/StyleReference';
-import { evaluateOutfitCoherence } from './outfitCoherence';
+import { evaluateOutfitCoherence, type OutfitCoherence } from './outfitCoherence';
 import { colorRuleOf, type ColorRule } from './outfitExplanation';
 
 /**
- * El mazo por color, y "Mezclar" en "Armá tu outfit", aprenden de los swipes y de los outfits armados a mano. El aprendizaje es
- * un ajuste en puntos que se suma al match SOLO para ordenar (y para elegir los calzados de cada arriba + abajo); el "% match"
- * que se muestra no cambia. Se aplica después de los filtros duros de coherencia y paleta, así que un swipe nunca revive una
- * idea descartada por esas reglas.
+ * El mazo por color, "Por estilo", "¿Con qué la combino?" y "Mezclar" en "Armá tu outfit" aprenden de los swipes y de los outfits
+ * armados a mano. El aprendizaje es un ajuste en puntos que se suma al match SOLO para elegir ideas: el "% match" que se muestra no
+ * cambia. En el orden del mazo y de "Por estilo" manda ese match, y lo aprendido solo desempata (ver orderByMatch). Se aplica después
+ * de los filtros duros de coherencia y paleta, así que un swipe nunca revive una idea descartada por esas reglas.
  *
  *   ajuste = min(MAX_PREFERENCE_BONUS, regla + estilo) − min(PAIR_PENALTY_CAP, pares)
  *   regla  = ±TASTE_CAP como tope de Σ peso × (PALETTE_RULE_LIKE_BONUS si se guardó, −PALETTE_RULE_DISLIKE_PENALTY si se descartó)
@@ -51,9 +51,9 @@ export const SHARED_STYLE_DISLIKE_PENALTY = 1;
 /** Tope de la regla de paleta y del estilo, cada uno, para arriba y para abajo: siempre es un ajuste leve. */
 export const TASTE_CAP = 3;
 /**
- * Lo máximo que el aprendizaje puede subir una idea. Es menos que el criterio de coherencia más chico (un calzado de
- * otro estilo resta 5 puntos de match; una formalidad de un nivel de distancia, 6): desempata y acomoda entre ideas
- * parecidas, pero una idea más coherente o con mejor color sigue adelante.
+ * Lo máximo que el aprendizaje puede subir una idea al elegir. Es menos que el criterio de coherencia más chico (un calzado de
+ * otro estilo resta 5 puntos de match; una formalidad de un nivel de distancia, 6): acomoda entre ideas parecidas, pero una más
+ * coherente o con mejor color sigue adelante. Entre dos que repiten el color esas diferencias son la mitad, y sí puede darlas vuelta.
  */
 export const MAX_PREFERENCE_BONUS = 4;
 
@@ -101,6 +101,9 @@ function ageMs(createdAt: Date, now: Date): number {
   return Math.max(0, now.getTime() - createdAt.getTime()); // un reloj adelantado no da edades negativas
 }
 
+/** Las prendas de arriba, de abajo y de los pies de un look. */
+const inZones = (garments: readonly Garment[]) => LOOK_ZONES.map((zone) => garments.find((garment) => CATEGORY_ZONE[garment.category] === zone));
+
 /**
  * Los outfits armados a mano, leídos como guardados del mazo: la regla y el estilo salen de las prendas como están hoy. Si a uno le
  * falta una prenda (se borró, o ahora es de otra zona), no cuenta.
@@ -110,7 +113,7 @@ export function likesDePropios(guardados: readonly SavedOutfit[], wardrobe: read
   return guardados.flatMap(({ id, garmentIds, propioDesde }) => {
     if (propioDesde === undefined) return [];
     const garments = garmentIds.flatMap((garmentId) => byId.get(garmentId) ?? []);
-    const [top, bottom, shoe] = LOOK_ZONES.map((zone) => garments.find((garment) => CATEGORY_ZONE[garment.category] === zone));
+    const [top, bottom, shoe] = inZones(garments);
     const look = [top, bottom, shoe].filter((garment) => garment !== undefined);
     if (!top || !bottom || look.length !== garmentIds.length) return [];
     const ids = look.map((garment) => garment.id);
@@ -193,7 +196,7 @@ const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit,
 
 /**
  * El ajuste por preferencias de una idea, en puntos: entre −(PAIR_PENALTY_CAP + 2 × TASTE_CAP) y MAX_PREFERENCE_BONUS.
- * Solo sirve para ordenar: nunca se suma al match que se muestra.
+ * Solo sirve para elegir y desempatar: nunca se suma al match que se muestra.
  */
 export function preferenceAdjustment(
   preferences: OutfitPreferences,
@@ -206,4 +209,19 @@ export function preferenceAdjustment(
   const rule = clamp(preferences.rules.get(outfit.explanation.rule) ?? 0, TASTE_CAP);
   const style = outfit.sharedStyleId ? clamp(preferences.styles.get(outfit.sharedStyleId) ?? 0, TASTE_CAP) : 0;
   return Math.min(MAX_PREFERENCE_BONUS, rule + style) - Math.min(PAIR_PENALTY_CAP, pairs);
+}
+
+/**
+ * Lo aprendido de un look, en puntos: la misma cuenta para el mazo y para "Por estilo". `coherence` es la del look completo: si ya se
+ * calculó, no se repite.
+ */
+export function learnedPoints(preferences: OutfitPreferences, garments: readonly Garment[], coherence?: OutfitCoherence): number {
+  if (preferences === NO_PREFERENCES) return 0;
+  const [top, bottom, shoe] = inZones(garments);
+  const look = coherence ?? (top && bottom ? evaluateOutfitCoherence(top, bottom, shoe) : null);
+  return preferenceAdjustment(preferences, {
+    garments: [...garments],
+    sharedStyleId: look?.sharedStyles[0],
+    explanation: { rule: colorRuleOf(garments) },
+  });
 }

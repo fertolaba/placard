@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Outfit } from '../../domain/entities/Outfit';
+import { useTapaAvisos } from '../state/avisosDeTodaLaApp';
 import { makeStyles } from '../theme/makeStyles';
 import { useTheme } from '../theme/ThemeProvider';
 import { ColorBreakdown } from './ColorBreakdown';
@@ -20,6 +21,7 @@ export function OutfitExplanationModal({ outfit, onClose, onEdit }: Props) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const explanation = outfit?.explanation;
+  useTapaAvisos(outfit !== null);
 
   return (
     <Modal visible={outfit !== null} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>

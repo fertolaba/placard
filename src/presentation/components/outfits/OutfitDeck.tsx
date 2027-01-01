@@ -474,7 +474,7 @@ const DeckSlot = memo(function DeckSlot({
 interface Props {
   outfits: readonly Outfit[];
   index: number;
-  savedCount: number;
+  savedCount: number | null; // null = todavía no se sabe
   onDecide: (outfit: Outfit, decision: DeckDecision) => void;
   onAdvance: () => void;
   onExplain: (outfit: Outfit) => void;
@@ -550,7 +550,7 @@ export function OutfitDeck({ outfits, index, savedCount, onDecide, onAdvance, on
           Viste todas las ideas
         </Animated.Text>
         <Animated.Text style={[styles.emptyDetail, { color: tokens.sub }, transition]}>
-          Guardaste {savedCount}. Sumá más prendas a tu placard para recibir combinaciones nuevas.
+          {savedCount === null ? null : `Guardaste ${savedCount}. `}Sumá más prendas a tu placard para recibir combinaciones nuevas.
         </Animated.Text>
         <PressableScale
           onPress={onRestart}

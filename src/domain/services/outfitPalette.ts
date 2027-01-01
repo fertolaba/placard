@@ -66,7 +66,13 @@ const isDenim = ({ material, subtipo, name }: Garment): boolean =>
  * neutros de la moda y, en una prenda de jean, cualquier azul o celeste (un jean gris o negro ya es neutro; uno rojo, no).
  */
 export function isNeutralIn(garment: Garment, hsl: Hsl): boolean {
-  return isFashionNeutral(hsl) || (hsl.h >= 190 && hsl.h <= 250 && isDenim(garment));
+  if (hsl.h >= 190 && hsl.h <= 250 && isDenim(garment)) return true;
+  if (!isFashionNeutral(hsl)) return false;
+  // Una foto apagada no vuelve neutro a un verde: si la prenda se llama "Verde agua", manda el nombre.
+  const principal = hexToHsl(garment.colorHex);
+  const conNombre = colorNamed(garment.colorName);
+  const esPrincipal = hsl.h === principal.h && hsl.s === principal.s && hsl.l === principal.l;
+  return !(esPrincipal && conNombre && hueFamily(hsl.h) === 'verde' && !isFashionNeutral(hexToHsl(conNombre.hex)));
 }
 
 /** Si un secundario pesa como un acento. Sin zona guardada, en la ropa es un detalle y en el calzado una zona grande. */

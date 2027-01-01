@@ -1,4 +1,5 @@
-import { parseDetalleDePrenda, parseGarmentAnalysis, parseZonasDeColor } from './garmentAnalysis';
+import { MAX_NOMBRE_DE_MODELO } from '../entities/ModeloDeCalzado';
+import { parseDetalleDePrenda, parseGarmentAnalysis, parseModelo, parsePunta, parseZonasDeColor, PUNTA_SEPARACION_MINIMA } from './garmentAnalysis';
 
 function analysis(tipo: string, es_deportiva: boolean, extra: Record<string, unknown> = {}) {
   return {
@@ -83,6 +84,129 @@ describe('parseGarmentAnalysis: tipo de calzado', () => {
 
   it('en una prenda que no es calzado queda en null aunque el modelo mande un tipo', () => {
     expect(parseGarmentAnalysis(analysis('Remera', false, { calzado_tipo: 'baja' }))?.calzadoTipo).toBeNull();
+  });
+});
+
+describe('hacia dónde apunta un calzado', () => {
+  const respuesta = (punta: unknown, punta_x: unknown, talon_x: unknown) => ({ punta, punta_x, talon_x });
+  const cargada = (visto: object, categoria = 'calzado') => parseGarmentAnalysis(analysis('Zapatillas', false, { categoria, ...visto }));
+
+  /** El mismo resultado en el pedido chico y al cargar la prenda, que se detecta igual aunque no se sepa. */
+  const esperar = (visto: object, punta: 'izquierda' | 'derecha' | null) => {
+    expect(parsePunta(visto)).toBe(punta);
+    expect(cargada(visto)).toMatchObject({ category: 'calzado', punta });
+  };
+
+  it('a la izquierda y a la derecha, cuando el lado coincide con las medidas', () => {
+    esperar(respuesta('izquierda', 90, 880), 'izquierda');
+    esperar(respuesta('derecha', 880, 90), 'derecha');
+    esperar(respuesta('izquierda', 0, 1000), 'izquierda'); // los bordes de la foto también valen
+    esperar(respuesta('derecha', 1000, 0), 'derecha');
+  });
+
+  it('si no se sabe queda en null, aunque las medidas parezcan claras', () => {
+    for (const punta of ['no_se_sabe', 'no_aplica']) esperar(respuesta(punta, 90, 880), null);
+    esperar(respuesta('no_se_sabe', 0, 0), null);
+  });
+
+  it('si el lado y las medidas se contradicen, null', () => {
+    esperar(respuesta('derecha', 90, 880), null);
+    esperar(respuesta('izquierda', 880, 90), null);
+  });
+
+  it('si la punta y el talón están casi a la misma altura del ancho, null', () => {
+    for (const separacion of [0, 1, PUNTA_SEPARACION_MINIMA - 1]) {
+      esperar(respuesta('izquierda', 400, 400 + separacion), null);
+      esperar(respuesta('derecha', 400 + separacion, 400), null);
+    }
+    esperar(respuesta('izquierda', 400, 400 + PUNTA_SEPARACION_MINIMA), 'izquierda');
+    esperar(respuesta('derecha', 400 + PUNTA_SEPARACION_MINIMA, 400), 'derecha');
+  });
+
+  it.each([-1, 1001, 5000, NaN, Infinity, '90', null, undefined, true, [90]])('con %p en una de las medidas, null', (rara) => {
+    esperar(respuesta('izquierda', rara, 880), null);
+    esperar(respuesta('derecha', rara, 90), null);
+    esperar(respuesta('izquierda', 90, rara), null);
+    esperar(respuesta('derecha', 880, rara), null);
+  });
+
+  it.each(['Izquierda', 'arriba', '', 1, null, undefined, ['izquierda']])('con %p como lado, null', (punta) => {
+    esperar(respuesta(punta, 90, 880), null);
+  });
+
+  it('en lo que no es calzado siempre es null', () => {
+    for (const categoria of ['arriba', 'top', 'abajo', 'pollera']) {
+      expect(cargada(respuesta('izquierda', 90, 880), categoria)).toMatchObject({ category: categoria, punta: null });
+    }
+  });
+
+  it.each([null, undefined, 'izquierda', 7, [], {}])('con %j no se sabe, y no rompe', (raw) => {
+    expect(parsePunta(raw)).toBeNull();
+  });
+});
+
+describe('modelo de un calzado', () => {
+  const visto = (marca: unknown, linea: unknown, modelo_seguro: unknown = true) => ({ marca, linea, modelo_seguro });
+  const cargada = (campos: object, categoria = 'calzado') => parseGarmentAnalysis(analysis('Zapatillas', false, { categoria, ...campos }));
+
+  it.each([
+    ['Nike', 'SB Dunk Low', 'Nike SB Dunk Low'],
+    ['Asics', 'Gel-1130', 'Asics Gel-1130'],
+    ['Converse', 'Chuck 70', 'Converse Chuck 70'],
+    ['Dr. Martens', '1460', 'Dr. Martens 1460'],
+    ['New Balance', '990v6', 'New Balance 990v6'],
+    ['Nike', "Air Force 1 '07", "Nike Air Force 1 '07"],
+    [' Adidas ', ' NMD_R1 ', 'Adidas NMD R1'],
+  ])('%s y %s son "%s"', (marca, linea, modelo) => {
+    expect(parseModelo(visto(marca, linea))).toBe(modelo);
+    expect(cargada(visto(marca, linea))).toMatchObject({ type: 'Zapatillas', category: 'calzado', modelo });
+  });
+
+  it.each([
+    ['Nike', 'Nike SB Dunk Low', 'Nike SB Dunk Low'],
+    ['Nike SB', 'SB Dunk Low', 'Nike SB Dunk Low'],
+    ['nike', 'NIKE Air Max 97', 'NIKE Air Max 97'],
+    ['Dr. Martens', 'Dr Martens 1460', 'Dr Martens 1460'],
+    ['Jordan', 'Air Jordan 1 High', 'Air Jordan 1 High'],
+  ])('la marca no se repite: %s y %s', (marca, linea, modelo) => {
+    expect(parseModelo(visto(marca, linea))).toBe(modelo);
+  });
+
+  it('la marca sola, o la línea sola, no es un modelo', () => {
+    for (const [marca, linea] of [['Nike', ''], ['Nike', 'Nike'], ['New Balance', 'Balance'], ['', 'Dunk Low'], ['Nike', undefined], [undefined, 'Dunk Low']]) {
+      expect(parseModelo(visto(marca, linea))).toBeNull();
+    }
+  });
+
+  it.each([false, 'true', 1, null, undefined, 'sí'])('si no dice que está segura (%p), null', (seguro) => {
+    expect(cargada({ marca: 'Nike', linea: 'SB Dunk Low', modelo_seguro: seguro })).toMatchObject({ category: 'calzado', modelo: null });
+  });
+
+  it.each(['no_aplica', 'No se ve', 'Desconocida', 'N/A', 'sin marca', 'genérica', 'Zapatillas', 'unknown', 7, null, ['Dunk'], { linea: 'Dunk' }, '<b>Dunk</b>', 'Dunk Low / Blazer', '¿Dunk?', '...', '   '])(
+    'con %j en la marca o en la línea, null, y la prenda se detecta igual',
+    (raro) => {
+      expect(cargada(visto('Nike', raro))).toMatchObject({ type: 'Zapatillas', category: 'calzado', modelo: null });
+      expect(cargada(visto(raro, 'SB Dunk Low'))).toMatchObject({ type: 'Zapatillas', category: 'calzado', modelo: null });
+    },
+  );
+
+  it('entra en 40 letras sin cortar una palabra', () => {
+    const modelo = parseModelo(visto('Nike', 'Air Zoom Pegasus Turbo Next Nature Flyknit'))!;
+    expect(modelo).toBe('Nike Air Zoom Pegasus Turbo Next Nature');
+    expect(modelo.length).toBeLessThanOrEqual(MAX_NOMBRE_DE_MODELO);
+    expect(parseModelo(visto('Nike', 'x'.repeat(41)))).toBeNull(); // quedaría la marca sola
+  });
+
+  it('en lo que no es calzado siempre es null', () => {
+    for (const categoria of ['arriba', 'top', 'abajo', 'pollera']) expect(cargada(visto('Nike', 'SB Dunk Low'), categoria)?.modelo).toBeNull();
+  });
+
+  it('si la IA no lo devuelve, la prenda se detecta igual con null', () => {
+    expect(cargada({})).toMatchObject({ type: 'Zapatillas', category: 'calzado', modelo: null });
+  });
+
+  it.each([null, undefined, 'Nike', 7, [], {}])('con %j no hay modelo, y no rompe', (raw) => {
+    expect(parseModelo(raw)).toBeNull();
   });
 });
 

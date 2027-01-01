@@ -12,6 +12,8 @@ import { SupabaseAuthRepository } from '../../data/repositories/SupabaseAuthRepo
 import { SupabaseGarmentRepository } from '../../data/repositories/SupabaseGarmentRepository';
 import { SupabaseOutfitFeedbackRepository } from '../../data/repositories/SupabaseOutfitFeedbackRepository';
 import { DisabledOutfitFeedbackRepository } from '../../data/repositories/DisabledOutfitFeedbackRepository';
+import { DisabledModeloDeCalzadoRepository } from '../../data/repositories/DisabledModeloDeCalzadoRepository';
+import { SupabaseModeloDeCalzadoRepository } from '../../data/repositories/SupabaseModeloDeCalzadoRepository';
 import { DisabledFotosPropiasRepository } from '../../data/repositories/DisabledFotosPropiasRepository';
 import { DisabledPrendasDeFotoRepository } from '../../data/repositories/DisabledPrendasDeFotoRepository';
 import { DisabledReferenteCatalogRepository } from '../../data/repositories/DisabledReferenteCatalogRepository';
@@ -22,6 +24,7 @@ import { SupabaseReferenteCatalogRepository } from '../../data/repositories/Supa
 import { SupabaseVersionesReferenteRepository } from '../../data/repositories/SupabaseVersionesReferenteRepository';
 import { PRENDAS_DE_FOTOS } from '../../data/seed/prendasDeFotos';
 import { newUuid } from '../../data/ids/newUuid';
+import { SupabaseCopiaParaBuscar } from '../../data/supabase/SupabaseCopiaParaBuscar';
 import { SupabasePhotoStorage } from '../../data/supabase/SupabasePhotoStorage';
 import { UnconfiguredAuthRepository } from '../../data/repositories/UnconfiguredAuthRepository';
 import { createSupabaseClient } from '../../data/supabase/supabaseClient';
@@ -29,6 +32,7 @@ import { AsyncStorageSeasonPreferenceRepository } from '../../data/repositories/
 import { AsyncStorageThemePreferenceRepository } from '@/domain/repositories/AsyncStorageThemePreferenceRepository';
 import { createColorDetector } from '../../data/color/createColorDetector';
 import { createBackgroundRemover } from '../../data/imaging/createBackgroundRemover';
+import { createEditorDeFoto } from '../../data/imaging/createEditorDeFoto';
 import { createDetectorDeFondo } from '../../data/imaging/createDetectorDeFondo';
 import { DetectorDeFondoConMemoria } from '../../data/imaging/DetectorDeFondoConMemoria';
 import { createPhotoStorage } from '../../data/photos/createPhotoStorage';
@@ -36,21 +40,26 @@ import { HttpClient } from '../../data/http/HttpClient';
 import type { AuthRepository, CurrentUserId } from '../../domain/repositories/AuthRepository';
 import type { FotosPropiasRepository } from '../../domain/repositories/FotosPropiasRepository';
 import type { GarmentRepository } from '../../domain/repositories/GarmentRepository';
+import type { ModeloDeCalzadoRepository } from '../../domain/repositories/ModeloDeCalzadoRepository';
 import type { OutfitFeedbackRepository } from '../../domain/repositories/OutfitFeedbackRepository';
 import type { PrendasDeFotoRepository } from '../../domain/repositories/PrendasDeFotoRepository';
 import type { ReferenteCatalogRepository } from '../../domain/repositories/ReferenteCatalogRepository';
 import type { VersionesReferenteRepository } from '../../domain/repositories/VersionesReferenteRepository';
+import type { CopiaParaBuscar } from '../../domain/services/CopiaParaBuscar';
 import type { PhotoStorage } from '../../domain/services/PhotoStorage';
 import type { SessionCache } from '../../domain/services/SessionCache';
+import { AcomodarCalzado } from '../../domain/usecases/AcomodarCalzado';
 import { AddGarment } from '../../domain/usecases/AddGarment';
 import { AddGarmentWithPhoto } from '../../domain/usecases/AddGarmentWithPhoto';
 import { BuscarReferentes } from '../../domain/usecases/BuscarReferentes';
 import { ClearSessionData } from '../../domain/usecases/ClearSessionData';
+import { CombinarPrenda } from '../../domain/usecases/CombinarPrenda';
 import { CompletarDatosDePrendas, SePuedeGuardarDetalle } from '../../domain/usecases/CompletarDatosDePrendas';
 import { DeleteAccount } from '../../domain/usecases/DeleteAccount';
 import { DeleteGarment } from '../../domain/usecases/DeleteGarment';
 import { GetFavoriteStyles, SetFavoriteStyles } from '../../domain/usecases/FavoriteStyles';
 import { GetSavedOutfits } from '../../domain/usecases/GetSavedOutfits';
+import { LimpiarGuardados } from '../../domain/usecases/LimpiarGuardados';
 import { ToggleSavedOutfit } from '../../domain/usecases/ToggleSavedOutfit';
 import { GuardarOutfitPropio } from '../../domain/usecases/GuardarOutfitPropio';
 import { AgregarFotoPropia, GetFotosPropias, QuitarFotoPropia } from '../../domain/usecases/FotosPropias';
@@ -72,6 +81,9 @@ import { GetWardrobeStats } from '../../domain/usecases/GetWardrobeStats';
 import { AgregarReferente, GetMisReferentes, QuitarReferente } from '../../domain/usecases/MisReferentes';
 import { GetPrendasAnalizadas, MirarPrendasDeFoto } from '../../domain/usecases/PrendasDeFoto';
 import { AgregarReciente, BorrarRecientes, GetRecientes, QuitarReciente } from '../../domain/usecases/Recientes';
+import { ReconocerCalzado } from '../../domain/usecases/ReconocerCalzado';
+import { OrientacionDelCalzado } from '../../domain/usecases/OrientacionDelCalzado';
+import { OrientarFoto } from '../../domain/usecases/OrientarFoto';
 import { RemoveGarmentBackground } from '../../domain/usecases/RemoveGarmentBackground';
 import { SetProfilePhoto } from '../../domain/usecases/SetProfilePhoto';
 import { SetSeasonPreference } from '../../domain/usecases/SetSeasonPreference';
@@ -121,11 +133,12 @@ const currentUserId: CurrentUserId = async () => {
 // Lo que queda en memoria de la cuenta con sesión y hay que olvidar al cerrarla.
 const sessionCaches: SessionCache[] = [];
 
-function createGarmentStorage(): { repository: GarmentRepository; photos: PhotoStorage } {
+/** `esElDeLaCuenta`: si dice qué prendas existen de verdad. En los otros modos son de prueba o solo de este teléfono. */
+function createGarmentStorage(): { repository: GarmentRepository; photos: PhotoStorage; esElDeLaCuenta?: boolean } {
   if (env.dataSource === 'supabase' && supabase) {
     const repository = new SupabaseGarmentRepository(supabase, currentUserId);
     sessionCaches.push(repository);
-    return { repository, photos: new SupabasePhotoStorage(supabase, currentUserId) };
+    return { repository, photos: new SupabasePhotoStorage(supabase, currentUserId), esElDeLaCuenta: true };
   }
   if (env.dataSource === 'api') return { repository: new ApiGarmentRepository(new HttpClient(env.apiUrl)), photos: localPhotoStorage };
   if (env.dataSource === 'sqlite') return { repository: createSqliteGarmentRepository(localPhotoStorage, currentUserId), photos: localPhotoStorage };
@@ -135,7 +148,7 @@ function createGarmentStorage(): { repository: GarmentRepository; photos: PhotoS
   };
 }
 
-const { repository: garmentRepository, photos: photoStorage } = createGarmentStorage();
+const { repository: garmentRepository, photos: photoStorage, esElDeLaCuenta = false } = createGarmentStorage();
 const profileRepository = new AsyncStorageProfileRepository((ref) => localPhotoStorage.resolve(ref), currentUserId);
 const referenteRepository = new AsyncStorageReferenteRepository(currentUserId);
 const recientesRepository = new AsyncStorageRecientesRepository(currentUserId);
@@ -197,25 +210,57 @@ function createFotosPropiasRepository(): FotosPropiasRepository {
 }
 const fotosPropiasRepository = createFotosPropiasRepository();
 
+const suggestOutfits = new SuggestOutfits(garmentRepository, outfitFeedbackRepository, undefined, savedOutfitRepository);
+
+const editorDeFoto = createEditorDeFoto();
+
+/** El modelo exacto de cada calzado. La función saca la foto del bucket de las prendas: sin ellas en Supabase no hay qué buscar. */
+function createModeloDeCalzado(): { modelos: ModeloDeCalzadoRepository; copias: CopiaParaBuscar } {
+  if (env.dataSource === 'supabase' && supabase) {
+    return {
+      modelos: new SupabaseModeloDeCalzadoRepository(supabase, currentUserId),
+      copias: new SupabaseCopiaParaBuscar(supabase, currentUserId, editorDeFoto),
+    };
+  }
+  const apagado = new DisabledModeloDeCalzadoRepository();
+  return { modelos: apagado, copias: apagado };
+}
+const modeloDeCalzado = createModeloDeCalzado();
+
+const completarDatosDePrendas = new CompletarDatosDePrendas(
+  garmentRepository,
+  detectGarmentCategory,
+  new AsyncStorageFotosSinDetalleRepository(currentUserId),
+  new AsyncStorageFotosSinDetalleRepository(currentUserId, 'fotosSinZona'),
+);
+const orientacionDelCalzado = new OrientacionDelCalzado(new AsyncStorageFotosSinDetalleRepository(currentUserId, 'calzadoAcomodado'));
+
 export const container = {
   getGarments: new GetGarments(garmentRepository),
   getGarment: new GetGarment(garmentRepository),
   addGarment,
-  addGarmentWithPhoto: new AddGarmentWithPhoto(addGarment, photoStorage),
+  addGarmentWithPhoto: new AddGarmentWithPhoto(addGarment, photoStorage, garmentRepository),
   updateGarment: new UpdateGarment(garmentRepository, photoStorage),
   deleteGarment: new DeleteGarment(garmentRepository, photoStorage),
   detectGarmentColor: new DetectGarmentColor(colorDetector),
   detectGarmentCategory,
-  completarDatosDePrendas: new CompletarDatosDePrendas(
+  completarDatosDePrendas,
+  sePuedeGuardarDetalle: new SePuedeGuardarDetalle(garmentRepository),
+  orientarFoto: new OrientarFoto(editorDeFoto),
+  orientacionDelCalzado,
+  reconocerCalzado: new ReconocerCalzado(garmentRepository, modeloDeCalzado.modelos, modeloDeCalzado.copias),
+  acomodarCalzado: new AcomodarCalzado(
     garmentRepository,
     detectGarmentCategory,
-    new AsyncStorageFotosSinDetalleRepository(currentUserId),
-    new AsyncStorageFotosSinDetalleRepository(currentUserId, 'fotosSinZona'),
+    editorDeFoto,
+    photoStorage,
+    orientacionDelCalzado,
+    completarDatosDePrendas,
   ),
-  sePuedeGuardarDetalle: new SePuedeGuardarDetalle(garmentRepository),
   removeGarmentBackground: new RemoveGarmentBackground(createBackgroundRemover(env.bgRemoverUrl)),
   detectorDeFondo: new DetectorDeFondoConMemoria(createDetectorDeFondo(), currentUserId),
-  suggestOutfits: new SuggestOutfits(garmentRepository, outfitFeedbackRepository, undefined, savedOutfitRepository),
+  suggestOutfits,
+  combinarPrenda: new CombinarPrenda(suggestOutfits),
   recordOutfitFeedback: new RecordOutfitFeedback(outfitFeedbackRepository),
   removeOutfitFeedback: new RemoveOutfitFeedback(outfitFeedbackRepository),
   newEventId: newUuid,
@@ -262,6 +307,7 @@ export const container = {
   getSavedOutfits: new GetSavedOutfits(savedOutfitRepository),
   toggleSavedOutfit: new ToggleSavedOutfit(savedOutfitRepository),
   guardarOutfitPropio: new GuardarOutfitPropio(savedOutfitRepository, newUuid),
+  limpiarGuardados: new LimpiarGuardados(savedOutfitRepository, garmentRepository, currentUserId, esElDeLaCuenta),
   getFavoriteStyles: new GetFavoriteStyles(favoriteStylesRepository),
   setFavoriteStyles: new SetFavoriteStyles(favoriteStylesRepository),
   deleteAccount: new DeleteAccount(authRepository, new AsyncStorageAccountLocalData(currentUserId, () => setProfilePhoto.execute(null))),

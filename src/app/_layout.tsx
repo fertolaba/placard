@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect, useMemo } from 'react';
 import { AuthProvider, useAuth } from '../presentation/auth/AuthProvider';
+import { AvisosDeTodaLaApp } from '../presentation/components/AvisosDeTodaLaApp';
 import { ProfileProvider } from '../presentation/state/ProfileProvider';
 import { SeasonThemeProvider } from '../presentation/theme/SeasonThemeProvider';
 import { ThemeProvider, useTheme } from '../presentation/theme/ThemeProvider';
@@ -53,20 +54,23 @@ function ThemedStack() {
           <Stack.Protected guard={signedIn} redirectTo="/login">
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="add-garment" options={{ presentation: 'modal' }} />
-            <Stack.Screen name="garment/[id]" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="garment/[id]" />
             <Stack.Screen name="inspiracion/[id]" />
             <Stack.Screen name="elegir-fotos/[id]" />
             <Stack.Screen name="look/[id]" />
             <Stack.Screen name="recrear/[id]" />
             <Stack.Screen name="buscar-referente" />
-            {/* Se vuelve solo desde el borde: a pantalla completa (iOS 26), el gesto competiría con deslizar las filas. */}
+            {/* Se vuelven solo desde el borde: a pantalla completa (iOS 26), el gesto competiría con deslizar el lienzo. */}
+            <Stack.Screen name="combinar/[id]" options={{ fullScreenGestureEnabled: false }} />
             <Stack.Screen name="armar-outfit" options={{ fullScreenGestureEnabled: false }} />
             <Stack.Screen name="perfil" dangerouslySingular />
+            <Stack.Screen name="acomodar-calzado" />
           </Stack.Protected>
           <Stack.Protected guard={!signedIn}>
             <Stack.Screen name="(auth)" />
           </Stack.Protected>
         </Stack>
+        <AvisosDeTodaLaApp />
         <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       </SeasonThemeProvider>
     </NavigationThemeProvider>

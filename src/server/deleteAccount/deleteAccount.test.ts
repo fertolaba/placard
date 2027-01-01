@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import ts from 'typescript';
+import { rutaDeLaCopia } from '../../domain/services/CopiaParaBuscar';
 
 type Manejador = (request: Request) => Promise<Response>;
 type Falla = { message: string } | null;
@@ -53,6 +54,12 @@ describe('borrar la cuenta', () => {
     expect(await borrar()).toEqual({ status: 200, body: { deleted: true } });
     expect(pasos).toEqual(['garment-photos: 2', 'referente-fotos: 1', 'cuenta ana']);
     expect(quedan()).toEqual({ 'garment-photos': ['beto/1.jpg'], 'referente-fotos': ['beto/2.jpg'] });
+  });
+
+  it('también borra la copia para buscar un calzado, si quedó una suelta', async () => {
+    const { borrar, quedan } = montar({ 'garment-photos': [...DE_ANA, rutaDeLaCopia('ana', 'zapa')], 'referente-fotos': [] });
+    expect((await borrar()).status).toBe(200);
+    expect(quedan()['garment-photos']).toEqual([]);
   });
 
   it('con más fotos de las que entran en una página, las borra todas', async () => {

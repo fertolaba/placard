@@ -1,13 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, Text, useWindowDimensions, View } from 'react-native';
-import Animated from 'react-native-reanimated';
+import { useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MAX_FOTOS_VERSION, MIN_FOTOS_VERSION } from '../../domain/entities/VersionReferente';
 import { FotoElegible } from '../components/looks/FotoElegible';
-import { FotoComprobada } from '../components/looks/FotoEntera';
-import { LOOK_HEIGHT, LOOK_RADIUS, LOOK_WIDTH } from '../components/looks/medidas';
+import { FotosPorCargar } from '../components/looks/FotosPorCargar';
+import { LugaresVacios } from '../components/looks/LugaresVacios';
 import { VisorDeLook } from '../components/looks/VisorDeLook';
 import { StateMessage } from '../components/StateMessage';
 import { Toast } from '../components/Toast';
@@ -15,7 +14,7 @@ import { useAnnouncement } from '../hooks/useAnnouncement';
 import { useAviso } from '../hooks/useAviso';
 import { useElegirFotos } from '../hooks/useElegirFotos';
 import { useEsperaLarga } from '../hooks/useEsperaLarga';
-import { usePulso } from '../hooks/usePulso';
+import { useGrillaDeFotos } from '../hooks/useGrillaDeFotos';
 import { imagenesDelVisor } from '../referentes/lugaresDeLooks';
 import {
   ARMANDO_VERSION,
@@ -25,7 +24,7 @@ import {
   MENSAJES_CANDIDATAS,
   type MensajeReferentes,
 } from '../referentes/mensajes';
-import { porComprobar, type FotoParaElegir } from '../referentes/seleccionDeFotos';
+import type { FotoParaElegir } from '../referentes/seleccionDeFotos';
 import { makeStyles } from '../theme/makeStyles';
 import { useTheme } from '../theme/ThemeProvider';
 import { confirmDestructive } from '../utils/confirm';
@@ -33,7 +32,6 @@ import { confirmDestructive } from '../utils/confirm';
 const MAX_CONTENT_WIDTH = 480;
 const SIDE_PADDING = 20;
 const GAP = 12;
-const EN_ESPERA = [0, 1, 2, 3];
 
 const TITULO = '¿Qué looks te gustan?';
 const SUBTITULO = `Elegí entre ${MIN_FOTOS_VERSION} y ${MAX_FOTOS_VERSION} y armamos su estilo con esas fotos`;
@@ -42,9 +40,6 @@ const NO_CARGARON: MensajeReferentes = {
   detalle: 'Revisá tu internet y probá de nuevo.',
   accion: 'reintentar',
 };
-
-/** Por lugar: cada renglón son dos fotos, y con sus ids, si cambiara una se dibujaría de nuevo también la otra. */
-const claveDelLugar = (_: FotoParaElegir, lugar: number) => String(lugar);
 
 /** Las fotos que encontró el buscador, para que cada cuenta arme su versión del estilo con las que le gustan. */
 export function ElegirFotosScreen() {
@@ -65,10 +60,11 @@ export function ElegirFotosScreen() {
     alTocar,
     alCargar,
     alCaer,
+    alTardar,
     reintentar,
     puedeBuscarMas,
     buscandoMas,
-    sumadas,
+    hayMas,
     buscarMas,
     sePuedeArmar,
     armar,
@@ -79,13 +75,11 @@ export function ElegirFotosScreen() {
     if (navigation.isFocused()) goBack(); // si ya se había cerrado, la ficha se actualiza igual
   });
   const [grande, setGrande] = useState<FotoParaElegir | null>(null);
-  const verGrande = useCallback((item: FotoParaElegir) => setGrande(item), []);
 
   const { fotos, elegidas, caidas } = seleccion;
   const seVen = !cargando && motivo === null && fotos.length > 0;
   const ancho = Math.floor((Math.min(width, MAX_CONTENT_WIDTH) - SIDE_PADDING * 2 - GAP) / 2);
-  const alto = Math.round((ancho * LOOK_HEIGHT) / LOOK_WIDTH); // la misma forma que en "Looks"
-  const pulso = usePulso(cargando);
+  const grilla = useGrillaDeFotos(cargando ? null : seleccion, ancho, GAP);
 
   const tarda = useEsperaLarga(cargando || tarea !== null);
   const textoDeEspera = tarda ? ESPERA_LARGA : BUSCANDO_FOTOS;
@@ -93,34 +87,15 @@ export function ElegirFotosScreen() {
 
   const mensaje = motivo ? MENSAJES_CANDIDATAS[motivo] : caidas.length > 0 ? NO_CARGARON : MENSAJES_CANDIDATAS['sin-informacion'];
   const alTocarMensaje = { reintentar, volver: goBack, 'buscar-otra': goBack };
-  // Sin ninguna foto, buscar más es la salida: el botón va debajo del mensaje.
-  const seBuscanMas = !cargando && motivo === null && puedeBuscarMas && (fotos.length > 0 || caidas.length === 0);
-  const noAlcanzan = seVen && !puedeBuscarMas && fotos.length < MIN_FOTOS_VERSION;
+  // Con todas puestas: si no, el botón se correría justo al ir a tocarlo. Sin ninguna foto es la salida, y va debajo del mensaje.
+  const seBuscanMas = !cargando && motivo === null && puedeBuscarMas && (seVen ? grilla.completa : caidas.length === 0);
+  const noAlcanzan = seVen && grilla.completa && !puedeBuscarMas && fotos.length < MIN_FOTOS_VERSION;
 
   useAnnouncement(
-    tarea ? textoDeTarea : cargando ? textoDeEspera : !seVen ? mensaje.titulo : sumadas > 0 ? 'Hay más fotos al final de la lista' : null,
+    tarea ? textoDeTarea : cargando ? textoDeEspera : !seVen ? mensaje.titulo : hayMas ? 'Hay más fotos al final de la lista' : null,
   );
 
-  const total = fotos.length;
   const bloqueada = tarea !== null;
-  const renderFoto = useCallback(
-    ({ item, index }: { item: FotoParaElegir; index: number }) => (
-      <FotoElegible
-        key={item.foto.id} // la clave de la lista es el lugar: otra foto en ese lugar empieza de cero
-        item={item}
-        numero={elegidas.indexOf(item.foto.id) + 1}
-        etiqueta={`Foto ${index + 1} de ${total}${nombre ? ` de ${nombre}` : ''}`}
-        ancho={ancho}
-        alto={alto}
-        bloqueada={bloqueada}
-        onTocar={alTocar}
-        onVer={verGrande}
-        onCargada={alCargar}
-        onCaida={alCaer}
-      />
-    ),
-    [elegidas, total, nombre, ancho, alto, bloqueada, alTocar, verGrande, alCargar, alCaer],
-  );
 
   const confirmarVolver = async () => {
     const seguro = await confirmDestructive(
@@ -130,8 +105,6 @@ export function ElegirFotosScreen() {
     );
     if (seguro) await volverALaOriginal();
   };
-
-  const lejos = seVen ? porComprobar(seleccion) : undefined;
 
   return (
     <View style={styles.screen}>
@@ -148,92 +121,80 @@ export function ElegirFotosScreen() {
       </View>
 
       <View style={styles.list}>
-        {/* Las que venían marcadas pueden estar lejos, sin dibujar. Se prueban de a una: si no cargan, no se mandan. */}
-        {lejos ? (
-          <View style={styles.comprobacion} pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <FotoComprobada
-              key={`${lejos.foto.id}-${lejos.version}`}
-              look={lejos.foto}
-              version={lejos.version}
-              onCargada={(version) => alCargar(lejos.foto.id, version)}
-              onCaida={(version) => alCaer(lejos.foto.id, version)}
-            />
-          </View>
-        ) : null}
+        {seVen ? <FotosPorCargar fotos={grilla.porCargar} onCargada={alCargar} onCaida={alCaer} onTarda={alTardar} /> : null}
 
-        <FlatList
-          data={seVen ? fotos : []}
-          keyExtractor={claveDelLugar}
-          renderItem={renderFoto}
-          numColumns={2}
-          columnWrapperStyle={styles.fila}
-          // Son fotos de hasta varios megas: se dibujan pocas de más.
-          initialNumToRender={3}
-          maxToRenderPerBatch={2}
-          windowSize={3}
-          ListHeaderComponent={
-            <View style={styles.header}>
-              <Text style={styles.title} accessibilityRole="header">
-                {TITULO}
-              </Text>
-              <Text style={styles.subtitle}>{SUBTITULO}</Text>
-              {hayVersion ? (
-                <Pressable
-                  onPress={() => void confirmarVolver()}
-                  disabled={bloqueada}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: bloqueada }}
-                  style={({ pressed }) => [styles.original, pressed && styles.pressed]}
-                >
-                  <Ionicons name="arrow-undo-outline" size={18} color={colors.link} />
-                  <Text style={styles.originalLabel}>Volver a la versión original</Text>
-                </Pressable>
+        <ScrollView
+          onScroll={grilla.alDeslizar}
+          scrollEventThrottle={16}
+          style={[styles.list, bloqueada && styles.enPausa]}
+          contentContainerStyle={[styles.content, seVen && { minHeight: grilla.piso }]}
+        >
+          <View style={styles.header}>
+            <Text style={styles.title} accessibilityRole="header">
+              {TITULO}
+            </Text>
+            <Text style={styles.subtitle}>{SUBTITULO}</Text>
+            {hayVersion ? (
+              <Pressable
+                onPress={() => void confirmarVolver()}
+                disabled={bloqueada}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: bloqueada }}
+                style={({ pressed }) => [styles.original, pressed && styles.pressed]}
+              >
+                <Ionicons name="arrow-undo-outline" size={18} color={colors.link} />
+                <Text style={styles.originalLabel}>Volver a la versión original</Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          {cargando || seVen ? (
+            // Todas hermanas y en orden, sin separarlas por columna: VoiceOver las lee según dónde están.
+            <View style={[styles.grilla, { height: grilla.alto }]} onLayout={grilla.alMedir}>
+              {grilla.fotos.map(({ item, orden, lugar }) => (
+                <FotoElegible
+                  key={item.foto.id}
+                  item={item}
+                  numero={elegidas.indexOf(item.foto.id) + 1}
+                  etiqueta={`Foto ${orden} de ${fotos.length}${nombre ? ` de ${nombre}` : ''}`}
+                  izquierda={lugar.izquierda}
+                  arriba={lugar.arriba}
+                  ancho={ancho}
+                  alto={lugar.alto}
+                  bloqueada={bloqueada}
+                  onTocar={alTocar}
+                  onVer={setGrande}
+                />
+              ))}
+              {grilla.vacios.length > 0 ? (
+                <LugaresVacios lugares={grilla.vacios} ancho={ancho} texto={cargando ? textoDeEspera : null} />
               ) : null}
             </View>
-          }
-          ListEmptyComponent={
-            cargando ? (
-              <View>
-                <Text style={styles.espera} accessibilityLiveRegion="polite">
-                  {textoDeEspera}
-                </Text>
-                <View style={styles.grilla} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                  {EN_ESPERA.map((lugar) => (
-                    <Animated.View key={lugar} style={[styles.lugar, { width: ancho, height: alto }, pulso]} />
-                  ))}
-                </View>
-              </View>
-            ) : (
-              <View accessibilityLiveRegion="polite">
-                <StateMessage
-                  title={mensaje.titulo}
-                  detail={mensaje.detalle}
-                  actionLabel={mensaje.accion && !seBuscanMas ? ETIQUETA_ACCION[mensaje.accion] : undefined}
-                  onAction={mensaje.accion && alTocarMensaje[mensaje.accion]}
-                />
-              </View>
-            )
-          }
-          ListFooterComponent={
-            <>
-              {seBuscanMas ? (
-                <Pressable
-                  onPress={() => void buscarMas()}
-                  disabled={buscandoMas || bloqueada}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: buscandoMas || bloqueada, busy: buscandoMas }}
-                  style={({ pressed }) => [styles.mas, pressed && styles.pressed]}
-                >
-                  {buscandoMas ? <ActivityIndicator size="small" color={colors.link} /> : null}
-                  <Text style={styles.masLabel}>{buscandoMas ? 'Buscando más fotos…' : 'Buscar más fotos'}</Text>
-                </Pressable>
-              ) : null}
-              {noAlcanzan ? <Text style={styles.noAlcanzan}>No hay fotos suficientes para armar tu versión.</Text> : null}
-            </>
-          }
-          style={[styles.list, bloqueada && styles.enPausa]}
-          contentContainerStyle={styles.content}
-        />
+          ) : (
+            <View accessibilityLiveRegion="polite">
+              <StateMessage
+                title={mensaje.titulo}
+                detail={mensaje.detalle}
+                actionLabel={mensaje.accion && !seBuscanMas ? ETIQUETA_ACCION[mensaje.accion] : undefined}
+                onAction={mensaje.accion && alTocarMensaje[mensaje.accion]}
+              />
+            </View>
+          )}
+
+          {seBuscanMas ? (
+            <Pressable
+              onPress={() => void buscarMas()}
+              disabled={buscandoMas || bloqueada}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: buscandoMas || bloqueada, busy: buscandoMas }}
+              style={({ pressed }) => [styles.mas, pressed && styles.pressed]}
+            >
+              {buscandoMas ? <ActivityIndicator size="small" color={colors.link} /> : null}
+              <Text style={styles.masLabel}>{buscandoMas ? 'Buscando más fotos…' : 'Buscar más fotos'}</Text>
+            </Pressable>
+          ) : null}
+          {noAlcanzan ? <Text style={styles.noAlcanzan}>No hay fotos suficientes para armar tu versión.</Text> : null}
+        </ScrollView>
         {aviso ? <Toast key={aviso.vez} message={aviso.texto} /> : null}
       </View>
 
@@ -285,18 +246,13 @@ const useStyles = makeStyles((colors) => ({
   pressed: { opacity: 0.7 },
   list: { flex: 1 },
   enPausa: { opacity: 0.5 },
-  // Del tamaño de la ficha, porque ahí se tiene que ver bien.
-  comprobacion: { position: 'absolute', width: LOOK_WIDTH, height: LOOK_HEIGHT, opacity: 0 },
   content: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center', paddingHorizontal: SIDE_PADDING, paddingBottom: 24 },
   header: { paddingTop: 4, paddingBottom: 16 },
   title: { fontSize: 28, fontWeight: '700', color: colors.text },
   subtitle: { fontSize: 15, lineHeight: 21, color: colors.textMuted, marginTop: 4 },
   original: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, minHeight: 44, marginTop: 4, marginBottom: -8, paddingRight: 8 },
   originalLabel: { flexShrink: 1, fontSize: 15, fontWeight: '600', color: colors.link },
-  fila: { gap: GAP, marginBottom: GAP },
-  grilla: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
-  lugar: { borderRadius: LOOK_RADIUS, backgroundColor: colors.line },
-  espera: { fontSize: 15, fontWeight: '600', color: colors.text, marginBottom: 12 },
+  grilla: { marginBottom: GAP },
   mas: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -1,51 +1,36 @@
-import type { ColorSecundario, Garment, GarmentCategory } from '../entities/Garment';
+import type { Garment } from '../entities/Garment';
 import type { Outfit } from '../entities/Outfit';
+import type { OutfitFeedback } from '../entities/OutfitFeedback';
 import type { GarmentRepository } from '../repositories/GarmentRepository';
-import { colorNamed } from '../services/garmentColors';
-import { DIVERSITY_RUN, MAX_IDEAS_PER_PAIR } from '../services/outfitDeck';
-import { rateOutfit, SuggestOutfits } from './SuggestOutfits';
+import type { OutfitFeedbackRepository } from '../repositories/OutfitFeedbackRepository';
+import { colorNamed, GARMENT_COLORS } from '../services/garmentColors';
+import { evaluateOutfitCoherence } from '../services/outfitCoherence';
+import { MAX_IDEAS_PER_PAIR } from '../services/outfitDeck';
+import { colorMatch } from '../services/outfitExplanation';
+import { OFF_RULE_MAX_MATCH } from '../services/outfitPalette';
+import { buildPreferences, feedbackFromOutfit, learnedPoints } from '../services/outfitPreferences';
+import {
+  azar,
+  bermudaDeJean,
+  bermudaNegra,
+  blancas,
+  conZona,
+  garment,
+  negras,
+  placares,
+  roja,
+  rojas,
+  verde,
+  verdeAgua,
+  zapatillas,
+} from '../testing/catorcePrendas';
+import { finalMatch, rateOutfit, repeatedColorMatch, SuggestOutfits } from './SuggestOutfits';
 
-/** `colors`: el principal y después los secundarios, por su nombre en la lista de colores. */
-function garment(id: string, name: string, category: GarmentCategory, colors: string[], extra: Partial<Garment> = {}): Garment {
-  const [main, ...secondary] = colors.map((color) => colorNamed(color)!);
-  return {
-    id,
-    name,
-    category,
-    colorHex: main.hex,
-    colorName: main.name,
-    secondaryColors: secondary,
-    seasons: ['verano'],
-    sporty: false,
-    classic: false,
-    formalidad: 'casual',
-    photoRef: null,
-    imageUri: null,
-    createdAt: new Date(0),
-    ...extra,
-  };
-}
-const remera = (id: string, name: string, colors: string[]) =>
-  garment(id, name, 'arriba', colors, { corte: 'regular', estampado: colors.length > 1 ? 'grafico' : 'liso' });
-const zapatillas = (id: string, name: string, colors: string[]) => garment(id, name, 'calzado', colors, { calzadoTipo: 'baja' });
-/** La misma prenda después de completar sus datos: todos sus secundarios son detalles. */
-const conZona = (item: Garment, zona: ColorSecundario['zona']): Garment => ({
-  ...item,
-  secondaryColors: item.secondaryColors.map((color) => ({ ...color, zona })),
-});
-
-const roja = remera('roja', 'Remera roja', ['Rojo', 'Blanco']);
-const verde = remera('verde', 'Remera verde', ['Verde', 'Rojo', 'Azul']);
-const bermudaDeJean = garment('jean', 'Bermuda de jean clara', 'abajo', ['Celeste'], { corte: 'straight' });
-const bermudaNegra = garment('bermuda-negra', 'Bermuda negra', 'abajo', ['Negro'], { corte: 'straight' });
-const rojas = zapatillas('z-rojas', 'Zapatillas rojas y blancas', ['Rojo', 'Blanco']);
-const negras = zapatillas('z-negras', 'Zapatillas negras', ['Negro']);
-const blancas = zapatillas('z-blancas', 'Zapatillas blancas', ['Blanco']);
-/** La IA guarda el verde agua como menta o como turquesa, según la foto. */
-const verdeAgua = (color: 'Menta' | 'Turquesa') => zapatillas('z-verde-agua', 'Zapatillas verde agua', [color, 'Naranja', 'Rojo']);
-
-const suggest = (wardrobe: Garment[], limit = 30) =>
-  new SuggestOutfits({ getAll: async () => wardrobe } as unknown as GarmentRepository).execute(limit);
+const NOW = new Date('2026-12-31T12:00:00Z');
+const suggest = (wardrobe: Garment[], limit = 30, history: OutfitFeedback[] = []) => {
+  const feedback: OutfitFeedbackRepository = { add: async () => undefined, remove: async () => undefined, listRecent: async () => history };
+  return new SuggestOutfits({ getAll: async () => wardrobe } as unknown as GarmentRepository, feedback, () => NOW).execute(limit);
+};
 const idsOf = (outfit: Outfit) => outfit.garments.map(({ id }) => id);
 const countOf = (items: string[], id: string) => items.filter((item) => item === id).length;
 
@@ -124,32 +109,60 @@ describe('el color que se repite arriba y en los pies', () => {
   });
 });
 
-describe('6 remeras, 2 bermudas y 6 zapatillas', () => {
-  const tops = [
-    roja,
-    verde,
-    remera('blanca', 'Remera blanca', ['Blanco']),
-    remera('negra', 'Remera negra', ['Negro', 'Blanco']),
-    remera('gris', 'Remera gris', ['Gris']),
-    remera('azul', 'Remera azul', ['Azul', 'Blanco']),
-  ];
-  const shoesWith = (color: 'Menta' | 'Turquesa') => [
-    rojas,
-    negras,
-    blancas,
-    verdeAgua(color),
-    zapatillas('z-azules', 'Zapatillas azules', ['Azul', 'Blanco']),
-    zapatillas('z-beige', 'Zapatillas beige', ['Beige']),
-  ];
-  const wardrobes = (['Menta', 'Turquesa'] as const).flatMap((color) => {
-    const wardrobe = [...tops, bermudaDeJean, bermudaNegra, ...shoesWith(color)];
-    return [
-      { name: `verde agua ${color}, prendas viejas`, wardrobe },
-      { name: `verde agua ${color}, con zonas`, wardrobe: wardrobe.map((item) => conZona(item, 'detalle')) },
-    ];
+describe('el match cuenta el color que se repite', () => {
+  /** El match de estas prendas sin contar el color repetido. */
+  const sinContarlo = (...look: [Garment, Garment, Garment]) => finalMatch(colorMatch(look), evaluateOutfitCoherence(...look).score);
+  const match = (...look: [Garment, Garment, Garment]) => rateOutfit(...look).matchPercent;
+
+  it('sube la mitad de lo que le falta para 100, y un punto más si se repite un detalle', () => {
+    expect(repeatedColorMatch(94, false)).toBe(97);
+    expect(repeatedColorMatch(95, false)).toBe(97);
+    expect(repeatedColorMatch(94, true)).toBe(98);
+    expect([99, 100].map((sinContar) => repeatedColorMatch(sinContar, true))).toEqual([100, 100]); // nunca pasa de 100
   });
 
-  it.each(wardrobes)('salen los 6 calzados y ninguno pasa de un tercio ($name)', async ({ wardrobe }) => {
+  it('remera roja con letras blancas + bermuda de jean clara: 97 con zapatillas rojas lisas y 98 con las rojas y blancas', () => {
+    const lisas = zapatillas('z-lisas', 'Zapatillas rojas', ['Rojo']);
+    expect([sinContarlo(roja, bermudaDeJean, lisas), match(roja, bermudaDeJean, lisas)]).toEqual([94, 97]);
+    expect([sinContarlo(roja, bermudaDeJean, rojas), match(roja, bermudaDeJean, rojas)]).toEqual([94, 98]);
+  });
+
+  it('un calzado que no repite el color no sube', () => {
+    for (const shoe of [negras, blancas]) expect(match(roja, bermudaDeJean, shoe)).toBe(sinContarlo(roja, bermudaDeJean, shoe));
+  });
+
+  it('con un color fuera de la regla no llega a 90, aunque se repita el rojo', () => {
+    const amarillo = { ...colorNamed('Amarillo')!, zona: 'grande' as const };
+    const conFranja = { ...bermudaNegra, name: 'Bermuda negra con franja amarilla', secondaryColors: [amarillo] };
+    const rating = rateOutfit(roja, conFranja, rojas);
+    expect(rating).toMatchObject({ conflict: null, palette: { offRule: true } });
+    expect(repeatedColorMatch(sinContarlo(roja, conFranja, rojas), true)).toBeGreaterThan(OFF_RULE_MAX_MATCH);
+    expect(rating.matchPercent).toBe(OFF_RULE_MAX_MATCH);
+  });
+
+  it('chomba roja + pantalón sastrero + zapatillas de running rojas: no le van, no sube', () => {
+    const clasico = { classic: true, formalidad: 'clasico', corte: 'regular' } as const;
+    const chomba = garment('chomba', 'Chomba roja', 'arriba', ['Rojo'], clasico);
+    const sastrero = garment('sastrero', 'Pantalón sastrero', 'abajo', ['Gris'], { ...clasico, corte: 'straight' });
+    const running = garment('running', 'Zapatillas de running rojas', 'calzado', ['Rojo'], { calzadoTipo: 'gruesa', formalidad: 'deportivo' });
+    expect(rateOutfit(chomba, sastrero, running)).toMatchObject({ conflict: null, palette: { repeated: { name: 'Rojo' } } });
+    expect(match(chomba, sastrero, running)).toBe(sinContarlo(chomba, sastrero, running));
+    expect(match(chomba, sastrero, rojas)).toBeGreaterThan(sinContarlo(chomba, sastrero, rojas)); // unas comunes, sí
+  });
+
+  it('campera tech roja + pantalón sastrero + zapatillas rojas: chocan, no sube', () => {
+    const campera = garment('campera', 'Campera tech roja', 'arriba', ['Rojo'], { corte: 'ajustado', formalidad: 'deportivo' });
+    const sastrero = garment('sastrero', 'Pantalón sastrero', 'abajo', ['Gris'], { corte: 'straight', classic: true, formalidad: 'clasico' });
+    const rating = rateOutfit(campera, sastrero, rojas);
+    expect(rating.conflict).not.toBeNull();
+    expect(rating.palette.repeated).not.toBeNull();
+    expect(rating.matchPercent).toBe(sinContarlo(campera, sastrero, rojas));
+    expect(rating.matchPercent).toBeLessThanOrEqual(50);
+  });
+});
+
+describe('6 remeras, 2 bermudas y 6 zapatillas', () => {
+  it.each(placares)('salen los 6 calzados y ninguno pasa de un tercio ($name)', async ({ wardrobe }) => {
     for (const limit of [30, 18, 12, 6]) {
       const outfits = await suggest(wardrobe, limit);
       expect(outfits).toHaveLength(limit);
@@ -157,23 +170,91 @@ describe('6 remeras, 2 bermudas y 6 zapatillas', () => {
       const shoes = looks.map(([, , shoe]) => shoe);
       const pairs = looks.map(([top, bottom]) => `${top}+${bottom}`);
 
-      // Las seis primeras: cada remera y cada calzado una vez, antes de repetir.
-      expect(new Set(looks.slice(0, 6).map(([top]) => top)).size).toBe(6);
-      expect(new Set(shoes.slice(0, 6)).size).toBe(6);
+      expect(new Set(looks.map(([top]) => top)).size).toBe(6);
+      expect(new Set(shoes).size).toBe(6);
       for (const shoe of shoes) expect(countOf(shoes, shoe)).toBeLessThanOrEqual(limit / 3);
       for (const pair of pairs) expect(countOf(pairs, pair)).toBeLessThanOrEqual(MAX_IDEAS_PER_PAIR);
-      for (let i = 1; i < looks.length; i++) {
-        expect(shoes[i]).not.toBe(shoes[i - 1]);
-        expect(pairs[i]).not.toBe(pairs[i - 1]);
-        if (i < DIVERSITY_RUN) continue;
-        for (const slot of [0, 1]) expect(new Set(looks.slice(i - DIVERSITY_RUN, i + 1).map((ids) => ids[slot])).size).toBeGreaterThan(1);
-      }
       if (limit >= 12) expect(new Set(pairs).size).toBe(12); // 6 remeras × 2 bermudas
     }
   });
 
-  it('empieza por las tres que repiten el color, y la verde sale', async () => {
-    const outfits = await suggest([...tops, bermudaDeJean, bermudaNegra, ...shoesWith('Menta')]);
-    expect(outfits.slice(0, 3).map(({ title }) => title)).toEqual(['Rojo de arriba a abajo', 'Verde de arriba a abajo', 'Azul de arriba a abajo']);
+  it('a igual match se acomodan: queda pegado el mínimo de remeras y de zapatillas', async () => {
+    const pegadas = await Promise.all(
+      placares.map(async ({ wardrobe }) => {
+        const looks = (await suggest(wardrobe)).map(idsOf);
+        return [0, 2].reduce((total, zona) => total + looks.filter((ids, i) => i > 0 && ids[zona] === looks[i - 1][zona]).length, 0);
+      }),
+    );
+    // Solo por match, sin acomodar las que empatan, serían 9 (Menta) y 7 (Turquesa).
+    expect(pegadas).toEqual([5, 5, 4, 4]);
+  });
+
+  it('las que repiten el color tienen el match más alto del mazo, y la verde sale', async () => {
+    const outfits = await suggest(placares[0].wardrobe);
+    const repiten = outfits.filter(({ title }) => title.endsWith('de arriba a abajo'));
+    expect(new Set(repiten.map(({ title }) => title))).toEqual(new Set(['Rojo de arriba a abajo', 'Verde de arriba a abajo', 'Azul de arriba a abajo']));
+    for (const { matchPercent } of repiten) expect(matchPercent).toBe(outfits[0].matchPercent);
+    expect(outfits[0].title).toBe('Rojo de arriba a abajo');
+  });
+
+  it('remera roja + bermuda de jean clara: las zapatillas rojas van antes que las negras', async () => {
+    for (const { wardrobe } of placares) {
+      const looks = (await suggest(wardrobe)).map((outfit) => idsOf(outfit).join('+'));
+      expect(looks).toEqual(expect.arrayContaining(['roja+jean+z-rojas', 'roja+jean+z-negras']));
+      expect(looks.indexOf('roja+jean+z-rojas')).toBeLessThan(looks.indexOf('roja+jean+z-negras'));
+    }
+  });
+});
+
+describe('el mazo va de mayor a menor match', () => {
+  const random = azar(20261231);
+  const una = <T>(items: readonly T[]) => items[Math.floor(random() * items.length)];
+  const varias = (max: number, crear: (i: number) => Garment) => Array.from({ length: 1 + Math.floor(random() * max) }, (_, i) => crear(i));
+  const colores = () => Array.from({ length: 1 + Math.floor(random() * 2) }, () => una(GARMENT_COLORS).name);
+  const alAzar = Array.from({ length: 60 }, () => [
+    ...varias(7, (i) => garment(`r${i}`, `Remera ${i}`, 'arriba', colores(), { corte: una(['regular', 'oversize', 'ajustado']) })),
+    ...varias(4, (i) => garment(`p${i}`, `Pantalón ${i}`, 'abajo', colores(), { corte: una(['straight', 'baggy', 'skinny']) })),
+    ...varias(6, (i) => garment(`z${i}`, `Zapatillas ${i}`, 'calzado', colores(), { calzadoTipo: una(['baja', 'gruesa', 'botita']) })),
+  ]);
+
+  /** Swipes al azar sobre las ideas de ese placard, de hace 15 a 45 días. */
+  const historial = (outfits: readonly Outfit[]) =>
+    outfits
+      .filter(() => random() < 0.5)
+      .map((outfit, i) => feedbackFromOutfit(outfit, una(['like', 'dislike']), `swipe-${i}`, new Date(NOW.getTime() - (15 + random() * 30) * 86_400_000)));
+
+  /** Nunca sube al avanzar y, a igual match, tampoco sube lo aprendido. */
+  const revisar = (outfits: readonly Outfit[], history: readonly OutfitFeedback[]) => {
+    const preferences = buildPreferences(history, NOW);
+    for (let i = 1; i < outfits.length; i++) {
+      const [antes, ahora] = [outfits[i - 1], outfits[i]];
+      expect(ahora.matchPercent).toBeLessThanOrEqual(antes.matchPercent);
+      if (ahora.matchPercent < antes.matchPercent) continue;
+      expect(learnedPoints(preferences, ahora.garments)).toBeLessThanOrEqual(learnedPoints(preferences, antes.garments) + 1e-9);
+    }
+  };
+
+  it.each(placares)('con las 14 prendas, con historial y sin él ($name)', async ({ wardrobe }) => {
+    const history = historial(await suggest(wardrobe));
+    expect(history.length).toBeGreaterThan(5);
+    for (const limit of [30, 18, 12, 6]) {
+      for (const swipes of [[], history]) {
+        const outfits = await suggest(wardrobe, limit, swipes);
+        expect(outfits).toHaveLength(limit);
+        revisar(outfits, swipes);
+      }
+    }
+  });
+
+  it('con placares al azar', async () => {
+    let ideas = 0;
+    for (const wardrobe of alAzar) {
+      const outfits = await suggest(wardrobe);
+      const history = historial(outfits);
+      revisar(outfits, []);
+      revisar(await suggest(wardrobe, 30, history), history);
+      ideas += outfits.length;
+    }
+    expect(ideas).toBeGreaterThan(300);
   });
 });

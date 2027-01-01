@@ -2,12 +2,26 @@ import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { container } from '../../core/di/container';
 import { esIdDeWikidata } from '../../domain/entities/Referente';
+import type { FotoCandidata } from '../../domain/entities/VersionReferente';
 import type { MotivoReferentes } from '../../domain/repositories/ReferenteCatalogRepository';
 import { esSeleccionValida } from '../../domain/services/versionReferente';
 import { useAuth } from '../auth/AuthProvider';
-import type { VersionDeLook } from '../referentes/lugaresDeLooks';
+import type { Medidas, VersionDeLook } from '../referentes/lugaresDeLooks';
 import { avisoDeArmar, avisoDeBuscarMas, avisoDeVolver, motivoDe, YA_HAY_SEIS } from '../referentes/mensajes';
-import { cargo, cayo, direccionesElegidas, empezar, estaLlena, nuevas, porComprobar, SIN_FOTOS, sumar, tocar } from '../referentes/seleccionDeFotos';
+import {
+  cargaronLasElegidas,
+  cargo,
+  cayo,
+  direccionesElegidas,
+  empezar,
+  estaLlena,
+  nuevas,
+  puestas,
+  SIN_FOTOS,
+  sumar,
+  tardo,
+  tocar,
+} from '../referentes/seleccionDeFotos';
 import { useVersionPersonal, versionesSnapshot } from '../state/versionesReferente';
 
 /**
@@ -32,7 +46,7 @@ export function useElegirFotos(id: string, avisar: (texto: string) => void, alTe
   const [seleccion, setSeleccion] = useState(SIN_FOTOS);
   const [puedeBuscarMas, setPuedeBuscarMas] = useState(false);
   const [buscandoMas, setBuscandoMas] = useState(false);
-  const [sumadas, setSumadas] = useState(0); // cuántas trajo "Buscar más fotos"
+  const [sumadas, setSumadas] = useState<readonly FotoCandidata[]>([]); // las que trajo "Buscar más fotos"
   const [tarea, setTarea] = useState<'armando' | 'volviendo' | null>(null);
   const mandado = useRef(false); // dos toques seguidos mandan una sola vez
 
@@ -68,8 +82,12 @@ export function useElegirFotos(id: string, avisar: (texto: string) => void, alTe
     },
     [llena, avisar],
   );
-  const alCargar = useCallback((foto: string, version: VersionDeLook) => setSeleccion((actual) => cargo(actual, foto, version)), []);
+  const alCargar = useCallback(
+    (foto: string, version: VersionDeLook, imagen: Medidas) => setSeleccion((actual) => cargo(actual, foto, version, imagen)),
+    [],
+  );
   const alCaer = useCallback((foto: string, version: VersionDeLook) => setSeleccion((actual) => cayo(actual, foto, version)), []);
+  const alTardar = useCallback((foto: string) => setSeleccion((actual) => tardo(actual, foto)), []);
 
   const reintentar = () => setPedido({ marcadas: null });
 
@@ -77,11 +95,11 @@ export function useElegirFotos(id: string, avisar: (texto: string) => void, alTe
     setBuscandoMas(true);
     try {
       const candidatas = await container.getCandidatasReferente.buscarMas(id);
-      const llegaron = nuevas(seleccion, candidatas.fotos).length;
+      const llegaron = nuevas(seleccion, candidatas.fotos);
       setSeleccion((actual) => sumar(actual, candidatas.fotos));
       setPuedeBuscarMas(candidatas.puedeBuscarMas);
       setSumadas(llegaron);
-      if (llegaron === 0) avisar(avisoDeBuscarMas(null));
+      if (llegaron.length === 0) avisar(avisoDeBuscarMas(null));
     } catch (error) {
       avisar(avisoDeBuscarMas(motivoDe(error)));
     }
@@ -124,13 +142,14 @@ export function useElegirFotos(id: string, avisar: (texto: string) => void, alTe
     alTocar,
     alCargar,
     alCaer,
+    alTardar,
     reintentar,
     puedeBuscarMas,
     buscandoMas,
-    sumadas,
+    hayMas: puestas(seleccion).some(({ foto }) => sumadas.includes(foto)), // de las sumadas, alguna ya está en la grilla
     buscarMas,
     // Las que venían marcadas primero tienen que cargar: si no, en "Looks" aparecerían menos de las elegidas.
-    sePuedeArmar: !cargando && motivo === null && esSeleccionValida(seleccion.elegidas) && !porComprobar(seleccion),
+    sePuedeArmar: !cargando && motivo === null && esSeleccionValida(seleccion.elegidas) && cargaronLasElegidas(seleccion),
     armar,
     hayVersion: Boolean(personal.version) || tarea === 'volviendo',
     volverALaOriginal,

@@ -80,6 +80,21 @@ export class CompletarDatosDePrendas {
     return vuelta;
   }
 
+  /**
+   * Una foto espejada o girada es otro archivo con la misma prenda: lo que ya se miró en la `anterior` sin distinguirlo no se vuelve a
+   * preguntar. Nunca falla: a lo sumo se mira otra vez.
+   */
+  async fotoOrientada({ id, photoRef }: Pick<Garment, 'id' | 'photoRef'>, anterior: string): Promise<void> {
+    try {
+      const [sinDetalle, sinZonas] = await Promise.all([this.sinDetalle.getAll(), this.sinZonas.getAll()]);
+      if (photoRef !== null && sinDetalle.get(id) === anterior) await this.sinDetalle.agregar(id, photoRef);
+      const huella = sinZonas.get(id);
+      if (huella?.startsWith(`${anterior}|`)) await this.sinZonas.agregar(id, `${photoRef}${huella.slice(anterior.length)}`);
+    } catch {
+      // sin poder leer o escribir en el teléfono, esa foto queda pendiente
+    }
+  }
+
   private async recorrer(sigue: () => boolean, onAvance: (avance: AvanceDeCompletar) => void): Promise<ResultadoDeCompletar> {
     let completadas = 0;
     let faltan = this.ultimas;

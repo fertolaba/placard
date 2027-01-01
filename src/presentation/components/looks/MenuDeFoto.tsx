@@ -3,6 +3,7 @@ import { useRef, type ComponentProps } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { PHOTO_VIEWER_BACKGROUND } from '../../../core/theme/palettes';
+import { useTapaAvisos } from '../../state/avisosDeTodaLaApp';
 import { makeStyles } from '../../theme/makeStyles';
 import { useTheme } from '../../theme/ThemeProvider';
 
@@ -19,15 +20,17 @@ interface Props {
   visible: boolean;
   arriba: number; // desde dónde baja: justo debajo de los tres puntos
   opciones: readonly OpcionDeMenu[];
+  etiqueta?: string; // qué menú es, para el lector de pantalla
   onCerrar: () => void;
 }
 
-/** El menú de los tres puntos de una foto. Se cierra al elegir, al tocar afuera o con el gesto de escape de VoiceOver. */
-export function MenuDeFoto({ visible, arriba, opciones, onCerrar }: Props) {
+/** El menú de los tres puntos de una foto o de una prenda. Se cierra al elegir, al tocar afuera o con el gesto de escape de VoiceOver. */
+export function MenuDeFoto({ visible, arriba, opciones, etiqueta = 'Opciones de la foto', onCerrar }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
   const reducedMotion = useReducedMotion();
   const elegida = useRef<OpcionDeMenu | null>(null);
+  useTapaAvisos(visible);
 
   const hacerlo = () => {
     const opcion = elegida.current;
@@ -49,7 +52,7 @@ export function MenuDeFoto({ visible, arriba, opciones, onCerrar }: Props) {
       statusBarTranslucent
       onRequestClose={onCerrar}
       onDismiss={Platform.OS === 'ios' ? hacerlo : undefined}
-      aria-label="Opciones de la foto"
+      aria-label={etiqueta}
     >
       <View style={[StyleSheet.absoluteFill, styles.velo]} />
       <Pressable style={StyleSheet.absoluteFill} onPress={onCerrar} accessibilityRole="button" accessibilityLabel="Cerrar el menú" />

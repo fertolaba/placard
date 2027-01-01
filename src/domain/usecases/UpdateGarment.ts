@@ -1,9 +1,10 @@
 import type { Formalidad } from '../entities/Formality';
 import type { CalzadoTipo, ColorSecundario, DetalleDePrenda, Estampado, Garment, GarmentCategory, Material, Subtipo } from '../entities/Garment';
 import type { Season } from '../entities/Season';
-import type { GarmentRepository } from '../repositories/GarmentRepository';
+import type { GarmentChanges, GarmentRepository } from '../repositories/GarmentRepository';
 import { conZonas, normalizeGarmentData, zonasDe } from '../services/garmentRules';
 import type { PhotoStorage } from '../services/PhotoStorage';
+import { reemplazarFoto } from './reemplazarFoto';
 
 export interface GarmentEdit {
   id: string;
@@ -22,7 +23,9 @@ export interface GarmentEdit {
   material?: Material; // sin valor = no se sabe
   detalleAlAbrir: DetalleDePrenda; // el subtipo y el material que tenía la ficha al abrirse
   corte?: string; // sin corte = se borra el que tenía
+  nombreAlAbrir?: string; // el que tenía la ficha al abrirse; sin valor, se guarda `name` siempre
   newPhotoUri: string | null; // null = dejar la foto que ya tiene
+  espejada?: boolean; // la foto nueva quedó al revés de como se sacó
 }
 
 export class UpdateGarment {
@@ -31,28 +34,23 @@ export class UpdateGarment {
     private readonly photos: PhotoStorage,
   ) {}
 
-  async execute(edit: GarmentEdit): Promise<Garment> {
-    const current = await this.repository.getById(edit.id);
+  async execute({ newPhotoUri, espejada, ...edit }: GarmentEdit): Promise<Garment> {
+    const { id } = edit;
+    if (newPhotoUri !== null) {
+      const ponerla = (photoRef: string, current: Garment) => this.repository.update(id, { ...this.datos(edit, current), photoRef });
+      return reemplazarFoto(id, { uri: newPhotoUri, espejada: espejada === true }, ponerla, this.repository, this.photos);
+    }
+    const current = await this.repository.getById(id);
     if (!current) throw new Error('La prenda ya no existe.');
+    return this.repository.update(id, this.datos(edit, current)); // sin la foto: "Acomodar mi calzado" la puede estar cambiando
+  }
 
-    const { id, newPhotoUri, detalleAlAbrir, ...fields } = edit;
+  private datos({ id: _id, detalleAlAbrir, nombreAlAbrir, ...fields }: Omit<GarmentEdit, 'newPhotoUri' | 'espejada'>, current: Garment): Omit<GarmentChanges, 'photoRef'> {
     // "Completar datos de mis prendas" puede haberlos cargado con la ficha abierta: los que la persona no cambió quedan como están en la base.
     const subtipo = fields.subtipo === detalleAlAbrir.subtipo ? current.subtipo : fields.subtipo;
     const material = fields.material === detalleAlAbrir.material ? current.material : fields.material;
     const secondaryColors = conZonas(fields.secondaryColors, zonasDe(current.secondaryColors)); // la zona no se edita: un color que sigue estando conserva la suya
-    const data = normalizeGarmentData({ ...fields, subtipo, material, secondaryColors, photoRef: current.photoRef });
-    if (newPhotoUri === null) return this.repository.update(id, data);
-
-    const newRef = await this.photos.save(newPhotoUri);
-    try {
-      const updated = await this.repository.update(id, { ...data, photoRef: newRef });
-      if (current.photoRef !== null && current.photoRef !== newRef) {
-        await this.photos.remove(current.photoRef).catch(() => undefined); // la foto vieja ya no se usa
-      }
-      return updated;
-    } catch (error) {
-      await this.photos.remove(newRef).catch(() => undefined); // no dejar la foto nueva huérfana
-      throw error;
-    }
+    const { name, ...datos } = normalizeGarmentData({ ...fields, subtipo, material, secondaryColors });
+    return fields.name === nombreAlAbrir ? datos : { ...datos, name }; // el que no cambió no se escribe: lo puede estar poniendo ReconocerCalzado
   }
 }

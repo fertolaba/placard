@@ -3,6 +3,7 @@ import { hexToRgb, rgbToLab } from './colorDetection';
 import { hexToHsl, scoreOutfit, type Hsl, type LookColor } from './colorHarmony';
 import { accentGroups, isFashionNeutral, isNeutralIn, paletteColors, repeatedColor, type RepeatedColor } from './outfitPalette';
 import type { GarmentColor } from './garmentColors';
+import { empiezaPorLoQueEs, vaConTus } from './nombreEnFrase';
 
 /** Las reglas de teoría del color que explican la combinación de los colores dominantes (la "regla de paleta"). */
 export const COLOR_RULES = ['neutros', 'acento', 'monocromo', 'analogos', 'complementarios', 'triada', 'contraste'] as const;
@@ -55,11 +56,9 @@ interface Dominant {
 
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
-/** Plural si la primera palabra termina en s ("Zapatillas verde agua") o, en un calzado, la última ("Jordan rojas"). */
-const isPlural = ({ name, category }: Garment) => /^\S*s(\s|$)/i.test(name.trim()) || (category === 'calzado' && /s$/i.test(name.trim()));
-
-/** "tu remera", "tus zapatillas". */
-const yours = (garment: Garment) => `${isPlural(garment) ? 'tus' : 'tu'} ${lower(garment.name.trim())}`;
+/** "tu remera", "tus zapatillas", "tus Nike SB Dunk Low". */
+const yours = (garment: Garment) =>
+  `${vaConTus(garment) ? 'tus' : 'tu'} ${empiezaPorLoQueEs(garment) ? lower(garment.name.trim()) : garment.name.trim()}`;
 
 /** "rojo", "rojo y azul", "rojo, azul y blanco" (sin repetir nombres). */
 function listNames(names: string[]): string {
@@ -193,7 +192,7 @@ function repeatedText({ top, shoe }: RepeatedColor, colorful: Dominant[], neutra
   const isBottom = ({ garment }: Dominant) => CATEGORY_ZONE[garment.category] === 'piernas';
   const [neutral, vivid] = [neutrals.find(isBottom), colorful.find(isBottom)];
   const middle = neutral
-    ? ` En el medio, ${yours(neutral.garment)} no ${isPlural(neutral.garment) ? 'compiten' : 'compite'}.`
+    ? ` En el medio, ${yours(neutral.garment)} no ${vaConTus(neutral.garment) ? 'compiten' : 'compite'}.`
     : vivid
       ? ` En el medio va el ${lower(vivid.name)} de ${yours(vivid.garment)}.`
       : '';

@@ -3,7 +3,10 @@ import { STYLE_REFERENCES } from '../../domain/services/styleCatalog';
 import { GetStyleMatches } from '../../domain/usecases/GetStyleMatches';
 import type { GarmentRepository } from '../../domain/repositories/GarmentRepository';
 import { colorMatch } from '../../domain/services/outfitExplanation';
+import { buildPreferences, feedbackFromOutfit, learnedPoints, likesDePropios, NO_PREFERENCES } from '../../domain/services/outfitPreferences';
 import { homeStyle } from '../../domain/services/styleAffinity';
+import { azar, placares } from '../../domain/testing/catorcePrendas';
+import { SuggestOutfits } from '../../domain/usecases/SuggestOutfits';
 import { buildStyleVariants, styleCoverage, zoneGarments } from './styleVariants';
 
 function garment(id: string, category: GarmentCategory, colorHex: string, sporty = false, extra: Partial<Garment> = {}): Garment {
@@ -133,7 +136,7 @@ describe('prenda principal', () => {
 });
 
 describe('buildStyleVariants', () => {
-  it('pone primero las prendas más protagonistas del estilo y deja las incompletas al final', () => {
+  it('a igual match van primero las prendas más protagonistas, y sin calzado están todas incompletas', () => {
     const remera = garment('remera', 'arriba', '#26262B', false, { corte: 'oversize' });
     const top = garment('top', 'top', '#E59BC4');
     const jean = garment('jean', 'abajo', '#5B7AA0', false, { corte: 'baggy' });
@@ -146,10 +149,49 @@ describe('buildStyleVariants', () => {
     expect(withGap[0].id).toBe('remera-jean');
   });
 
-  it('a igual protagonismo, ordena por match', () => {
-    const variants = buildStyleVariants(styleCoverage(streetwear, [WARDROBE[0], WARDROBE[4], WARDROBE[5], WARDROBE[7]]));
-    const scores = variants.map((variant) => variant.matchPercent);
-    expect(scores).toEqual([...scores].sort((a, b) => b - a));
+  it('remera oversize + jean baggy, las principales de Streetwear: si entra una sola es esa, aunque otra tenga más match y vaya antes', () => {
+    const coverage = styleCoverage(streetwear, [
+      garment('oversize', 'arriba', '#3E7B4F', false, { corte: 'oversize' }),
+      garment('negra', 'arriba', '#26262B', false, { corte: 'regular' }),
+      garment('baggy', 'abajo', '#5B7AA0', false, { corte: 'baggy' }),
+      WARDROBE[7],
+    ]);
+    const variants = buildStyleVariants(coverage);
+    expect(variants.map(({ id }) => id)).toEqual(['negra-baggy-zapas-claras', 'oversize-baggy-zapas-claras']);
+    expect(variants[0].matchPercent).toBeGreaterThan(variants[1].matchPercent);
+    expect(buildStyleVariants(coverage, NO_PREFERENCES, 1).map(({ id }) => id)).toEqual(['oversize-baggy-zapas-claras']);
+  });
+
+  it('a igual match va primero lo que más le gusta a la persona, con la misma cuenta que el mazo, y entran las mismas', () => {
+    const [negra, gemela] = [WARDROBE[0], { ...WARDROBE[0], id: 'gemela' }];
+    const coverage = styleCoverage(streetwear, [negra, gemela, WARDROBE[4], WARDROBE[7]]);
+    const antes = buildStyleVariants(coverage);
+    expect(new Set(antes.map(({ matchPercent }) => matchPercent)).size).toBe(1);
+    // Descarta la primera con otras zapatillas: baja ese par de remera y jean.
+    const { top, bottom } = antes[0];
+    const swipe = {
+      id: 'swipe',
+      outfitKey: 'otra',
+      garmentIds: [top!.id, bottom!.id],
+      paletteRule: null,
+      sharedStyleId: null,
+      value: 'dislike' as const,
+      createdAt: new Date(0),
+    };
+    const despues = buildStyleVariants(coverage, buildPreferences([swipe], new Date(0)));
+    expect(despues.map(({ id }) => id)).toEqual(antes.map(({ id }) => id).reverse());
+  });
+
+  it('dos remeras negras iguales + jean + tres zapatillas claras, todo empatado: no quedan pegadas ni la remera ni las zapatillas', () => {
+    const remeras = [WARDROBE[0], { ...WARDROBE[0], id: 'gemela' }];
+    const zapas = ['a', 'b', 'c'].map((id) => ({ ...WARDROBE[7], id }));
+    const variants = buildStyleVariants(styleCoverage(streetwear, [...remeras, WARDROBE[4], ...zapas]));
+    expect(variants).toHaveLength(6);
+    expect(new Set(variants.map(({ matchPercent }) => matchPercent)).size).toBe(1);
+    for (let i = 1; i < variants.length; i++) {
+      expect(variants[i].top?.id).not.toBe(variants[i - 1].top?.id);
+      expect(variants[i].shoe?.id).not.toBe(variants[i - 1].shoe?.id);
+    }
   });
 
   it('camiseta azul + jean en Blokecore: el match usa el puntaje de color del mazo, así que las zapatillas azules van antes que las negras', () => {
@@ -175,5 +217,36 @@ describe('buildStyleVariants', () => {
     const coverage = styleCoverage(streetwear, many);
     expect(coverage.combinations).toBe(64000);
     expect(buildStyleVariants(coverage)).toHaveLength(60);
+  });
+});
+
+describe('"Por estilo" va de mayor a menor match', () => {
+  const NOW = new Date('2026-12-31T12:00:00Z');
+  const random = azar(20261231);
+
+  it.each(placares)('en cada estilo, con historial y sin él ($name)', async ({ wardrobe }) => {
+    const mazo = await new SuggestOutfits({ getAll: async () => wardrobe } as unknown as GarmentRepository).execute(30);
+    const swipes = mazo.flatMap((outfit, i) =>
+      random() < 0.5 ? feedbackFromOutfit(outfit, random() < 0.5 ? 'like' : 'dislike', `swipe-${i}`, new Date(NOW.getTime() - i * 86_400_000)) : [],
+    );
+    const propio = { id: 'propio', garmentIds: mazo[3].garments.map(({ id }) => id), styleId: null, propioDesde: NOW.toISOString() };
+    const learned = buildPreferences(swipes, NOW, likesDePropios([propio], wardrobe));
+
+    let compared = 0;
+    for (const reference of STYLE_REFERENCES) {
+      const coverage = styleCoverage(reference, wardrobe);
+      const sinHistorial = buildStyleVariants(coverage);
+      for (const preferences of [NO_PREFERENCES, learned]) {
+        const variants = buildStyleVariants(coverage, preferences);
+        expect(new Set(variants.map(({ id }) => id))).toEqual(new Set(sinHistorial.map(({ id }) => id))); // lo aprendido no cambia cuáles entran
+        const puntos = variants.map((variant) => learnedPoints(preferences, [variant.top, variant.bottom, variant.shoe].filter((item) => item !== null)));
+        for (let i = 1; i < variants.length; i++) {
+          expect(variants[i].matchPercent).toBeLessThanOrEqual(variants[i - 1].matchPercent);
+          if (variants[i].matchPercent === variants[i - 1].matchPercent) expect(puntos[i]).toBeLessThanOrEqual(puntos[i - 1] + 1e-9);
+          compared++;
+        }
+      }
+    }
+    expect(compared).toBeGreaterThan(50);
   });
 });

@@ -8,6 +8,7 @@ import {
   DRAFT_FIELDS,
   draftFrom,
   EMPTY_DRAFT,
+  missingFields,
   sameFields,
   shownFields,
   shownFormalidad,
@@ -16,6 +17,15 @@ import {
   type GarmentFormInitial,
 } from './garmentDraft';
 import { estampadoTextsOf, joinList, sheetValue, type SheetId } from './garmentSummary';
+import {
+  acomodarSola,
+  COMO_ESTABA,
+  deshacerVuelta,
+  empezarDeNuevo,
+  espejarAMano,
+  girarAMano,
+  type OrientacionDeLaFoto,
+} from './orientacionDeLaFoto';
 
 /** Qué datos edita cada hoja. Entre las cuatro, más el nombre, están todos los de la ficha. */
 export const SHEET_FIELDS: Record<SheetId, readonly DraftField[]> = {
@@ -33,7 +43,7 @@ export type AnalysisPhase =
   | 'failed';
 
 export interface GarmentFormState {
-  baseline: GarmentDraft; // cómo estaba al abrir, para saber si hay cambios sin guardar
+  baseline: GarmentDraft; // cómo estaba al abrir o la última vez que se guardó, para saber si hay cambios
   draft: GarmentDraft;
   touched: ReadonlySet<DraftField>; // lo que cargó la persona: la IA no lo pisa
   notCropped: boolean; // contestó que no es cropped: no se le vuelve a preguntar ni se le pone
@@ -43,6 +53,7 @@ export interface GarmentFormState {
   filled: readonly DraftField[]; // lo que completó el último análisis
   detection: GarmentTypeDetection | null;
   pixelColor: GarmentColor | null; // el color leído de los píxeles de la foto nueva
+  foto: OrientacionDeLaFoto;
 }
 
 export type GarmentFormAction =
@@ -55,7 +66,14 @@ export type GarmentFormAction =
   | { type: 'startAnalysis'; newPhoto: boolean }
   | { type: 'pixelColor'; color: GarmentColor | null }
   | { type: 'skipAnalysis'; sex: Sex | null }
-  | { type: 'finishAnalysis'; result: DetectionResult; sex: Sex | null; aiAvailable: boolean };
+  // `fotoDecidida`: de antes de abrir la ficha ya se sabe que esta foto no se espeja sola
+  | { type: 'finishAnalysis'; result: DetectionResult; sex: Sex | null; aiAvailable: boolean; fotoDecidida?: boolean }
+  | { type: 'espejar' }
+  | { type: 'girar' }
+  | { type: 'deshacerVuelta' }
+  | { type: 'renombrada'; name: string } // el nombre guardado cambió con la ficha abierta
+  | { type: 'fotoCambiada' } // la de la prenda cambió desde otra pantalla: lo que se le hizo a la de antes no va
+  | { type: 'saved'; initial: GarmentFormInitial }; // se guardó y la ficha sigue abierta
 
 export function createFormState(initial: GarmentFormInitial | undefined): GarmentFormState {
   const draft = initial ? draftFrom(initial) : EMPTY_DRAFT;
@@ -71,6 +89,7 @@ export function createFormState(initial: GarmentFormInitial | undefined): Garmen
     filled: [],
     detection: null,
     pixelColor: null,
+    foto: COMO_ESTABA,
   };
 }
 
@@ -92,6 +111,13 @@ function touchedBySheet(state: GarmentFormState, next: GarmentDraft): ReadonlySe
   const changed = DRAFT_FIELDS.filter((field) => !sameFields(state.draft, next, [field]));
   if (changed.includes('formalidad')) changed.push('classic'); // van juntos: ver chooseFormalidad
   return new Set([...state.touched, ...changed]);
+}
+
+/** El nombre nuevo es el punto de partida, y se ve salvo que la persona ya haya escrito otro. También en la copia de la hoja abierta. */
+function renombrar(state: GarmentFormState, name: string): GarmentFormState {
+  const { baseline, draft, sheet } = state;
+  const conNombre = (copia: GarmentDraft) => (sameFields(copia, baseline, ['name']) ? { ...copia, name } : copia);
+  return { ...state, baseline: { ...baseline, name }, draft: conNombre(draft), sheet: sheet && { ...sheet, draft: conNombre(sheet.draft) } };
 }
 
 const withoutDoubt = (detection: GarmentTypeDetection | null) => detection && { ...detection, croppedEnDuda: false };
@@ -127,20 +153,50 @@ export function garmentFormReducer(state: GarmentFormState, action: GarmentFormA
     case 'startAnalysis': {
       const fresh = { ...state, phase: 'running' as const, problem: null, filled: [] };
       if (!action.newPhoto) return fresh;
-      return { ...fresh, draft: clearUntouched(state.draft, state.touched), detection: null, pixelColor: null };
+      return {
+        ...fresh,
+        draft: clearUntouched(state.draft, state.touched),
+        detection: null,
+        pixelColor: null,
+        foto: empezarDeNuevo(state.foto),
+      };
     }
     case 'pixelColor':
       return { ...state, pixelColor: action.color };
     case 'skipAnalysis':
       return { ...state, phase: 'idle', draft: fillDraft(state, null, action.sex).draft };
     case 'finishAnalysis': {
-      const { result, sex, aiAvailable } = action;
+      const { result, sex, aiAvailable, fotoDecidida = false } = action;
       const detection = result.status === 'ok' ? result.detection : null;
       const problem = analysisProblemOf(result);
       const phase = problem ? 'failed' : detection ? 'completed' : aiAvailable ? 'unrecognized' : 'idle';
-      return { ...state, ...fillDraft(state, detection, sex), phase, problem, detection };
+      const { draft, filled } = fillDraft(state, detection, sex);
+      // Si la persona cargó que es otra prenda, vale eso: no es un calzado para acomodar.
+      const esCalzado = detection?.category === 'calzado' && draft.category === 'calzado';
+      const foto = esCalzado ? acomodarSola(state.foto, detection.punta, fotoDecidida) : state.foto;
+      return { ...state, draft, filled, phase, problem, detection, foto };
     }
+    case 'espejar':
+      return { ...state, foto: espejarAMano(state.foto) };
+    case 'girar':
+      return { ...state, foto: girarAMano(state.foto) };
+    case 'deshacerVuelta':
+      return { ...state, foto: deshacerVuelta(state.foto) };
+    case 'renombrada':
+      return renombrar(state, action.name);
+    case 'fotoCambiada':
+      return { ...state, foto: empezarDeNuevo(state.foto) };
+    case 'saved':
+      // Como recién abierta con lo guardado. Que no es cropped no se guarda en ningún lado: sin esto, se volvería a preguntar.
+      return { ...createFormState(action.initial), notCropped: state.notCropped, foto: empezarDeNuevo(state.foto) };
   }
+}
+
+/** Por qué todavía no se puede guardar; null = se puede. */
+export function saveBlockerOf(draft: GarmentDraft, removingBackground: boolean): string | null {
+  const missing = missingFields(draft);
+  if (missing.length > 0) return `Para guardar falta: ${joinList(missing)}.`;
+  return removingBackground ? 'Esperá a que termine de quitarse el fondo o tocá "Usar la original".' : null;
 }
 
 /** Si hay que preguntar "¿Es cropped?": la foto dejó la duda, nadie eligió el corte ni contestó y la categoría tiene esa opción. */

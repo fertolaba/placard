@@ -1,8 +1,10 @@
 import type { Garment } from '../../domain/entities/Garment';
 import type { SavedOutfit } from '../../domain/entities/SavedOutfit';
+import type { Sex } from '../../domain/entities/Sex';
 import {
   claveDeCombinacion,
   FILAS,
+  filasDeRopa,
   leerCombinacion,
   mezclar,
   SIN_REPETIR,
@@ -12,6 +14,47 @@ import {
 } from '../../domain/services/armarOutfit';
 import type { OutfitPreferences } from '../../domain/services/outfitPreferences';
 import { nombreDeOutfit } from '../../domain/services/outfitsPropios';
+import { textoDeRuta } from '../referentes/fotosDeLaFicha';
+
+/** Una prenda que abre con el candado puesto: viene de "¿Con qué la combino?". */
+export interface PrendaFijada {
+  id: string;
+  /** Los ids del outfit con el que abre. Vacío = una idea de "Mezclar" que la respete. */
+  outfit: readonly string[];
+}
+
+/** Con qué abre "Armá tu outfit": uno nuevo, el propio que se edita o una prenda fijada. */
+export interface PedidoDeArmar {
+  propioId: string | null;
+  fijada: PrendaFijada | null;
+}
+
+/** Los parámetros de /armar-outfit para abrir con esa prenda fijada: con ese outfit ("Cambiar algo") o con una idea ("Armarlo a mano"). */
+export const paramsConFijada = (prendaId: string, outfit: readonly Garment[] = []): { fija: string; prendas?: string } => ({
+  fija: prendaId,
+  ...(outfit.length > 0 ? { prendas: outfit.map(({ id }) => id).join(',') } : {}),
+});
+
+/** Los parámetros de /armar-outfit, como llegan. */
+export function pedidoDeArmar({ id, fija, prendas }: { id?: unknown; fija?: unknown; prendas?: unknown }): PedidoDeArmar {
+  const [propioId, prendaId, lista] = [id, fija, prendas].map(textoDeRuta);
+  if (propioId) return { propioId, fijada: null };
+  return { propioId: null, fijada: prendaId ? { id: prendaId, outfit: lista.split(',').filter((prenda) => prenda !== '') } : null };
+}
+
+/**
+ * Las filas del perfil. Con una prenda fijada, además van ella y las del outfit con el que abre aunque el perfil no ofrezca su
+ * categoría (un top o una pollera en uno masculino): si no, abriría con otras.
+ */
+export function filasParaArmar(garments: readonly Garment[], sex: Sex | null, fijada: PrendaFijada | null): FilasDeRopa {
+  const filas = filasDeRopa(garments, sex);
+  if (!fijada) return filas;
+  const pedidas = new Set([fijada.id, ...fijada.outfit]);
+  const todas = filasDeRopa(garments, null);
+  const van = (deLaFila: readonly Garment[], enLaZona: readonly Garment[]) =>
+    enLaZona.filter((garment) => deLaFila.includes(garment) || pedidas.has(garment.id));
+  return { arriba: van(filas.arriba, todas.arriba), abajo: van(filas.abajo, todas.abajo), calzado: todas.calzado };
+}
 
 /** Qué prenda se ve en cada fila. Por id y no por lugar: el placard se vuelve a leer y los lugares cambian. */
 export interface Eleccion {
@@ -130,22 +173,41 @@ export function empezarNuevo(filas: FilasDeRopa, azar: Azar = {}): Armado {
 }
 
 /**
- * Abre un outfit propio con sus prendas. Si le falta la de arriba o la de abajo (se borró, o ya no está en su fila), arranca con las
- * que quedan y una que vaya con ellas. Si le falta el calzado, queda "Sin calzado".
+ * La combinación de esas prendas. Si falta la de arriba o la de abajo (se borró, o ya no está en su fila), arranca con las que quedan
+ * y una que vaya con ellas. Si falta el calzado, queda "Sin calzado".
  */
-export function empezarDePropio(propio: SavedOutfit, filas: FilasDeRopa, azar: Azar = {}): Armado {
-  const suyas = new Set(propio.garmentIds);
+function conEstasPrendas(ids: readonly string[], filas: FilasDeRopa, azar: Azar): { combinacion: Combinacion; completa: boolean } {
+  const suyas = new Set(ids);
   const arriba = filas.arriba.find(({ id }) => suyas.has(id));
   const abajo = filas.abajo.find(({ id }) => suyas.has(id));
   const calzado = filas.calzado.find((garment) => garment !== null && suyas.has(garment.id)) ?? null;
   const base: Combinacion = { arriba: arriba ?? filas.arriba[0], abajo: abajo ?? filas.abajo[0], calzado };
-  if (!arriba || !abajo) {
-    const quedan: Fila[] = [...(arriba ? ['arriba' as const] : []), ...(abajo ? ['abajo' as const] : []), 'calzado'];
-    return empezarCon(conIdea(base, quedan, filas, azar), propio.title ?? null);
-  }
+  if (arriba && abajo) return { combinacion: base, completa: true };
+  const quedan: Fila[] = [...(arriba ? ['arriba' as const] : []), ...(abajo ? ['abajo' as const] : []), 'calzado'];
+  return { combinacion: conIdea(base, quedan, filas, azar), completa: false };
+}
+
+/** Abre un outfit propio con sus prendas (ver conEstasPrendas). */
+export function empezarDePropio(propio: SavedOutfit, filas: FilasDeRopa, azar: Azar = {}): Armado {
+  const { combinacion, completa } = conEstasPrendas(propio.garmentIds, filas, azar);
   // Con el nombre que le puso la app, nunca lo tocó: si cambia la combinación, el nombre sigue al título.
-  const puestoPorLaApp = propio.title === nombreDeOutfit(leerCombinacion(base).titulo);
-  return empezarCon(base, puestoPorLaApp ? null : (propio.title ?? null));
+  const puestoPorLaApp = completa && propio.title === nombreDeOutfit(leerCombinacion(combinacion).titulo);
+  return empezarCon(combinacion, puestoPorLaApp ? null : (propio.title ?? null));
+}
+
+/**
+ * Abre con esa prenda en su fila y el candado puesto. Con un outfit, el mismo que se estaba viendo; sin él, una idea para las otras
+ * filas, aunque choque. Si la prenda ya no está, abre con lo que queda y sin candado.
+ */
+export function empezarConFijada({ id, outfit }: PrendaFijada, filas: FilasDeRopa, azar: Azar = {}): Armado {
+  const fila = FILAS.find((una) => filas[una].some((garment) => idDe(garment) === id));
+  if (outfit.length > 0) {
+    const { combinacion } = conEstasPrendas([id, ...outfit], filas, azar);
+    return { ...empezarCon(combinacion, null), fijas: fila ? [fila] : [] };
+  }
+  if (!fila) return empezarNuevo(filas, azar);
+  const base = combinacionDe({ arriba: '', abajo: '', calzado: null, [fila]: id }, filas);
+  return { ...empezarCon(conIdea(base, [fila], filas, azar), null), fijas: [fila] };
 }
 
 /** Lo que se ve en el campo "Nombre": lo que escribió la persona, aunque lo esté borrando, o el título. */

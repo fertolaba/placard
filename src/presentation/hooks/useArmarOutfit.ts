@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { container } from '../../core/di/container';
 import type { SavedOutfit } from '../../domain/entities/SavedOutfit';
 import {
-  filasDeRopa,
   leerCombinacion,
   mezclar,
   type Combinacion,
@@ -15,8 +14,10 @@ import { esPropio, guardadoConEstasPrendas } from '../../domain/services/outfits
 import { useAuth } from '../auth/AuthProvider';
 import {
   combinacionDe,
+  empezarConFijada,
   empezarDePropio,
   empezarNuevo,
+  filasParaArmar,
   nombreParaGuardar,
   ponerAlDia,
   prendasDe,
@@ -26,8 +27,9 @@ import {
   seRecuerda,
   type AccionDeArmado,
   type Armado,
+  type PedidoDeArmar,
 } from '../outfits/armado';
-import { escribirBorrador, leerBorrador, olvidarBorrador, useBorradorDeOutfit } from '../state/borradorDeOutfit';
+import { cualBorrador, escribirBorrador, leerBorrador, olvidarBorrador, useBorradorDeOutfit } from '../state/borradorDeOutfit';
 import { guardarOutfitPropio, useSavedOutfits, type ResultadoDeGuardar } from '../state/savedOutfits';
 import { useEsperaLarga } from './useEsperaLarga';
 import { useGarments } from './useGarments';
@@ -46,16 +48,22 @@ interface Listo {
 /** 'no-esta' = el outfit que se quería editar ya no existe. */
 export type PantallaDeArmar = Listo | { fase: 'cargando' | 'falla' | 'no-esta' | 'faltan-prendas' };
 
-/** "Armá tu outfit": uno nuevo, o el propio que se edita. Lo que se va haciendo queda en el borrador de la sesión. */
-export function useArmarOutfit(propioId: string | null) {
+/**
+ * "Armá tu outfit": uno nuevo, el propio que se edita o uno con una prenda fijada. Lo que se va haciendo queda en el borrador de la
+ * sesión. `pedido` tiene que ser siempre el mismo objeto mientras la pantalla está abierta.
+ */
+export function useArmarOutfit({ propioId, fijada }: PedidoDeArmar) {
   const { user } = useAuth();
   const cuenta = user?.id ?? null;
   const sex = user?.sex ?? null;
   const { garments, status, reload } = useGarments('todo');
   const guardados = useSavedOutfits();
-  const borrador = useBorradorDeOutfit(cuenta, propioId);
+  // Con una prenda fijada, cada vez que se entra es uno nuevo y se olvida al salir: no toca el de "+ Armar".
+  const entrada = useId();
+  const cual = cualBorrador({ propioId, fijada }, entrada);
+  const borrador = useBorradorDeOutfit(cuenta, cual);
 
-  const filas = useMemo(() => filasDeRopa(garments, sex), [garments, sex]);
+  const filas = useMemo(() => filasParaArmar(garments, sex, fijada), [garments, sex, fijada]);
   // Si falla una relectura, se sigue con la ropa que ya estaba.
   const hayPlacard = status === 'ready' || garments.length > 0;
   const alcanza = hayPlacard && sePuedeArmar(filas);
@@ -83,17 +91,20 @@ export function useArmarOutfit(propioId: string | null) {
   useEffect(() => {
     if (!empieza) return;
     const azar = { preferencias: preferencias.current };
-    escribirBorrador(cuenta, propioId, propio ? empezarDePropio(propio, filas, azar) : empezarNuevo(filas, azar));
-  }, [empieza, cuenta, propioId, propio, filas]);
+    const inicial = propio ? empezarDePropio(propio, filas, azar) : fijada ? empezarConFijada(fijada, filas, azar) : empezarNuevo(filas, azar);
+    escribirBorrador(cuenta, cual, inicial);
+  }, [empieza, cuenta, cual, propio, fijada, filas]);
 
   // Lo guardado se olvida recién al salir: antes, la pantalla quedaría vacía al irse.
   const guardado = useRef(false);
+  const editando = propioId !== null;
+  const deUnaVez = fijada !== null;
   useEffect(() => {
     guardado.current = false;
     return () => {
-      if (guardado.current || !seRecuerda(leerBorrador(cuenta, propioId), propioId !== null)) olvidarBorrador(cuenta, propioId);
+      if (deUnaVez || guardado.current || !seRecuerda(leerBorrador(cuenta, cual), editando)) olvidarBorrador(cuenta, cual);
     };
-  }, [cuenta, propioId]);
+  }, [cuenta, cual, editando, deUnaVez]);
 
   const armado = useMemo(() => (borrador && alcanza ? ponerAlDia(borrador, filas) : null), [borrador, alcanza, filas]);
   const eleccion = armado?.eleccion ?? null;
@@ -107,10 +118,10 @@ export function useArmarOutfit(propioId: string | null) {
   // Siempre sobre lo último, y no sobre lo que se dibujó: el freno de una fila puede llegar junto con otro toque.
   const actuar = useCallback(
     (accion: AccionDeArmado) => {
-      const actual = leerBorrador(cuenta, propioId);
-      if (actual && alcanza) escribirBorrador(cuenta, propioId, reducirArmado(ponerAlDia(actual, filas), accion, filas));
+      const actual = leerBorrador(cuenta, cual);
+      if (actual && alcanza) escribirBorrador(cuenta, cual, reducirArmado(ponerAlDia(actual, filas), accion, filas));
     },
-    [cuenta, propioId, alcanza, filas],
+    [cuenta, cual, alcanza, filas],
   );
   const elegir = useCallback((fila: Fila, id: string | null) => actuar({ tipo: 'elegir', fila, id }), [actuar]);
   const alternarCandado = useCallback((fila: Fila) => actuar({ tipo: 'candado', fila }), [actuar]);
@@ -119,7 +130,7 @@ export function useArmarOutfit(propioId: string | null) {
   const [mezclas, setMezclas] = useState(0);
   /** false = con lo que está fijo no hay otra combinación. */
   const otraIdea = (): boolean => {
-    const actual = leerBorrador(cuenta, propioId);
+    const actual = leerBorrador(cuenta, cual);
     if (!actual || !alcanza) return false;
     const { eleccion: ahora, fijas, vistas } = ponerAlDia(actual, filas);
     const idea = mezclar({

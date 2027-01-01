@@ -14,7 +14,7 @@ import { SavedOutfitCard } from '../components/saved/SavedOutfitCard';
 import { StateMessage } from '../components/StateMessage';
 import { Toast } from '../components/Toast';
 import { useAviso } from '../hooks/useAviso';
-import { useGarments } from '../hooks/useGarments';
+import { useGuardadosVivos } from '../hooks/useGuardadosVivos';
 import { useOutfitsTheme } from '../outfits/outfitsTheme';
 import {
   matchesSavedFilter,
@@ -23,7 +23,7 @@ import {
   type SavedFilter,
   type SavedOutfitView,
 } from '../outfits/savedOutfitView';
-import { restoreSavedOutfit, toggleSavedOutfit, useSavedOutfits } from '../state/savedOutfits';
+import { restoreSavedOutfit, toggleSavedOutfit } from '../state/savedOutfits';
 
 const MAX_CONTENT_WIDTH = 480;
 const SIDE_PADDING = 20;
@@ -45,13 +45,12 @@ export function SavedOutfitsScreen() {
   const router = useRouter();
   const { width, fontScale } = useWindowDimensions();
   const { tokens, transition, reducedMotion } = useOutfitsTheme();
-  const saved = useSavedOutfits();
-  const { garments, status, reload } = useGarments('todo');
+  const { saved, vivos, total, wardrobe, status, reload } = useGuardadosVivos();
   const [filter, setFilter] = useState<SavedFilter>('todos');
   const [explained, setExplained] = useState<SavedOutfitView | null>(null);
   const { aviso, avisar } = useAviso();
   // Se borra enseguida y "Deshacer" lo repone en su lugar: así Outfits nunca muestra un corazón desactualizado.
-  const [removed, setRemoved] = useState<{ outfit: SavedOutfit; index: number } | null>(null);
+  const [removed, setRemoved] = useState<{ outfit: SavedOutfit; siguientes: readonly string[] } | null>(null);
 
   useEffect(() => {
     if (!removed) return;
@@ -59,19 +58,19 @@ export function SavedOutfitsScreen() {
     return () => clearTimeout(timer);
   }, [removed]);
 
-  const views = useMemo(() => {
-    const wardrobe = new Map(garments.map((garment) => [garment.id, garment]));
-    return saved.flatMap((item) => savedOutfitView(item, wardrobe) ?? []);
-  }, [saved, garments]);
+  const views = useMemo(() => vivos.flatMap((item) => savedOutfitView(item, wardrobe) ?? []), [vivos, wardrobe]);
 
   const counts = useMemo(
-    () => ({
-      todos: views.length,
-      tuyos: views.filter((view) => matchesSavedFilter(view, 'tuyos')).length,
-      color: views.filter((view) => matchesSavedFilter(view, 'color')).length,
-      estilo: views.filter((view) => matchesSavedFilter(view, 'estilo')).length,
-    }),
-    [views],
+    () =>
+      total === null
+        ? null
+        : {
+            todos: total,
+            tuyos: views.filter((view) => matchesSavedFilter(view, 'tuyos')).length,
+            color: views.filter((view) => matchesSavedFilter(view, 'color')).length,
+            estilo: views.filter((view) => matchesSavedFilter(view, 'estilo')).length,
+          },
+    [views, total],
   );
   const visible = useMemo(() => views.filter((view) => matchesSavedFilter(view, filter)), [views, filter]);
 
@@ -83,7 +82,8 @@ export function SavedOutfitsScreen() {
     (view: SavedOutfitView) => {
       animateReflow();
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-      setRemoved({ outfit: view.saved, index: saved.findIndex((item) => item.id === view.saved.id) });
+      const index = saved.findIndex((item) => item.id === view.saved.id);
+      setRemoved({ outfit: view.saved, siguientes: saved.slice(index + 1).map(({ id }) => id) });
       void toggleSavedOutfit(view.saved);
     },
     [saved, animateReflow],
@@ -92,9 +92,11 @@ export function SavedOutfitsScreen() {
   const undo = useCallback(() => {
     if (!removed) return;
     animateReflow();
-    void restoreSavedOutfit(removed.outfit, removed.index);
+    // Delante del que le seguía, y no en el número que tenía: mientras tanto se pudieron haber borrado los que no tienen prendas.
+    const index = saved.findIndex(({ id }) => removed.siguientes.includes(id));
+    void restoreSavedOutfit(removed.outfit, index === -1 ? saved.length : index);
     setRemoved(null);
-  }, [removed, animateReflow]);
+  }, [removed, saved, animateReflow]);
 
   const goToOutfits = useCallback(() => router.navigate('/outfits'), [router]);
   const goToArmar = useCallback(() => router.push('/armar-outfit'), [router]);
@@ -142,11 +144,11 @@ export function SavedOutfitsScreen() {
     [cardWidth, remove],
   );
 
-  const total = counts.todos;
   const oneRow = headerFits(width, fontScale);
   const subtitle = (
-    <Animated.Text style={[styles.subtitle, { color: tokens.sub }, transition]}>
-      {total} {total === 1 ? 'outfit guardado' : 'outfits guardados'}
+    // Mientras no se sabe cuántos son, el renglón queda en blanco: el número aparece sin correr lo de abajo.
+    <Animated.Text style={[styles.subtitle, { color: tokens.sub }, transition]} accessible={total !== null}>
+      {total === null ? '\u00A0' : `${total} ${total === 1 ? 'outfit guardado' : 'outfits guardados'}`}
     </Animated.Text>
   );
   const header = (
@@ -201,7 +203,7 @@ export function SavedOutfitsScreen() {
         ListHeaderComponent={header}
         ListEmptyComponent={
           status === 'ready' ? (
-            <SavedEmptyState hasSaved={total > 0} own={filter === 'tuyos'} onGoToOutfits={goToOutfits} onArmar={goToArmar} />
+            <SavedEmptyState hasSaved={vivos.length > 0} own={filter === 'tuyos'} onGoToOutfits={goToOutfits} onArmar={goToArmar} />
           ) : undefined
         }
         contentContainerStyle={[styles.content, { paddingTop: insets.top + 8, paddingBottom: (removed ? 84 : 24) + 72 }]} // 72: lugar para el botón flotante

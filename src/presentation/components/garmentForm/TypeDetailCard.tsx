@@ -17,9 +17,9 @@ import { CutPicker } from '../CutPicker';
 
 /** Cómo se llama el subtipo en cada categoría: en una pollera es el largo. */
 const SUBTIPO_TITLES: Record<GarmentCategory, string> = {
-  arriba: 'Prenda',
-  top: 'Prenda',
-  abajo: 'Prenda',
+  arriba: 'Qué es',
+  top: 'Qué es',
+  abajo: 'Qué es',
   pollera: 'Largo',
   calzado: 'Calzado',
 };

@@ -1,5 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useRef, useState } from 'react';
+import { taparAvisos } from '../state/avisosDeTodaLaApp';
 
 export type PhotoSource = 'camera' | 'library';
 
@@ -32,6 +33,7 @@ export function usePhotoPicker() {
     if (open.current) return null;
     open.current = true;
     setError(null);
+    const destapar = taparAvisos(); // la cámara y la galería tapan la app
     // La galería no necesita permiso (el selector del sistema solo entrega lo que la persona elige): se abre directo.
     try {
       if (source === 'camera') {
@@ -56,6 +58,7 @@ export function usePhotoPicker() {
       return null;
     } finally {
       open.current = false;
+      destapar();
     }
   }, []);
 
@@ -63,6 +66,7 @@ export function usePhotoPicker() {
   const pickMany = useCallback(async (): Promise<{ uris: string[]; error: string | null }> => {
     if (open.current) return { uris: [], error: null };
     open.current = true;
+    const destapar = taparAvisos();
     try {
       const result = await ImagePicker.launchImageLibraryAsync(VARIAS);
       return { uris: result.canceled ? [] : result.assets.map(({ uri }) => uri), error: null };
@@ -70,6 +74,7 @@ export function usePhotoPicker() {
       return { uris: [], error: GALERIA_NO_ABRE };
     } finally {
       open.current = false;
+      destapar();
     }
   }, []);
 

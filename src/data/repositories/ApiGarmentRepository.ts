@@ -1,5 +1,5 @@
 import type { DetalleDePrenda, Garment, GarmentCategory, NewGarment, ZonaDeColor } from '../../domain/entities/Garment';
-import type { GarmentRepository } from '../../domain/repositories/GarmentRepository';
+import type { GarmentChanges, GarmentRepository } from '../../domain/repositories/GarmentRepository';
 import type { HttpClient } from '../http/HttpClient';
 import { toGarment, type GarmentDto } from '../mappers/garmentMapper';
 
@@ -21,7 +21,7 @@ export class ApiGarmentRepository implements GarmentRepository {
     return toGarment(dto);
   }
 
-  async update(_id: string, _data: NewGarment): Promise<Garment> {
+  async update(_id: string, _data: GarmentChanges): Promise<Garment> {
     throw new Error('El servidor de ejemplo todavía no permite editar prendas.');
   }
 
@@ -37,4 +37,12 @@ export class ApiGarmentRepository implements GarmentRepository {
   async completarDetalle(_id: string, _category: GarmentCategory, _detalle: DetalleDePrenda): Promise<void> {}
 
   async completarZonas(_id: string, _zonas: ReadonlyMap<string, ZonaDeColor>): Promise<void> {}
+
+  async cambiarNombre(_id: string, _nombre: string, _anterior: string): Promise<Garment | null> {
+    throw new Error('El servidor de ejemplo todavía no permite editar prendas.');
+  }
+
+  async cambiarFoto(_id: string, _photoRef: string, _anterior: string): Promise<Garment | null> {
+    throw new Error('El servidor de ejemplo todavía no permite editar prendas.');
+  }
 }

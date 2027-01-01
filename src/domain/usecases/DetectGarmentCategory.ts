@@ -6,6 +6,7 @@ import {
   type DetectionFailure,
   type DetectionHooks,
   type DetectionResult,
+  type PuntaResult,
 } from '../services/CategoryDetector';
 
 /**
@@ -54,6 +55,14 @@ export class DetectGarmentCategory {
     return this.enqueue(async () => {
       const detalle = await this.detector.detectDetalle(photoUri, category, colores, hooks);
       return detalle ? { status: 'ok' as const, detalle } : { status: 'failed' as const };
+    });
+  }
+
+  /** Mira solo hacia dónde apunta un calzado ya cargado. Tampoco lanza, y va en la misma fila. Sin IA configurada es 'failed'. */
+  mirarPunta(photoUri: string, hooks?: DetectionHooks): Promise<PuntaResult> {
+    return this.enqueue(async () => {
+      const visto = await this.detector.detectPunta(photoUri, hooks);
+      return visto ? { status: 'ok' as const, punta: visto.punta } : { status: 'failed' as const };
     });
   }
 

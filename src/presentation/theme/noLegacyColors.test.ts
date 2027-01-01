@@ -49,7 +49,7 @@ const PAIRS: readonly [keyof Palette, keyof Palette][] = [
   ['link', 'surface'],
   ['link', 'primaryFill'],
   ['textMuted', 'fillMuted'],
-  ['onPrimary', 'primary'],
+  ['onPrimary', 'primary'], // también "La mejor", sobre el lienzo
   ['tabActive', 'tabBar'],
   ['sub2', 'tabBar'],
   ['danger', 'background'],
@@ -68,9 +68,9 @@ const PAIRS: readonly [keyof Palette, keyof Palette][] = [
 const GRAPHIC_PAIRS: readonly [keyof Palette, keyof Palette][] = [
   ['sub2', 'photoSurface'], // punteado de las prendas faltantes en las tarjetas de estilo y de variantes
   ['photoCellDash', 'photoCell'], // punteado de las prendas sin foto en el collage de Guardados
-  ['primary', 'background'], // el borde de la prenda elegida, en la hoja para cambiarla
+  ['primary', 'background'], // el borde de la prenda elegida, en la hoja para cambiarla, y el de la miniatura elegida
   ['primary', 'card'], // borde terracota de la carta del mazo al arrastrar para guardar, sobre el fondo del mazo
-  ['primary', 'lienzo'], // el candado de una fila fijada, en "Armá tu outfit"
+  ['primary', 'lienzo'], // el candado de una fila fijada, en "Armá tu outfit"; el borde de la miniatura elegida y "La mejor"
 ];
 
 describe.each([

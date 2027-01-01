@@ -173,6 +173,27 @@ describe('la zona de los colores', () => {
     await expect(caso.pendientes()).resolves.toBe(1);
   });
 
+  it('espejar la foto no la deja pendiente de nuevo: lo que no se distinguió sigue sin distinguirse', async () => {
+    const { repository, detallar, caso, correr } = montar({ 'verde.jpg': ok({}) });
+    const { id } = await repository.add({ ...REMERA, material: undefined });
+    await correr();
+    const espejada = await repository.update(id, { ...REMERA, material: undefined, photoRef: 'espejada.jpg' });
+    await caso.fotoOrientada(espejada, 'verde.jpg');
+    await expect(caso.pendientes()).resolves.toBe(0);
+
+    // Lo anotado era de otra foto: no dice nada de esta.
+    const nueva = await repository.update(id, { ...REMERA, material: undefined, photoRef: 'nueva.jpg' });
+    await caso.fotoOrientada(nueva, 'otra.jpg');
+    await expect(caso.pendientes()).resolves.toBe(1);
+    expect(detallar).toHaveBeenCalledTimes(1);
+  });
+
+  it('si el teléfono no deja leer lo anotado, espejar no falla', async () => {
+    const { sinDetalle, caso } = montar();
+    sinDetalle.getAll = () => Promise.reject(new Error('sin espacio'));
+    await expect(caso.fotoOrientada({ id: 'a', photoRef: 'espejada.jpg' }, 'verde.jpg')).resolves.toBeUndefined();
+  });
+
   it('una foto donde ya no se había distinguido la tela vuelve a estar pendiente por sus colores', async () => {
     const { repository, sinDetalle, caso } = montar();
     const { id } = await repository.add({ ...REMERA, material: undefined });

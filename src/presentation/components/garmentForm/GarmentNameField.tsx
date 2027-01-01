@@ -1,14 +1,22 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
-import { Pressable, Text, TextInput } from 'react-native';
+import { useState, type Ref } from 'react';
+import { Pressable, Text, TextInput, type ViewInstance } from 'react-native';
 import { makeStyles } from '../../theme/makeStyles';
 import { useTheme } from '../../theme/ThemeProvider';
 
 const MAX_LENGTH = 40;
+const MAX_LINES = 3; // el nombre de un modelo puede usar las 40 letras
 const MAX_FONT_SCALE = 1.5; // ya es grande: con más, no entraría ni una palabra
 
+interface Props {
+  name: string;
+  disabled: boolean;
+  ref?: Ref<ViewInstance>; // el nombre, mientras no se escribe
+  onChange: (name: string) => void;
+}
+
 /** El nombre en grande; tocarlo, o tocar el lápiz, lo deja escribir ahí mismo. */
-export function GarmentNameField({ name, onChange }: { name: string; onChange: (name: string) => void }) {
+export function GarmentNameField({ name, disabled, ref, onChange }: Props) {
   const styles = useStyles();
   const { scheme, colors } = useTheme();
   const [editing, setEditing] = useState(false);
@@ -21,6 +29,7 @@ export function GarmentNameField({ name, onChange }: { name: string; onChange: (
         onChangeText={onChange}
         onBlur={() => setEditing(false)}
         autoFocus
+        editable={!disabled}
         autoCorrect={false}
         maxLength={MAX_LENGTH}
         returnKeyType="done"
@@ -35,13 +44,15 @@ export function GarmentNameField({ name, onChange }: { name: string; onChange: (
   }
   return (
     <Pressable
+      ref={ref}
       onPress={() => setEditing(true)}
+      disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={empty ? 'Poner un nombre' : `Nombre: ${name}`}
       accessibilityHint="Permite editarlo"
       style={styles.row}
     >
-      <Text style={[styles.name, styles.shown, empty && styles.placeholder]} numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE}>
+      <Text style={[styles.name, styles.shown, empty && styles.placeholder]} numberOfLines={MAX_LINES} maxFontSizeMultiplier={MAX_FONT_SCALE}>
         {empty ? 'Ponele un nombre' : name}
       </Text>
       <Ionicons name="pencil" size={18} color={colors.link} />

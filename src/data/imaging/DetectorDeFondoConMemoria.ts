@@ -1,8 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { CurrentUserId } from '../../domain/repositories/AuthRepository';
-import type { DetectorDeFondo, FondoDeFoto } from '../../domain/services/FondoDeFoto';
-
-type FotoDePrenda = Parameters<DetectorDeFondo['detectar']>[0];
+import type { DetectorDeFondo, FondoDeFoto, FotoDePrenda } from '../../domain/services/FondoDeFoto';
 
 /** Como se guarda cada foto: 't' transparente, 'o' otro, o la luz de un fondo claro. */
 type Guardado = 't' | 'o' | number;
@@ -27,7 +25,8 @@ function parseFondos(raw: string | null): Map<string, FondoDeFoto> {
 
 /**
  * Abrir una foto entera para mirarle el borde es lento, y su fondo no cambia: se mira una vez y se recuerda en el teléfono. Una clave
- * por cuenta, terminada en su id: se borra al eliminar la cuenta. Lo que no se pudo leer no se guarda.
+ * por cuenta, terminada en su id: se borra al eliminar la cuenta. No se guarda lo que no se pudo leer ni una foto sin `photoRef`: todavía
+ * no es de ninguna prenda, y su archivo puede no volver a verse.
  */
 export class DetectorDeFondoConMemoria implements DetectorDeFondo {
   private readonly leidos = new Map<string, Promise<Map<string, FondoDeFoto>>>();
@@ -45,20 +44,19 @@ export class DetectorDeFondoConMemoria implements DetectorDeFondo {
   }
 
   /** El de una foto que ya se miró, sin abrirla: es rápido. null si todavía no se miró. */
-  async recordado({ photoRef, imageUri }: FotoDePrenda): Promise<FondoDeFoto | null> {
-    const foto = photoRef ?? imageUri;
-    return foto === null ? null : ((await this.fondos()).fondos.get(foto) ?? null);
+  async recordado({ photoRef }: FotoDePrenda): Promise<FondoDeFoto | null> {
+    return photoRef === null ? null : ((await this.fondos()).fondos.get(photoRef) ?? null);
   }
 
-  async detectar(garment: FotoDePrenda): Promise<FondoDeFoto | null> {
-    const foto = garment.photoRef ?? garment.imageUri;
-    if (foto === null) return null;
+  async detectar(foto: FotoDePrenda): Promise<FondoDeFoto | null> {
+    const { photoRef, imageUri } = foto;
+    if (photoRef === null) return imageUri === null ? null : this.detector.detectar(foto);
     const { clave, fondos } = await this.fondos();
-    const conocido = fondos.get(foto);
+    const conocido = fondos.get(photoRef);
     if (conocido) return conocido;
-    const fondo = await this.detector.detectar(garment);
+    const fondo = await this.detector.detectar(foto);
     if (!fondo) return null;
-    fondos.set(foto, fondo);
+    fondos.set(photoRef, fondo);
     const guardados = Object.fromEntries([...fondos].map(([cada, valor]) => [cada, aGuardar(valor)]));
     // Si no se puede escribir, a lo sumo se vuelve a mirar la próxima vez.
     await AsyncStorage.setItem(clave, JSON.stringify(guardados)).catch(() => undefined);

@@ -12,7 +12,8 @@ import {
 } from '../../domain/entities/Garment';
 import { GARMENT_COLORS } from '../../domain/services/garmentColors';
 import type { DetalleVisto, GarmentTypeDetection } from '../../domain/services/CategoryDetector';
-import { parseDetalleDePrenda, parseGarmentAnalysis, parseZonasDeColor } from '../../domain/services/garmentAnalysis';
+import { parseDetalleDePrenda, parseGarmentAnalysis, parsePunta, parseZonasDeColor } from '../../domain/services/garmentAnalysis';
+import type { Punta } from '../../domain/services/orientacion';
 import {
   GARMENT_CALZADO_TIPO_DEFINITIONS,
   GARMENT_CATEGORY_DEFINITIONS,
@@ -40,6 +41,17 @@ const LOG = '[detección de prenda]';
 const MATERIAL_EN_PROMPT = `- material: de qué tela es. Elegí uno de estos valores exactos.
 ${GARMENT_MATERIAL_DEFINITIONS}`;
 
+/** Primero las medidas y después el lado: los modelos confunden izquierda y derecha, y parsePunta compara las dos cosas. */
+const PUNTA_EN_PROMPT = `  - punta_x y talon_x: en qué lugar del ancho de la foto está cada extremo, de 0 (borde izquierdo de la foto) a 1000 (borde derecho), como lo ve quien mira la foto. No importa si es el pie izquierdo o el derecho. punta_x es la punta, donde van los dedos; talon_x es el talón, el extremo de atrás, del lado por donde entra el pie. Medí los dos en el mismo calzado, el que se vea más entero, y poné lo que da, antes de pensar en el lado. Si uno de los dos extremos no se ve, 0 y 0.
+  - punta: "izquierda" si la punta quedó claramente más cerca del borde izquierdo de la foto que el talón; "derecha" si quedó claramente más cerca del borde derecho. Si se ve el par y los dos apuntan al mismo lado, ese lado.
+  - punta es "no_se_sabe" si está de frente, de atrás, visto de arriba con las puntas hacia arriba o hacia abajo, si cada uno del par apunta para un lado distinto, o si dudás. Es mejor "no_se_sabe" que un lado equivocado.`;
+
+/** La marca se reconoce fácil y la línea no: con el logo solo, un modelo chico elige la más famosa de esa marca. */
+const MODELO_EN_PROMPT = `  - marca: como se escribe ("Nike", "Asics", "New Balance", "Dr. Martens"). Si no la reconocés, "".
+  - linea: el modelo de esa marca, sin repetirla. Ejemplos: marca "Nike" y linea "SB Dunk Low"; "Asics" y "Gel-1130"; "Converse" y "Chuck 70"; "Jordan" y "Air Jordan 1 High". Solo la línea: sin colores, ediciones, colaboraciones ni apodos ("Rodeo", "Panda", "Travis Scott"). Si reconocés la marca pero no la línea, "".
+  - modelo_seguro: true solo si en la foto se lee el nombre de esa línea, se ve su logo o tiene una forma inconfundible, que no puede ser de otra. Que se vea el logo de la marca no alcanza para saber la línea. Si dudás entre dos líneas, si se ve poco o si podría ser una imitación, false. Es mejor false que un modelo equivocado.
+  - Esto no cambia ninguna de las otras respuestas: el tipo sigue siendo "Zapatillas", "Botas" o lo que sea, sin la marca ni el modelo.`;
+
 const PROMPT = `Mirá la foto y decí qué prenda es. Usá nombres comunes en Argentina (Remera, Musculosa, Camisa, Chomba, Buzo, Sweater, Campera, Abrigo, Top, Crop top, Corset, Body, Jean, Pantalón, Jogger, Short, Bermuda, Pollera, Minifalda, Calza, Zapatillas, Botas, Sandalias, Ojotas, Zapatos). Si es ropa deportiva o técnica (una campera tipo Nike Tech o de nylon deportivo, un buzo de entrenamiento, un conjunto deportivo), decilo en el tipo: "Campera deportiva", "Buzo deportivo".
 - categoria: elegí uno de estos valores exactos.
 ${GARMENT_CATEGORY_DEFINITIONS}
@@ -66,7 +78,11 @@ ${GARMENT_ESTAMPADO_DEFINITIONS}
 ${GARMENT_FORMALITY_DEFINITIONS}
 ${MATERIAL_EN_PROMPT}
 - subtipo: qué prenda es exactamente. Elegí uno de los valores exactos de su categoría. Si no se distingue o no le va ninguno, "no_se_ve".
-${GARMENT_CATEGORIES.map((category) => `  Para "${category}":\n${GARMENT_SUBTIPO_DEFINITIONS[category]}`).join('\n')}`;
+${GARMENT_CATEGORIES.map((category) => `  Para "${category}":\n${GARMENT_SUBTIPO_DEFINITIONS[category]}`).join('\n')}
+- punta_x, talon_x y punta: hacia qué lado de la foto apunta el calzado. Solo para calzado; para "arriba", "top", "abajo" y "pollera", 0, 0 y "no_aplica".
+${PUNTA_EN_PROMPT}
+- marca, linea y modelo_seguro: qué modelo de calzado es. Solo para calzado; para "arriba", "top", "abajo" y "pollera", "", "" y false.
+${MODELO_EN_PROMPT}`;
 
 /** Un color con su zona: cada pedido dice qué colores y qué salidas acepta. */
 const zonaSchema = (colores: readonly string[], zonas: readonly string[]) => ({
@@ -75,6 +91,18 @@ const zonaSchema = (colores: readonly string[], zonas: readonly string[]) => ({
   required: ['color', 'zona'],
   propertyOrdering: ['color', 'zona'],
 });
+
+/** Hacia dónde apunta un calzado, para los dos pedidos. Los campos van en este orden: primero se mide. */
+const PUNTA_PROPERTIES = {
+  punta_x: { type: 'INTEGER' },
+  talon_x: { type: 'INTEGER' },
+  punta: { type: 'STRING', enum: ['izquierda', 'derecha', 'no_se_sabe'] },
+};
+const PUNTA_CAMPOS = Object.keys(PUNTA_PROPERTIES);
+
+/** Qué modelo de calzado es, solo en el pedido completo. Primero lo dice y después, con eso escrito, si está seguro. */
+const MODELO_PROPERTIES = { marca: { type: 'STRING' }, linea: { type: 'STRING' }, modelo_seguro: { type: 'BOOLEAN' } };
+const MODELO_CAMPOS = Object.keys(MODELO_PROPERTIES);
 
 /** Esquema de la respuesta: Gemini devuelve un JSON que lo cumple. */
 const RESPONSE_SCHEMA = {
@@ -109,11 +137,16 @@ const RESPONSE_SCHEMA = {
       ),
       maxItems: MAX_SECONDARY_COLORS,
     },
+    // Que solo valga en "calzado" lo revisa parseGarmentAnalysis.
+    ...PUNTA_PROPERTIES,
+    punta: { type: 'STRING', enum: [...PUNTA_PROPERTIES.punta.enum, 'no_aplica'] },
+    ...MODELO_PROPERTIES, // lo mismo: parseGarmentAnalysis
   },
-  required: ['esPrenda', 'tipo', 'categoria', 'manga', 'temporadas', 'presentacion', 'proporcion_torso', 'ruedo', 'corte', 'calzado_tipo', 'es_deportiva', 'es_clasica', 'estampado', 'formalidad', 'color_dominante', 'colores_secundarios', 'material', 'subtipo'],
+  required: ['esPrenda', 'tipo', 'categoria', 'manga', 'temporadas', 'presentacion', 'proporcion_torso', 'ruedo', 'corte', 'calzado_tipo', 'es_deportiva', 'es_clasica', 'estampado', 'formalidad', 'color_dominante', 'colores_secundarios', 'material', 'subtipo', ...PUNTA_CAMPOS, ...MODELO_CAMPOS],
   // El mismo orden que el PROMPT. Las medidas van antes que el corte, para que no las acomode a uno que ya eligió. Los colores van
   // antes que el estampado: en un calzado, el estampado depende de ellos. La tela va antes que el subtipo: de ella depende que una
-  // campera sea de cuero.
+  // campera sea de cuero. Hacia dónde apunta y qué modelo de calzado es van últimos, también en el PROMPT: la IA responde en orden,
+  // así que esas respuestas no influyen en las demás.
   propertyOrdering: [
     'esPrenda',
     'tipo',
@@ -133,6 +166,8 @@ const RESPONSE_SCHEMA = {
     'formalidad',
     'material',
     'subtipo',
+    ...PUNTA_CAMPOS,
+    ...MODELO_CAMPOS,
   ],
 };
 
@@ -170,6 +205,15 @@ ${GARMENT_SUBTIPO_DEFINITIONS[category]}${colores.length > 0 ? zonasEnPrompt(col
       propertyOrdering: ['material', 'subtipo', ...(colores.length > 0 ? ['zonas'] : [])],
     },
   );
+
+/** El pedido chico para un calzado que ya está cargado: solo hacia dónde apunta. */
+const puntaRequest = (image: GeminiImage): GeminiRequest =>
+  imageRequest(image, `Mirá la foto de este calzado y decí hacia qué lado de la foto apunta.\n${PUNTA_EN_PROMPT}`, {
+    type: 'OBJECT',
+    properties: PUNTA_PROPERTIES,
+    required: PUNTA_CAMPOS,
+    propertyOrdering: PUNTA_CAMPOS,
+  });
 
 const withGarmentLog = (options: GeminiOptions): GeminiOptions => ({ logLabel: LOG, ...options });
 
@@ -213,13 +257,23 @@ export async function detectDetalleDePrenda(
   }
 }
 
+/** Mira solo hacia dónde apunta un calzado ya cargado. Una foto que Gemini no quiere mirar es una donde no se sabe, como en detectDetalleDePrenda. */
+export async function detectPuntaDeCalzado(image: GeminiImage, options: GeminiOptions): Promise<{ punta: Punta | null }> {
+  try {
+    return { punta: parsePunta(await askForJson(puntaRequest(image), options)) };
+  } catch (error) {
+    if (error instanceof GeminiApiError && error.blockReason) return { punta: null };
+    throw error;
+  }
+}
+
 /** Servicio principal: manda la foto a Gemini y devuelve la prenda, su categoría y en qué épocas se usa. */
 export async function detectGarmentCategory(image: GeminiImage, options: GeminiOptions): Promise<GarmentTypeDetection | null> {
   const detection = parseGarmentAnalysis(await askForJson(garmentRequest(image), options));
   if (__DEV__) {
     console.log(
       '[detección de prenda] categoría asignada:',
-      detection ? `${detection.type} → ${detection.category} · manga ${detection.sleeve ?? 'no aplica'} · épocas ${detection.seasons?.join(', ') ?? 'sin deducir'} · corte ${detection.cut ?? 'sin deducir'}${detection.croppedEnDuda ? ' (¿cropped?)' : ''}${detection.calzadoTipo ? ` · calzado ${detection.calzadoTipo}` : ''}${detection.sporty ? ' · deportiva' : ''}${detection.classic ? ' · clásica' : ''}${detection.estampado ? ` · estampado ${detection.estampado}` : ''}${detection.formalidad ? ` · ${detection.formalidad}` : ''} · tela ${detection.material ?? 'sin distinguir'} · subtipo ${detection.subtipo ?? 'sin distinguir'} · color ${detection.dominantColor?.name ?? 'sin deducir'}${detection.secondaryColors.length > 0 ? ` + ${detection.secondaryColors.map(({ name, zona }) => (zona ? `${name} (${zona})` : name)).join(', ')}` : ''}` : 'ninguna (no es una prenda que la app maneje)',
+      detection ? `${detection.type} → ${detection.category} · manga ${detection.sleeve ?? 'no aplica'} · épocas ${detection.seasons?.join(', ') ?? 'sin deducir'} · corte ${detection.cut ?? 'sin deducir'}${detection.croppedEnDuda ? ' (¿cropped?)' : ''}${detection.calzadoTipo ? ` · calzado ${detection.calzadoTipo}` : ''}${detection.category === 'calzado' ? ` · punta ${detection.punta ?? 'sin saber'} · modelo ${detection.modelo ?? 'sin seguridad'}` : ''}${detection.sporty ? ' · deportiva' : ''}${detection.classic ? ' · clásica' : ''}${detection.estampado ? ` · estampado ${detection.estampado}` : ''}${detection.formalidad ? ` · ${detection.formalidad}` : ''} · tela ${detection.material ?? 'sin distinguir'} · subtipo ${detection.subtipo ?? 'sin distinguir'} · color ${detection.dominantColor?.name ?? 'sin deducir'}${detection.secondaryColors.length > 0 ? ` + ${detection.secondaryColors.map(({ name, zona }) => (zona ? `${name} (${zona})` : name)).join(', ')}` : ''}` : 'ninguna (no es una prenda que la app maneje)',
     );
   }
   return detection;

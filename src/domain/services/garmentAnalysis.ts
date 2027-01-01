@@ -20,6 +20,9 @@ import { isFormalidad, type Formalidad } from '../entities/Formality';
 import { normalizeSeasons, type Season } from '../entities/Season';
 import type { GarmentTypeDetection, SleeveLength } from './CategoryDetector';
 import { colorNamed, type GarmentColor } from './garmentColors';
+import { recortarPorPalabra } from './modeloDeCalzado';
+import { enPalabras } from './nombreCoincide';
+import type { Punta } from './orientacion';
 
 /** Lo que el modelo de IA tiene que devolver al mirar la foto (los nombres coinciden con el esquema JSON que se le pide). */
 export interface GarmentAnalysis {
@@ -41,6 +44,12 @@ export interface GarmentAnalysis {
   colores_secundarios: { color: string; zona: ZonaDeColor }[]; // `color`, de GARMENT_COLORS; vacío si la prenda es lisa
   material: Material | 'no_se_ve'; // de qué tela es
   subtipo: Subtipo | 'no_se_ve'; // uno de GARMENT_SUBTIPOS[categoria]
+  punta_x: number; // solo calzado: dónde está la punta en el ancho de la foto, de 0 (borde izquierdo) a 1000 (borde derecho)
+  talon_x: number; // lo mismo, del talón
+  punta: Punta | 'no_se_sabe' | 'no_aplica'; // hacia qué lado de la foto apunta; "no_aplica" si no es calzado
+  marca: string; // solo calzado: "Nike"; vacía si no se reconoce o no es calzado
+  linea: string; // solo calzado: "SB Dunk Low"; vacía si se reconoce la marca pero no la línea
+  modelo_seguro: boolean; // si de verdad se ve que es esa línea
 }
 
 /** Manga larga abriga: sirve para entretiempo e invierno. Manga corta (o sin mangas): verano. */
@@ -111,6 +120,58 @@ function settleCropped(
   return { cut: cut === 'cropped' ? null : cut, croppedEnDuda: proporcion <= CROPPED_EN_DUDA_HASTA };
 }
 
+/**
+ * Cuánto tienen que separarse la punta y el talón en el ancho de la foto (de 0 a 1000) para creerle el lado a la IA. De costado, el
+ * largo del calzado cruza buena parte de la foto; de frente o de arriba, los dos quedan casi en la misma vertical. Un quinto del ancho
+ * deja afuera también a un par con las puntas apenas abiertas: espejar mal es peor que no espejar.
+ */
+export const PUNTA_SEPARACION_MINIMA = 200;
+
+const esPosicionEnLaFoto = (valor: unknown): valor is number => typeof valor === 'number' && valor >= 0 && valor <= 1000;
+
+/**
+ * Hacia qué lado de la foto apunta un calzado. Los modelos confunden izquierda y derecha: vale solo si lo que dijo coincide con lo que
+ * midió y la diferencia es clara. Ante cualquier duda, null. Quien la llama ya sabe que es calzado.
+ */
+export function parsePunta(raw: unknown): Punta | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const { punta_x: puntaX, talon_x: talonX, punta } = raw as Partial<Record<keyof GarmentAnalysis, unknown>>;
+  if (!esPosicionEnLaFoto(puntaX) || !esPosicionEnLaFoto(talonX) || Math.abs(puntaX - talonX) < PUNTA_SEPARACION_MINIMA) return null;
+  const medida: Punta = puntaX < talonX ? 'izquierda' : 'derecha';
+  return punta === medida ? medida : null;
+}
+
+/** Lo que puede tener el nombre de un modelo: "Dr. Martens 1460", "Air Force 1 '07". "Dunk Low / Blazer" no es un nombre: es una duda. */
+const NOMBRE_DE_MODELO = /^[\p{L}\p{N}][\p{L}\p{N} .&'’-]*$/u;
+/** Lo que contesta la IA cuando no sabe, en vez de dejarlo vacío. */
+const SIN_MODELO = /^(?:no\b.*|sin\b.*|na|desconocid[oa]|ningun[oa]|generic[oa]|unknown|none|null|otr[oa]s?)$/;
+/** O cuando repite qué es. */
+const SOLO_DICE_QUE_ES = /^(?:zapatillas?|zapatos?|botas?|botitas?|borcegos?|sandalias?|ojotas?|sneakers?)$/;
+
+const parteDelModelo = (valor: unknown): string | null => {
+  const texto = typeof valor === 'string' ? valor.replace(/[\s_]+/g, ' ').trim() : ''; // "NMD_R1"
+  const simple = withoutAccents(texto);
+  return NOMBRE_DE_MODELO.test(texto) && !SIN_MODELO.test(simple) && !SOLO_DICE_QUE_ES.test(simple) ? texto : null;
+};
+
+/**
+ * La marca y la línea de un calzado ("Nike SB Dunk Low"), solo si la IA está segura. La marca sola no es un modelo. Ante cualquier cosa
+ * rara, null: la prenda se llama por lo que es. Quien la llama ya sabe que es calzado.
+ */
+export function parseModelo(raw: unknown): string | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const { marca: marcaVista, linea: lineaVista, modelo_seguro: seguro } = raw as Partial<Record<keyof GarmentAnalysis, unknown>>;
+  const marca = parteDelModelo(marcaVista);
+  const linea = parteDelModelo(lineaVista);
+  if (seguro !== true || marca === null || linea === null) return null;
+  // A veces la línea repite la marca o una parte: "Nike" + "Nike SB Dunk Low", "Nike SB" + "SB Dunk Low", "Jordan" + "Air Jordan 1".
+  const deLaLinea = enPalabras(linea);
+  const loQueFalta = marca.split(' ').filter((parte) => !enPalabras(parte).every((palabra) => deLaLinea.includes(palabra)));
+  const modelo = recortarPorPalabra([...loQueFalta, linea].join(' '));
+  const deLaMarca = enPalabras(marca);
+  return enPalabras(modelo).some((palabra) => !deLaMarca.includes(palabra)) ? modelo : null;
+}
+
 /** Los colores secundarios que vio el modelo: { color, zona }, o solo el nombre. Sin una zona de la lista, el color queda sin ella. */
 function parseColoresSecundarios(raw: unknown, dominant: GarmentColor | null): ColorSecundario[] {
   const colores: ColorSecundario[] = [];
@@ -154,6 +215,7 @@ export function parseDetalleDePrenda(raw: unknown, category: GarmentCategory): D
  * En una prenda de arriba sin cuerpo, si es "cropped" lo decide la proporción del torso (settleCropped).
  * Los colores que no están en la lista se descartan; los secundarios no repiten el dominante.
  * El tipo de calzado solo vale en calzado y si es uno de CALZADO_TIPOS; si falta o no corresponde, queda null.
+ * Hacia dónde apunta también vale solo en calzado, y si la IA no se contradice (parsePunta). El modelo, solo en calzado y si está segura.
  */
 export function parseGarmentAnalysis(raw: unknown): GarmentTypeDetection | null {
   if (typeof raw !== 'object' || raw === null) return null;
@@ -200,5 +262,7 @@ export function parseGarmentAnalysis(raw: unknown): GarmentTypeDetection | null 
     material,
     dominantColor,
     secondaryColors,
+    modelo: category === 'calzado' ? parseModelo(data) : null,
+    punta: category === 'calzado' ? parsePunta(data) : null,
   };
 }

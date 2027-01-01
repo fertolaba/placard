@@ -2,6 +2,7 @@ import { CATEGORY_ZONE, type BodyZone, type Garment } from '../../domain/entitie
 import type { Outfit } from '../../domain/entities/Outfit';
 import type { SavedOutfit } from '../../domain/entities/SavedOutfit';
 import { leerCombinacion } from '../../domain/services/armarOutfit';
+import { tienePrendaViva } from '../../domain/services/guardadosVivos';
 import { colorMatch, explainOutfit, type OutfitExplanation } from '../../domain/services/outfitExplanation';
 import { esPropio } from '../../domain/services/outfitsPropios';
 import { STYLE_REFERENCES } from '../../domain/services/styleCatalog';
@@ -33,8 +34,8 @@ export interface SavedOutfitView {
  * guardado antes de una regla nueva que ahora la rompe queda marcado con `conflict`.
  */
 export function savedOutfitView(saved: SavedOutfit, wardrobe: ReadonlyMap<string, Garment>): SavedOutfitView | null {
+  if (!tienePrendaViva(saved, wardrobe)) return null;
   const garments = saved.garmentIds.flatMap((id) => wardrobe.get(id) ?? []);
-  if (garments.length === 0) return null;
   const inZone = (zone: BodyZone) => garments.find((item) => CATEGORY_ZONE[item.category] === zone) ?? null;
   const top = inZone('torso');
   const bottom = inZone('piernas');

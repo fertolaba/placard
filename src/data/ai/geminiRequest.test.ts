@@ -1,6 +1,6 @@
 import { GARMENT_CATEGORIES, GARMENT_SUBTIPOS, MATERIALES, MAX_SECONDARY_COLORS, ZONAS_DE_COLOR, type GarmentCategory } from '../../domain/entities/Garment';
 import { GARMENT_COLORS } from '../../domain/services/garmentColors';
-import { detectDetalleDePrenda, fetchGeminiAnalysis, type GeminiOptions } from './detectGarmentCategory';
+import { detectDetalleDePrenda, detectGarmentCategory, detectPuntaDeCalzado, fetchGeminiAnalysis, type GeminiOptions } from './detectGarmentCategory';
 import {
   GARMENT_MATERIAL_DEFINITIONS,
   GARMENT_SIN_CUERPO_DEFINITIONS,
@@ -65,10 +65,10 @@ describe('pedido a Gemini', () => {
     expect([...propertyOrdering].sort()).toEqual([...required].sort());
   });
 
-  it('pide la tela y después el subtipo, al final y con una salida para lo que no se distingue', async () => {
+  it('pide la tela y después el subtipo, detrás de todo lo que ya se preguntaba y con una salida para lo que no se distingue', async () => {
     const [{ contents, generationConfig }] = (await send([OK])).requests;
     const { propertyOrdering, properties } = generationConfig.responseSchema;
-    expect(propertyOrdering.slice(-2)).toEqual(['material', 'subtipo']);
+    expect(propertyOrdering.slice(-8, -6)).toEqual(['material', 'subtipo']);
     expect(properties.material.enum).toEqual([...MATERIALES, 'no_se_ve']);
     expect(properties.subtipo.enum).toEqual([...GARMENT_CATEGORIES.flatMap((category) => [...GARMENT_SUBTIPOS[category]]), 'no_se_ve']);
     const prompt = contents[0].parts[1].text;
@@ -108,6 +108,101 @@ describe('pedido completo: zona de los colores y largo sin cuerpo', () => {
     expect(prompt).toContain(GARMENT_SIN_CUERPO_DEFINITIONS);
     expect(prompt!.indexOf(GARMENT_SIN_CUERPO_DEFINITIONS)).toBeLessThan(prompt!.indexOf('\n- corte:'));
     expect(prompt).not.toMatch(/undefined|\[object/);
+  });
+});
+
+describe('hacia dónde apunta un calzado', () => {
+  let logSpy: jest.SpyInstance;
+  beforeEach(() => {
+    logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+  });
+  afterEach(() => logSpy.mockRestore());
+
+  const CAMPOS = ['punta_x', 'talon_x', 'punta'];
+  const IZQUIERDA = { punta_x: 90, talon_x: 880, punta: 'izquierda' };
+
+  it('al cargar una prenda va en el mismo pedido, detrás de lo demás y con las medidas antes que el lado', async () => {
+    const zapatilla = { esPrenda: true, tipo: 'Zapatillas', categoria: 'calzado', ...IZQUIERDA };
+    const { requests, result } = await send([answer(JSON.stringify(zapatilla))], (options) => detectGarmentCategory(FOTO, options));
+    expect(result).toMatchObject({ category: 'calzado', punta: 'izquierda' });
+
+    expect(requests).toHaveLength(1);
+    const { propertyOrdering, properties } = requests[0].generationConfig.responseSchema;
+    expect(propertyOrdering.slice(-6, -3)).toEqual(CAMPOS);
+    expect(properties.punta_x).toEqual({ type: 'INTEGER' });
+    expect(properties.talon_x).toEqual({ type: 'INTEGER' });
+    expect(properties.punta).toEqual({ type: 'STRING', enum: ['izquierda', 'derecha', 'no_se_sabe', 'no_aplica'] });
+    const prompt = requests[0].contents[0].parts[1].text!;
+    expect(prompt.indexOf('\n- punta_x, talon_x y punta:')).toBeGreaterThan(prompt.indexOf('\n- subtipo:'));
+    expect(prompt).not.toMatch(/undefined|\[object/);
+  });
+
+  it('en un calzado ya cargado pide solo eso, explicado igual que al cargar', async () => {
+    const { requests, result } = await send([answer(JSON.stringify(IZQUIERDA))], (options) => detectPuntaDeCalzado(FOTO, options));
+    expect(result).toEqual({ punta: 'izquierda' });
+
+    expect(requests).toHaveLength(1);
+    const { responseSchema, temperature } = requests[0].generationConfig;
+    expect(temperature).toBe(0);
+    expect(responseSchema.required).toEqual(CAMPOS);
+    expect(responseSchema.propertyOrdering).toEqual(CAMPOS);
+    expect(responseSchema.properties).toEqual({
+      punta_x: { type: 'INTEGER' },
+      talon_x: { type: 'INTEGER' },
+      punta: { type: 'STRING', enum: ['izquierda', 'derecha', 'no_se_sabe'] },
+    });
+
+    const [foto, { text: prompt }] = requests[0].contents[0].parts;
+    expect(foto).toEqual({ inline_data: { mime_type: 'image/jpeg', data: 'AAAA' } });
+    const explicacion = prompt!.slice(prompt!.indexOf('\n') + 1);
+    expect(explicacion).toMatch(/^ {2}- punta_x y talon_x: /);
+    expect((await send([OK])).requests[0].contents[0].parts[1].text).toContain(`${explicacion}\n- marca, linea y modelo_seguro:`);
+    expect(prompt).not.toMatch(/undefined|\[object|no_aplica|- (?:material|subtipo|corte|color_dominante|marca):/);
+  });
+
+  it('una foto que Gemini no quiere mirar es una donde no se sabe; otro error sigue siendo un error', async () => {
+    const pedirCon = async (reply: { status: number; body: unknown }) => (await send([reply], (options) => detectPuntaDeCalzado(FOTO, options))).result;
+    await expect(pedirCon({ status: 200, body: { promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } } })).resolves.toEqual({ punta: null });
+    await expect(pedirCon({ status: 200, body: { candidates: [{ finishReason: 'SAFETY' }] } })).resolves.toEqual({ punta: null });
+    await expect(pedirCon(OK)).resolves.toEqual({ punta: null });
+    await expect(pedirCon(answer('no es JSON'))).resolves.toBeInstanceOf(Error);
+    await expect(pedirCon(rejected('API key not valid'))).resolves.toBeInstanceOf(Error);
+  });
+});
+
+describe('modelo de un calzado', () => {
+  let logSpy: jest.SpyInstance;
+  beforeEach(() => {
+    logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+  });
+  afterEach(() => logSpy.mockRestore());
+
+  const CAMPOS = ['marca', 'linea', 'modelo_seguro'];
+
+  it('va en la misma consulta y último, y primero lo dice y después si está segura', async () => {
+    const respuesta = { esPrenda: true, tipo: 'Zapatillas', categoria: 'calzado', marca: 'Nike', linea: 'SB Dunk Low', modelo_seguro: true };
+    const { requests, result } = await send([answer(JSON.stringify(respuesta))], (options) => detectGarmentCategory(FOTO, options));
+    expect(result).toMatchObject({ type: 'Zapatillas', modelo: 'Nike SB Dunk Low' });
+
+    expect(requests).toHaveLength(1);
+    const { propertyOrdering, properties } = requests[0].generationConfig.responseSchema;
+    expect(propertyOrdering.slice(-3)).toEqual(CAMPOS);
+    expect(CAMPOS.map((campo) => properties[campo])).toEqual([{ type: 'STRING' }, { type: 'STRING' }, { type: 'BOOLEAN' }]);
+    const prompt = requests[0].contents[0].parts[1].text!;
+    expect(prompt.indexOf('\n- marca, linea y modelo_seguro:')).toBeGreaterThan(prompt.indexOf('\n- punta_x, talon_x y punta:'));
+    expect(prompt).not.toMatch(/undefined|\[object/);
+  });
+
+  it('los pedidos chicos no lo preguntan', async () => {
+    const chicos = [
+      await send([OK], (options) => detectDetalleDePrenda(FOTO, 'calzado', ['Rojo'], options)),
+      await send([OK], (options) => detectPuntaDeCalzado(FOTO, options)),
+    ];
+    for (const { requests } of chicos) {
+      expect(requests).toHaveLength(1);
+      expect(Object.keys(requests[0].generationConfig.responseSchema.properties)).not.toEqual(expect.arrayContaining([expect.stringMatching(/marca|linea|modelo/)]));
+      expect(requests[0].contents[0].parts[1].text).not.toMatch(/modelo_seguro|linea:/);
+    }
   });
 });
 

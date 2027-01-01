@@ -6,12 +6,14 @@ import {
   type CalzadoTipo,
   type ColorSecundario,
   type Estampado,
+  type Garment,
   type GarmentCategory,
   type Material,
   type Subtipo,
 } from '../../domain/entities/Garment';
 import type { Season } from '../../domain/entities/Season';
 import type { GarmentColor } from '../../domain/services/garmentColors';
+import type { GarmentEdit } from '../../domain/usecases/UpdateGarment';
 
 /** Lo que edita la ficha. null, undefined o una lista vacía = dato sin completar. */
 export interface GarmentDraft {
@@ -47,8 +49,25 @@ export interface GarmentFormInitial {
   material?: Material;
   sporty: boolean;
   classic: boolean;
-  imageUri: string | null;
 }
+
+/** Cómo arranca la ficha de una prenda guardada. */
+export const initialOf = (garment: Garment): GarmentFormInitial => ({
+  name: garment.name,
+  category: garment.category,
+  colorHex: garment.colorHex,
+  colorName: garment.colorName,
+  secondaryColors: garment.secondaryColors,
+  seasons: garment.seasons,
+  sporty: garment.sporty,
+  classic: garment.classic,
+  corte: garment.corte,
+  calzadoTipo: garment.calzadoTipo,
+  estampado: garment.estampado,
+  formalidad: garment.formalidad,
+  subtipo: garment.subtipo,
+  material: garment.material,
+});
 
 export interface GarmentFormValues {
   name: string;
@@ -65,6 +84,7 @@ export interface GarmentFormValues {
   color: GarmentColor;
   secondaryColors: ColorSecundario[];
   newPhotoUri: string | null; // null = no se eligió una foto nueva
+  espejada: boolean; // la foto nueva va al revés de como se sacó: lo completa guardarConFoto
 }
 
 export const EMPTY_DRAFT: GarmentDraft = {
@@ -194,5 +214,18 @@ export function valuesOf(draft: GarmentDraft, newPhotoUri: string | null): Garme
     color,
     secondaryColors: [...draft.secondaryColors],
     newPhotoUri,
+    espejada: false,
   };
 }
+
+/** Los datos como los piden los casos de uso de agregar y de editar; la foto va aparte. */
+export const fieldsToSave = ({ color, newPhotoUri, ...values }: GarmentFormValues) => ({ ...values, colorHex: color.hex, colorName: color.name });
+
+/** La edición de `garment`, que es la prenda como quedó la última vez que se guardó. */
+export const editOf = (garment: Garment, values: GarmentFormValues): GarmentEdit => ({
+  ...fieldsToSave(values),
+  id: garment.id,
+  nombreAlAbrir: garment.name,
+  detalleAlAbrir: { subtipo: garment.subtipo, material: garment.material },
+  newPhotoUri: values.newPhotoUri,
+});

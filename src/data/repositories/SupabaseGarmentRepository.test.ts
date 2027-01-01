@@ -5,7 +5,7 @@ import { GARMENT_SUBTIPOS, MATERIALES, type NewGarment } from '../../domain/enti
 import { SupabaseGarmentRepository } from './SupabaseGarmentRepository';
 
 interface Pedido {
-  accion: 'select' | 'insert' | 'update';
+  accion: 'select' | 'insert' | 'update' | 'delete';
   columnas?: string;
   datos?: Record<string, unknown>;
   filtros: [string, string, unknown][];
@@ -22,6 +22,7 @@ function clienteDePrueba(responder: (pedido: Pedido) => Respuesta) {
       select: (columnas: string) => Object.assign(pedido, { columnas }) && cadena,
       insert: (datos: Record<string, unknown>) => Object.assign(pedido, { accion: 'insert', datos }) && cadena,
       update: (datos: Record<string, unknown>) => Object.assign(pedido, { accion: 'update', datos }) && cadena,
+      delete: () => Object.assign(pedido, { accion: 'delete' }) && cadena,
       eq: (columna: string, valor: unknown) => pedido.filtros.push([columna, 'eq', valor]) && cadena,
       is: (columna: string, valor: unknown) => pedido.filtros.push([columna, 'is', valor]) && cadena,
       or: (condicion: string) => pedido.filtros.push(['', 'or', condicion]) && cadena,
@@ -313,6 +314,95 @@ describe('completarZonas', () => {
     await expect(repositorio(alLeer.client).completarZonas(ID, new Map([['#C0392B', 'detalle']]))).rejects.toThrow('No pudimos cargar');
     const alGuardar = clienteDePrueba(({ accion }) => (accion === 'select' ? { data: { secondary_colors: GUARDADOS }, error: null } : { data: null, error: SIN_RED }));
     await expect(repositorio(alGuardar.client).completarZonas(ID, new Map([['#C0392B', 'detalle']]))).rejects.toThrow('No pudimos guardar');
+  });
+});
+
+it('editar sin decir nada de la foto no manda esa columna', async () => {
+  const { client, pedidos } = clienteDePrueba(() => ({ data: FILA, error: null }));
+  const { photoRef: _photoRef, ...sinFoto } = PRENDA;
+  await repositorio(client).update(ID, sinFoto);
+  expect(pedidos[0].datos).toMatchObject({ name: PRENDA.name });
+  expect(Object.keys(pedidos[0].datos as object)).not.toContain('photo_path');
+});
+
+describe('remove', () => {
+  it('borra solo la de esa cuenta', async () => {
+    const { client, pedidos } = clienteDePrueba(() => ({ data: [{ id: ID }], error: null }));
+    await expect(repositorio(client).remove(ID)).resolves.toBeUndefined();
+    expect(pedidos).toEqual([{ accion: 'delete', columnas: 'id', filtros: [['id', 'eq', ID], ['user_id', 'eq', ANA]] }]);
+  });
+
+  it('si no borró ninguna, o falla la red, avisa: nadie puede darla por borrada', async () => {
+    for (const respuesta of [{ data: [], error: null }, { data: null, error: SIN_RED }]) {
+      const { client } = clienteDePrueba(() => respuesta);
+      await expect(repositorio(client).remove(ID)).rejects.toThrow('No pudimos borrar la prenda');
+    }
+  });
+});
+
+describe('cambiarFoto', () => {
+  const NUEVA = `${ANA}/nueva.jpg`;
+  const ANTERIOR = `${ANA}/anterior.jpg`;
+  const ESA_FOTO = [['id', 'eq', ID], ['user_id', 'eq', ANA], ['photo_path', 'eq', ANTERIOR]];
+  /** El bucket solo firma: subir y borrar no son cosa del repositorio. */
+  const conBucket = (client: SupabaseClient) =>
+    Object.assign(client, {
+      storage: { from: () => ({ createSignedUrls: async ([path]: string[]) => ({ data: [{ path, signedUrl: `https://firmada/${path}` }], error: null }) }) },
+    });
+
+  it('manda solo la columna de la foto, y solo si sigue siendo la anterior', async () => {
+    const { client, pedidos } = clienteDePrueba(() => ({ data: { ...FILA, photo_path: NUEVA }, error: null }));
+    await expect(repositorio(conBucket(client)).cambiarFoto(ID, NUEVA, ANTERIOR)).resolves.toMatchObject({
+      id: ID,
+      photoRef: NUEVA,
+      imageUri: `https://firmada/${NUEVA}`,
+    });
+    expect(pedidos).toEqual([{ accion: 'update', columnas: CON_DETALLE, datos: { photo_path: NUEVA }, filtros: ESA_FOTO }]);
+  });
+
+  it('sin las columnas del detalle anda igual', async () => {
+    const { client, pedidos } = clienteDePrueba((pedido) =>
+      pideDetalle(pedido) ? { data: null, error: SIN_COLUMNA['42703'] } : { data: { ...FILA, photo_path: NUEVA }, error: null },
+    );
+    await expect(repositorio(conBucket(client)).cambiarFoto(ID, NUEVA, ANTERIOR)).resolves.toMatchObject({ photoRef: NUEVA });
+    expect(pedidos.map(({ datos, filtros }) => ({ datos, filtros }))).toEqual(Array(2).fill({ datos: { photo_path: NUEVA }, filtros: ESA_FOTO }));
+  });
+
+  it('si ya no existe o tiene otra foto, null; si falla la red, avisa', async () => {
+    const { client, pedidos } = clienteDePrueba(() => ({ data: null, error: null }));
+    await expect(repositorio(client).cambiarFoto(ID, NUEVA, ANTERIOR)).resolves.toBeNull();
+    await expect(repositorio(client).cambiarFoto('1', NUEVA, ANTERIOR)).resolves.toBeNull(); // un id que no es de esta tabla
+    expect(pedidos).toHaveLength(1);
+    const sinRed = clienteDePrueba(() => ({ data: null, error: SIN_RED }));
+    await expect(repositorio(sinRed.client).cambiarFoto(ID, NUEVA, ANTERIOR)).rejects.toThrow('No pudimos guardar la prenda');
+  });
+});
+
+it('editar sin mandar el nombre no lo toca', async () => {
+  const { client, pedidos } = clienteDePrueba(() => ({ data: FILA, error: null }));
+  const datos = { category: 'calzado', colorHex: '#26262B', colorName: 'Negro', secondaryColors: [], seasons: ['verano'], sporty: false, classic: false } as const;
+  await repositorio(client).update(ID, { ...datos, secondaryColors: [], seasons: ['verano'] });
+  expect(pedidos[0].datos).toMatchObject({ category: 'calzado' });
+  expect(pedidos[0].datos).not.toHaveProperty('name');
+});
+
+describe('cambiarNombre', () => {
+  const NUEVO = 'Nike SB Dunk Low Rodeo';
+  const CON_ESE_NOMBRE = [['id', 'eq', ID], ['user_id', 'eq', ANA], ['name', 'eq', 'Zapatilla']];
+
+  it('manda solo el nombre, y solo si sigue siendo el anterior', async () => {
+    const { client, pedidos } = clienteDePrueba(() => ({ data: { ...FILA, name: NUEVO }, error: null }));
+    await expect(repositorio(client).cambiarNombre(ID, NUEVO, 'Zapatilla')).resolves.toMatchObject({ id: ID, name: NUEVO });
+    expect(pedidos).toEqual([{ accion: 'update', columnas: CON_DETALLE, datos: { name: NUEVO }, filtros: CON_ESE_NOMBRE }]);
+  });
+
+  it('si ya no existe o la persona le puso otro, null; si falla la red, avisa', async () => {
+    const { client, pedidos } = clienteDePrueba(() => ({ data: null, error: null }));
+    await expect(repositorio(client).cambiarNombre(ID, NUEVO, 'Zapatilla')).resolves.toBeNull();
+    await expect(repositorio(client).cambiarNombre('1', NUEVO, 'Zapatilla')).resolves.toBeNull(); // un id que no es de esta tabla
+    expect(pedidos).toHaveLength(1);
+    const sinRed = clienteDePrueba(() => ({ data: null, error: SIN_RED }));
+    await expect(repositorio(sinRed.client).cambiarNombre(ID, NUEVO, 'Zapatilla')).rejects.toThrow('No pudimos guardar la prenda');
   });
 });
 

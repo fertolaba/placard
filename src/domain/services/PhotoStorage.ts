@@ -5,8 +5,12 @@
  * Convertir una referencia en una dirección para mostrar lo resuelve cada repositorio.
  */
 export interface PhotoStorage {
-  /** Copia (o sube) la foto a un lugar permanente y devuelve su referencia. */
-  save(sourceUri: string): Promise<string>;
+  /**
+   * Copia (o sube) la foto a un lugar permanente, comprueba que quedó entera y devuelve su referencia, que nunca se repite: así no queda
+   * una foto vieja en caché. Si algo falla, lanza un error y no deja nada a medio guardar. `espejada`: queda dicho en la referencia (ver
+   * esEspejada).
+   */
+  save(sourceUri: string, espejada?: boolean): Promise<string>;
   /** Borra la foto (no falla si ya no existe). */
   remove(ref: string): Promise<void>;
 }

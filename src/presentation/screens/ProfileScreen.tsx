@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { useAuth } from '../auth/AuthProvider';
 import { AppThemeToggle } from '../components/HeaderActions';
+import { AcomodarCalzadoCard } from '../components/profile/AcomodarCalzadoCard';
 import { CompletarDatosCard } from '../components/profile/CompletarDatosCard';
 import { IdentityCard } from '../components/profile/IdentityCard';
 import { PillSwitch } from '../components/profile/PillSwitch';
@@ -128,6 +129,7 @@ export function ProfileScreen() {
             <Section title="Tu placard" aside={`${total} ${total === 1 ? 'prenda' : 'prendas'}`}>
               <WardrobeSummary garments={garments} palette={stats?.palette ?? []} />
               <CompletarDatosCard />
+              <AcomodarCalzadoCard />
             </Section>
 
             <Section title="Tu estilo">

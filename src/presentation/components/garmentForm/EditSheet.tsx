@@ -6,6 +6,7 @@ import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, w
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import { PHOTO_VIEWER_BACKGROUND } from '../../../core/theme/palettes';
+import { useTapaAvisos } from '../../state/avisosDeTodaLaApp';
 import { makeStyles } from '../../theme/makeStyles';
 import { useTheme } from '../../theme/ThemeProvider';
 
@@ -38,6 +39,7 @@ export function EditSheet({ title, subtitle, doneLabel = 'Listo', doneDisabled =
   const reducedMotion = useReducedMotion();
   const translateY = useSharedValue(reducedMotion ? 0 : height);
   const closing = useRef(false);
+  useTapaAvisos(true); // está montada solo mientras se ve
 
   useEffect(() => {
     if (!reducedMotion) translateY.set(withTiming(0, ENTER));

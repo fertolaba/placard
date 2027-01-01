@@ -7,11 +7,12 @@ export class DeleteGarment {
     private readonly photos: PhotoStorage,
   ) {}
 
-  /** Borra la prenda y su foto. Si la prenda ya no existe, no hace nada. */
-  async execute(id: string): Promise<void> {
+  /** Borra la prenda y su foto. Devuelve false, sin hacer nada, si no la encontró: ya no existe o se venció la sesión. */
+  async execute(id: string): Promise<boolean> {
     const current = await this.repository.getById(id);
-    if (!current) return;
+    if (!current) return false;
     await this.repository.remove(id);
     if (current.photoRef !== null) await this.photos.remove(current.photoRef).catch(() => undefined);
+    return true;
   }
 }

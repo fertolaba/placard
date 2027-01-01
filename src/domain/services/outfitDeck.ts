@@ -1,14 +1,17 @@
 import { CATEGORY_ZONE, type BodyZone, type Garment } from '../entities/Garment';
 
 /**
- * El orden del mazo por color. Recibe todas las ideas válidas, de mejor a peor, y elige cuáles salen y en qué orden:
+ * El mazo por color, en dos pasos: arrangeDeck elige qué ideas salen y orderByMatch las pone de mayor a menor match.
+ *
+ * arrangeDeck recibe todas las ideas válidas, de mejor a peor, y arma un mazo variado:
  *
  * 1. Cobertura: primero ideas que no repiten ni la prenda de arriba ni el calzado mientras se pueda, y después las prendas de arriba
  *    o los calzados que faltan. Todo lo que tiene al menos una idea válida aparece.
  * 2. Rondas: los pares arriba + abajo que todavía no salieron, después la segunda idea de cada par y después la tercera.
  *
  * Al elegir la siguiente se cuidan las reglas de RULES, que mandan sobre la ronda y el puntaje. Una idea de más (su par y su calzado ya
- * salieron) que rompería una de las tres primeras no entra: el mazo termina antes.
+ * salieron) que rompería una de las tres primeras no entra: el mazo termina antes. El orden en que las da decide después entre las que
+ * empatan en todo.
  */
 
 /** Lo máximo que sale un mismo arriba + abajo, cada vez con otro calzado. */
@@ -221,7 +224,7 @@ function deal(pool: Pool, size: number): number[] {
 
   /**
    * El último lugar, entre las que ya están, donde esta idea no queda pegada a su par ni a su calzado; null si no hay. Una de más va
-   * recién cuando ya salieron todas las prendas, y ninguna adelanta una prenda de arriba repetida a otra que falta. La primera carta,
+   * recién cuando ya salieron todas las prendas, y ninguna adelanta una prenda de arriba repetida a otra que falta. La primera elegida,
    * que es de las mejores, solo cambia como último recurso.
    */
   const gapFor = (idea: Idea, lastResort: boolean): number | null => {
@@ -285,7 +288,7 @@ function flaws(pool: Pool, deck: readonly number[]): number {
   }, 0);
 }
 
-/** Las ideas que salen en el mazo y en qué orden. `ranked` son todas las válidas, de mejor a peor. */
+/** Las ideas que salen en el mazo, en un orden variado (el que se ve lo pone orderByMatch). `ranked` son todas las válidas, de mejor a peor. */
 export function arrangeDeck<T extends { garments: readonly Garment[] }>(ranked: readonly T[], limit = ranked.length): T[] {
   const pool = buildPool(ranked);
   const covered = (deck: readonly number[]) =>
@@ -301,4 +304,102 @@ export function arrangeDeck<T extends { garments: readonly Garment[] }>(ranked: 
     if (deckFlaws < bestFlaws) [best, bestFlaws] = [deck, deckFlaws];
   }
   return best.map((index) => ranked[index]);
+}
+
+/** Lo que decide el lugar de una idea. */
+export interface DeckPlace {
+  garments: readonly Garment[];
+  match: number; // el porcentaje que se muestra
+  learned: number; // cuánto le gusta a la persona, según lo aprendido (ver learnedPoints)
+}
+
+/** Una diferencia más chica que esta en lo aprendido es por los decimales: es un empate. */
+const SAME_LEARNED = 1e-9;
+
+/**
+ * El orden en que se ven las ideas, en el mazo y en "Por estilo": siempre de mayor a menor match. A igual match, primero lo que más le
+ * gusta a la persona; si también empatan en eso, se acomodan para no dejar pegadas dos con el mismo calzado ni con la misma prenda de
+ * arriba, y en cada lugar va la primera de `looks` que se pueda.
+ */
+export function orderByMatch<T>(looks: readonly T[], placeOf: (look: T) => DeckPlace): T[] {
+  const places = looks.map(placeOf);
+  const sorted = [...looks.keys()].sort((a, b) => places[b].match - places[a].match || places[b].learned - places[a].learned);
+  const ties: number[][] = [];
+  sorted.forEach((index, i) => {
+    const [place, previous] = [places[index], places[sorted[i - 1]]];
+    if (i > 0 && place.match === previous.match && previous.learned - place.learned < SAME_LEARNED) ties[ties.length - 1].push(index);
+    else ties.push([index]);
+  });
+  const inOrder = ties.map((tie) => tie.sort((a, b) => a - b));
+  return spread(buildPool(places), inOrder).map((index) => looks[index]);
+}
+
+/** Cuántos órdenes a medio armar se siguen a la vez, como máximo. Con más casi no se separan mejor, y tarda el triple. */
+const MAX_PATHS = 8;
+
+/** Un orden a medio armar. */
+interface Path {
+  deck: readonly number[];
+  left: readonly number[]; // las del grupo que todavía no tienen lugar
+  repeats: number; // cuántas veces quedó pegado un calzado o una prenda de arriba
+  least: number; // en cuántas termina como mínimo, con las que faltan
+}
+
+/**
+ * Acomoda las ideas de cada grupo, sin mezclar los grupos, para que quede pegada la menor cantidad posible de calzados y de prendas de
+ * arriba, también entre un grupo y el siguiente. Va poniendo una por vez en los mejores órdenes a medio armar.
+ */
+function spread({ ideas, shoePairs }: Pool, groups: readonly (readonly number[])[]): readonly number[] {
+  // Con un solo calzado no hay con qué alternar: no cuenta como repetirlo.
+  const zones = shoePairs.length > 1 ? (['top', 'shoe'] as const) : (['top'] as const);
+  const isSame = (zone: 'top' | 'shoe', garment: number | null, other: Idea | undefined) => garment !== null && garment === other?.[zone];
+
+  /** Cuántas quedan pegadas sí o sí: una prenda que está en más de la mitad de las que faltan no tiene con qué alternar. */
+  const unavoidable = (left: readonly number[], last?: Idea) =>
+    zones.reduce((total, zone) => {
+      const times = new Map<number, number>();
+      for (const index of left) {
+        const garment = ideas[index][zone];
+        if (garment !== null) times.set(garment, (times.get(garment) ?? 0) + 1);
+      }
+      for (const [garment, count] of times) total += Math.max(0, 2 * count - left.length - (isSame(zone, garment, last) ? 0 : 1));
+      return total;
+    }, 0);
+
+  /** Los mejores órdenes con una idea más, hasta `width`. Si empatan, primero los que siguen el orden de llegada. */
+  const addOne = (paths: readonly Path[], width: number): Path[] => {
+    const floor = Math.min(...paths.map(({ least }) => least)); // ninguno puede terminar con menos
+    const longer = new Map<string, Path>();
+    let best = 0;
+    for (const { deck, left, repeats } of paths) {
+      const last = ideas[deck[deck.length - 1]] as Idea | undefined;
+      for (const index of left) {
+        const idea = ideas[index];
+        // Dos con el mismo arriba y el mismo calzado dan igual: va la primera.
+        if (left.find((other) => ideas[other].top === idea.top && ideas[other].shoe === idea.shoe) !== index) continue;
+        const rest = left.filter((other) => other !== index);
+        const total = repeats + zones.filter((zone) => isSame(zone, idea[zone], last)).length;
+        // Si otro orden llega a la misma idea con las mismas por poner, sigue el que repite menos.
+        const key = `${index}/${rest.join()}`;
+        if ((longer.get(key)?.repeats ?? Infinity) <= total) continue;
+        const path = { deck: [...deck, index], left: rest, repeats: total, least: total + unavoidable(rest, idea) };
+        longer.set(key, path);
+        if (path.least === floor && ++best === width) return [...longer.values()].filter(({ least }) => least === floor);
+      }
+    }
+    return [...longer.values()].sort((a, b) => a.least - b.least).slice(0, width);
+  };
+
+  const arrange = (width: number): Path => {
+    let paths: Path[] = [{ deck: [], left: [], repeats: 0, least: 0 }];
+    for (const group of groups) {
+      paths = paths.map((path) => ({ ...path, left: group, least: path.repeats + unavoidable(group, ideas[path.deck[path.deck.length - 1]]) }));
+      for (let placed = 0; placed < group.length; placed++) paths = addOne(paths, width);
+    }
+    return paths[0];
+  };
+  // Siguiendo uno solo casi siempre alcanza, y es mucho más rápido: se prueban más si quedó pegada alguna que quizás se puede separar.
+  const quick = arrange(1);
+  const isBest = quick.repeats === groups.reduce((total, group) => total + unavoidable(group), 0);
+  return (isBest ? quick : arrange(MAX_PATHS)).deck;
 }

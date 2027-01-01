@@ -203,6 +203,15 @@ describe('el color que se repite arriba y en el calzado', () => {
     expect(conCalzado(ROJO)).toBe(true);
   });
 
+  it('un verde que la foto apagó cuenta por su nombre; el verde oliva sigue siendo neutro', () => {
+    const verdeAgua = { name: 'Verde agua', hex: '#8AAD99' };
+    const verdeClaro = { name: 'Verde claro', hex: '#9DB57A' };
+    const oliva = { name: 'Verde oliva', hex: '#6B705C' };
+    expect(repeatedColor(look(verdeClaro, NEGRO, verdeAgua))?.name).toBe('Verde');
+    expect(repeatedColor(look(verdeClaro, NEGRO, oliva))).toBeNull();
+    expect(evaluatePalette(look(oliva, NEGRO, oliva)).groups).toEqual([]);
+  });
+
   it('un neutro no cuenta: "Negro de arriba a abajo" no existe', () => {
     expect(repeatedColor(look(NEGRO, ROJO, NEGRO))).toBeNull();
     expect(repeatedColor([garment('t', 'Camisa de jean', 'arriba', AZUL), pantalonNegro, garment('s', 'Zapatillas', 'calzado', AZUL)])).toBeNull();

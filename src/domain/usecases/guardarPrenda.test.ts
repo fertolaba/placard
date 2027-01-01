@@ -20,7 +20,7 @@ it('al cargar y al editar, el subtipo y el material llegan a la base; cambiar de
   const photos = { save: async (uri: string) => uri, remove: async () => undefined };
   const { photoUri: _photoUri, ...campos } = BORRADOR;
 
-  const { id } = await new AddGarmentWithPhoto(new AddGarment(repository), photos).execute({ ...BORRADOR, subtipo: 'campera_de_cuero', material: 'cuero' });
+  const { id } = await new AddGarmentWithPhoto(new AddGarment(repository), photos, repository).execute({ ...BORRADOR, subtipo: 'campera_de_cuero', material: 'cuero' });
   await expect(repository.getById(id)).resolves.toMatchObject({ subtipo: 'campera_de_cuero', material: 'cuero' });
 
   const editar = new UpdateGarment(repository, photos);
@@ -40,12 +40,31 @@ describe('una ficha abierta desde antes de "Completar datos de mis prendas"', ()
     await repository.completarDetalle(id, 'arriba', { subtipo: 'campera_de_cuero', material: 'cuero' }); // con la ficha ya abierta
     const editar = new UpdateGarment(repository, { save: async (uri) => uri, remove: async () => undefined });
     const guardar = (cambios: Partial<GarmentEdit>) => editar.execute({ ...campos, id, detalleAlAbrir: {}, newPhotoUri: null, ...cambios });
-    return { guardar };
+    return { guardar, repository, id };
   };
 
   it('al guardar otro cambio no borra lo que se completó', async () => {
     const { guardar } = await abrir();
     await expect(guardar({ name: 'La de Berlín' })).resolves.toMatchObject({ name: 'La de Berlín', subtipo: 'campera_de_cuero', material: 'cuero' });
+  });
+
+  it('si mientras tanto se reconoció el modelo, guardar otro cambio no pisa el nombre; uno escrito en la ficha gana', async () => {
+    const { guardar, repository, id } = await abrir();
+    const alAbrir = { name: BORRADOR.name, nombreAlAbrir: BORRADOR.name };
+    await repository.cambiarNombre(id, 'Nike SB Dunk Low Rodeo', BORRADOR.name);
+    await expect(guardar({ ...alAbrir, material: 'gamuza' })).resolves.toMatchObject({ name: 'Nike SB Dunk Low Rodeo', material: 'gamuza' });
+    await expect(guardar({ ...alAbrir, name: 'Las marrones' })).resolves.toMatchObject({ name: 'Las marrones' });
+  });
+
+  it('tampoco lo pisa si el nombre nuevo llega justo cuando se está guardando', async () => {
+    const { guardar, repository, id } = await abrir();
+    const leer = repository.getById.bind(repository);
+    jest.spyOn(repository, 'getById').mockImplementationOnce(async (cual) => {
+      const leida = await leer(cual);
+      await repository.cambiarNombre(id, 'Nike SB Dunk Low Rodeo', BORRADOR.name);
+      return leida;
+    });
+    await expect(guardar({ nombreAlAbrir: BORRADOR.name, material: 'gamuza' })).resolves.toMatchObject({ name: 'Nike SB Dunk Low Rodeo', material: 'gamuza' });
   });
 
   it('lo que la persona eligió en la ficha gana, y lo que quitó queda vacío', async () => {

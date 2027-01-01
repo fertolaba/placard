@@ -1,12 +1,17 @@
+import type { Garment } from '../entities/Garment';
+
 /** Qué hay detrás de la prenda en su foto. */
 export type FondoDeFoto =
   | { tipo: 'transparente' } // ya se le quitó el fondo
   | { tipo: 'claro'; luz: number } // blanco o gris claro parejo; `luz`, de 0 a 1, es qué tan claro
   | { tipo: 'otro' }; // un piso, una cama, una pared de color
 
+/** La foto de una prenda, o una recién sacada que todavía no se guardó: sin `photoRef`, y con su dirección como `id`. */
+export type FotoDePrenda = Pick<Garment, 'id' | 'photoRef' | 'imageUri'>;
+
 /** Mira la foto y dice qué fondo tiene; null si no se pudo leer (o en la web). */
 export interface DetectorDeFondo {
-  detectar(garment: { photoRef: string | null; imageUri: string | null; id: string }): Promise<FondoDeFoto | null>;
+  detectar(foto: FotoDePrenda): Promise<FondoDeFoto | null>;
 }
 
 /** El borde de la foto donde se mira: ahí está el fondo, porque la prenda suele ir al medio. */

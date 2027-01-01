@@ -22,7 +22,7 @@ interface BlockProps {
   value: SavedFilter;
   label: string;
   icon: string;
-  count: number;
+  count: number | null;
   selected: boolean;
   onSelect: (value: SavedFilter) => void;
 }
@@ -52,7 +52,7 @@ const FilterBlock = memo(function FilterBlock({ value, label, icon, count, selec
         onPress={() => onSelect(value)}
         accessibilityRole="button"
         accessibilityState={{ selected }}
-        accessibilityLabel={`${label}: ${count} ${count === 1 ? 'outfit' : 'outfits'}`}
+        accessibilityLabel={count === null ? label : `${label}: ${count} ${count === 1 ? 'outfit' : 'outfits'}`}
       >
         <Animated.View
           style={[
@@ -92,7 +92,7 @@ const FilterBlock = memo(function FilterBlock({ value, label, icon, count, selec
 
 interface Props {
   value: SavedFilter;
-  counts: Record<SavedFilter, number>;
+  counts: Record<SavedFilter, number> | null; // null = todavía no se sabe: el globito queda en su lugar, vacío
   onChange: (value: SavedFilter) => void;
 }
 
@@ -119,7 +119,7 @@ export const SavedFilters = memo(function SavedFilters({ value, counts, onChange
     >
       <View style={[styles.row, { width: rowWidth }]}>
         {FILTERS.map((filter) => (
-          <FilterBlock key={filter.value} {...filter} count={counts[filter.value]} selected={value === filter.value} onSelect={onChange} />
+          <FilterBlock key={filter.value} {...filter} count={counts && counts[filter.value]} selected={value === filter.value} onSelect={onChange} />
         ))}
       </View>
     </ScrollView>
