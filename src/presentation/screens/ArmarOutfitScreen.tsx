@@ -205,7 +205,7 @@ function Armar({ pedido }: { pedido: PedidoDeArmar }) {
         onGuardar={() => void guardarOutfit()}
         onCerrar={cerrarHoja}
       />
-      {aviso ? <Toast key={aviso.vez} message={aviso.texto} placement="top" /> : null}
+      {aviso ? <Toast key={aviso.vez} message={aviso.texto} placement="bajo-encabezado" /> : null}
     </View>
   );
 }

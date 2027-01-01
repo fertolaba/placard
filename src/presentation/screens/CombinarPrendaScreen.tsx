@@ -185,7 +185,7 @@ function Combinar({ id, idea }: { id: string; idea: string | null }) {
           </Text>
         </Pressable>
       </View>
-      {aviso ? <Toast key={aviso.vez} message={aviso.texto} placement="top" /> : null}
+      {aviso ? <Toast key={aviso.vez} message={aviso.texto} placement="bajo-encabezado" /> : null}
     </View>
   );
 }
