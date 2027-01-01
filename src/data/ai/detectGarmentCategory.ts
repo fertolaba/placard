@@ -15,6 +15,7 @@ import type { DetalleVisto, GarmentTypeDetection } from '../../domain/services/C
 import { parseDetalleDePrenda, parseGarmentAnalysis, parsePunta, parseZonasDeColor } from '../../domain/services/garmentAnalysis';
 import type { Punta } from '../../domain/services/orientacion';
 import {
+  GARMENT_ACCESORIO_DEFINITION,
   GARMENT_CALZADO_TIPO_DEFINITIONS,
   GARMENT_CATEGORY_DEFINITIONS,
   GARMENT_COLOR_NAMES_LIST,
@@ -52,19 +53,21 @@ const MODELO_EN_PROMPT = `  - marca: como se escribe ("Nike", "Asics", "New Bala
   - modelo_seguro: true solo si en la foto se lee el nombre de esa línea, se ve su logo o tiene una forma inconfundible, que no puede ser de otra. Que se vea el logo de la marca no alcanza para saber la línea. Si dudás entre dos líneas, si se ve poco o si podría ser una imitación, false. Es mejor false que un modelo equivocado.
   - Esto no cambia ninguna de las otras respuestas: el tipo sigue siendo "Zapatillas", "Botas" o lo que sea, sin la marca ni el modelo.`;
 
-const PROMPT = `Mirá la foto y decí qué prenda es. Usá nombres comunes en Argentina (Remera, Musculosa, Camisa, Chomba, Buzo, Sweater, Campera, Abrigo, Top, Crop top, Corset, Body, Jean, Pantalón, Jogger, Short, Bermuda, Pollera, Minifalda, Calza, Zapatillas, Botas, Sandalias, Ojotas, Zapatos). Si es ropa deportiva o técnica (una campera tipo Nike Tech o de nylon deportivo, un buzo de entrenamiento, un conjunto deportivo), decilo en el tipo: "Campera deportiva", "Buzo deportivo".
+const PROMPT = `Mirá la foto y decí qué prenda es. Usá nombres comunes en Argentina (Remera, Musculosa, Camisa, Chomba, Buzo, Sweater, Campera, Abrigo, Top, Crop top, Corset, Body, Jean, Pantalón, Jogger, Short, Bermuda, Pollera, Minifalda, Calza, Zapatillas, Botas, Sandalias, Ojotas, Zapatos, Gorra, Piluso, Gorro, Lentes, Medias, Bolso, Riñonera, Mochila). Si es ropa deportiva o técnica (una campera tipo Nike Tech o de nylon deportivo, un buzo de entrenamiento, un conjunto deportivo), decilo en el tipo: "Campera deportiva", "Buzo deportivo".
 - categoria: elegí uno de estos valores exactos.
 ${GARMENT_CATEGORY_DEFINITIONS}
-- esPrenda: false si la foto no muestra una sola prenda de esas categorías (por ejemplo un vestido, un accesorio, o algo que no es ropa).
-- manga: "larga" o "corta" para "arriba" y "top" (sin mangas o de tiras cuenta como "corta"); "no_aplica" para "abajo", "pollera" y "calzado".
-- temporadas: en qué épocas se usa, según el largo de manga y el tipo de prenda. Manga larga: ["entretiempo", "invierno"]. Manga corta o sin mangas: ["verano"]. Abrigos gruesos y botas: ["invierno"]. Sandalias y ojotas: ["verano"]. Prendas que sirven todo el año (por ejemplo, zapatillas): las tres.
+${GARMENT_ACCESORIO_DEFINITION}
+- esPrenda: false si la foto no muestra una sola prenda de esas categorías (por ejemplo un vestido, un cinturón, o algo que no es ropa).
+- manga: "larga" o "corta" para "arriba" y "top" (sin mangas o de tiras cuenta como "corta"); "no_aplica" para "abajo", "pollera", "calzado" y "accesorio".
+- temporadas: en qué épocas se usa, según el largo de manga y el tipo de prenda. Manga larga: ["entretiempo", "invierno"]. Manga corta o sin mangas: ["verano"]. Abrigos gruesos y botas: ["invierno"]. Sandalias y ojotas: ["verano"]. Prendas que sirven todo el año (por ejemplo, zapatillas) y accesorios: las tres.
 - Ropa de abajo: pantalones largos y jeans (también joggers y calzas largas): ["entretiempo", "invierno"]. Shorts y bermudas: ["verano"].
 - Polleras: mini o de tela liviana: ["verano"]. Midi o larga de tela liviana: ["verano", "entretiempo"]. De tela gruesa (lana, cuero, corderoy): ["entretiempo", "invierno"].
-- presentacion, proporcion_torso y ruedo: solo para "arriba" y "top"; para "abajo", "pollera" y "calzado", "no_aplica", 0 y "no_aplica". Medí antes de pensar en el corte.
+- presentacion, proporcion_torso y ruedo: solo para "arriba" y "top"; para "abajo", "pollera", "calzado" y "accesorio", "no_aplica", 0 y "no_aplica". Medí antes de pensar en el corte.
 ${GARMENT_SIN_CUERPO_DEFINITIONS}
 - corte: mirá la silueta de la prenda (qué tan pegada va al cuerpo, el ancho y el largo) y elegí uno de estos valores exactos.
 ${GARMENT_CUT_DEFINITIONS}
-- calzado_tipo: solo para calzado; para "arriba", "top", "abajo" y "pollera" devolvé "no_aplica". Elegí por el perfil de la suela y la altura de la caña; si dudás entre "baja" y "gruesa", mirá el grosor de la suela.
+  - Accesorio: "no_aplica".
+- calzado_tipo: solo para calzado; para "arriba", "top", "abajo", "pollera" y "accesorio" devolvé "no_aplica". Elegí por el perfil de la suela y la altura de la caña; si dudás entre "baja" y "gruesa", mirá el grosor de la suela.
 ${GARMENT_CALZADO_TIPO_DEFINITIONS}
   - Mocasines y zapatos de vestir: "baja" (y es_clasica true).
 - color_dominante: el color que ocupa más superficie de la prenda (no del fondo ni de la piel). Elegí el nombre más parecido de esta lista, escrito exactamente igual: ${GARMENT_COLOR_NAMES_LIST}.
@@ -79,9 +82,9 @@ ${GARMENT_FORMALITY_DEFINITIONS}
 ${MATERIAL_EN_PROMPT}
 - subtipo: qué prenda es exactamente. Elegí uno de los valores exactos de su categoría. Si no se distingue o no le va ninguno, "no_se_ve".
 ${GARMENT_CATEGORIES.map((category) => `  Para "${category}":\n${GARMENT_SUBTIPO_DEFINITIONS[category]}`).join('\n')}
-- punta_x, talon_x y punta: hacia qué lado de la foto apunta el calzado. Solo para calzado; para "arriba", "top", "abajo" y "pollera", 0, 0 y "no_aplica".
+- punta_x, talon_x y punta: hacia qué lado de la foto apunta el calzado. Solo para calzado; para "arriba", "top", "abajo", "pollera" y "accesorio", 0, 0 y "no_aplica".
 ${PUNTA_EN_PROMPT}
-- marca, linea y modelo_seguro: qué modelo de calzado es. Solo para calzado; para "arriba", "top", "abajo" y "pollera", "", "" y false.
+- marca, linea y modelo_seguro: qué modelo de calzado es. Solo para calzado; para "arriba", "top", "abajo", "pollera" y "accesorio", "", "" y false.
 ${MODELO_EN_PROMPT}`;
 
 /** Un color con su zona: cada pedido dice qué colores y qué salidas acepta. */

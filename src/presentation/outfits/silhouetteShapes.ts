@@ -1,4 +1,4 @@
-import type { BodyZone, CalzadoTipo } from '../../domain/entities/Garment';
+import type { BodyZone, CalzadoTipo, ZonaDeLook } from '../../domain/entities/Garment';
 import type { StyleId } from '../../domain/entities/StyleReference';
 
 export interface SilhouetteShape {
@@ -13,7 +13,7 @@ export interface SilhouetteShape {
  * Escala de cada zona sobre `w`/`h`. Arriba y abajo conservan la que tenían (el cuadro no cambia);
  * los calzados ya traen su `w`/`h` en puntos de pantalla a 1×.
  */
-export const ZONE_SCALE: Record<BodyZone, number> = { torso: 0.56, piernas: 0.62, pies: 1 };
+export const ZONE_SCALE: Record<BodyZone, number> = { torso: 0.56, piernas: 0.62, pies: 1, accesorio: 0.6 };
 
 /** Las siluetas de siempre: para cuando no hay estilo o el estilo no tiene la suya. */
 export const GENERIC_SHAPES: Record<BodyZone, SilhouetteShape> = {
@@ -27,10 +27,12 @@ export const GENERIC_SHAPES: Record<BodyZone, SilhouetteShape> = {
   piernas: { vb: '0 0 80 100', w: 80, h: 100, main: 'M16 6H64L70 94H46L40 40L34 94H10Z', det: '' },
   // 44×20 a escala 1,5: el cuadro de 66×30 que ya tenía.
   pies: { vb: '0 0 44 20', w: 66, h: 30, main: 'M1 14Q1 6 8 5L16 1Q20 8 30 9Q40 10 43 14V18H1Z', det: '' },
+  // Un bolso con su manija.
+  accesorio: { vb: '0 0 100 100', w: 100, h: 100, main: 'M14 38H30V30Q30 10 50 10Q70 10 70 30V38H86L94 92H6ZM38 38H62V30Q62 18 50 18Q38 18 38 30Z', det: '' },
 };
 
 /** Calzados calcados de fotos de referencia: solo contorno. */
-export const STYLE_SHAPES: Record<StyleId, Record<BodyZone, SilhouetteShape>> = {
+export const STYLE_SHAPES: Record<StyleId, Record<ZonaDeLook, SilhouetteShape>> = {
   'old-money': {
     torso: {
       vb: '0 0 120 120',
@@ -155,7 +157,7 @@ export function silhouetteShape(
   zone: BodyZone,
   styleId?: StyleId | null,
 ): { shape: SilhouetteShape; generic: boolean } {
-  const own = styleId ? STYLE_SHAPES[styleId]?.[zone] : undefined;
+  const own = styleId && zone !== 'accesorio' ? STYLE_SHAPES[styleId]?.[zone] : undefined;
   return own ? { shape: own, generic: false } : { shape: GENERIC_SHAPES[zone], generic: true };
 }
 

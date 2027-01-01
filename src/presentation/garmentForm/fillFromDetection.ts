@@ -68,7 +68,7 @@ export function fillFromDetection(
       fill('calzadoTipo', detection.calzadoTipo);
       if (canFill('sporty')) next = { ...next, sporty: detection.sporty };
     }
-    fill('material', detection.material);
+    fill('material', next.category === 'accesorio' ? null : detection.material);
     fill('seasons', detection.seasons);
     fill('estampado', detection.estampado);
     if (canFill('formalidad')) {

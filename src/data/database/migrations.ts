@@ -2,7 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { SEASONS } from '../../domain/entities/Season';
 import { SAMPLE_GARMENTS } from '../seed/sampleGarments';
 
-export const LATEST_VERSION = 13;
+export const LATEST_VERSION = 14;
 
 /**
  * Lleva la base a la última versión. La versión se guarda en la propia base (PRAGMA user_version),
@@ -109,6 +109,37 @@ export async function runMigrations(db: SQLiteDatabase): Promise<void> {
       await db.execAsync(`
         ALTER TABLE garments ADD COLUMN subtipo TEXT;
         ALTER TABLE garments ADD COLUMN material TEXT;
+      `);
+    }
+    if (version < 14) {
+      // Categoría nueva "accesorio". Como en la versión 6: se arma la tabla de nuevo con el otro CHECK y se copian las prendas.
+      const columnas =
+        'id, name, category, color_hex, color_name, photo_ref, created_at, seasons, sporty, corte, user_id, secondary_colors, classic, calzado_tipo, estampado, formalidad, subtipo, material';
+      await db.execAsync(`
+        CREATE TABLE garments_new (
+          id               TEXT PRIMARY KEY NOT NULL,
+          name             TEXT NOT NULL,
+          category         TEXT NOT NULL CHECK (category IN ('arriba', 'top', 'abajo', 'pollera', 'calzado', 'accesorio')),
+          color_hex        TEXT NOT NULL,
+          color_name       TEXT NOT NULL,
+          photo_ref        TEXT,
+          created_at       TEXT NOT NULL,
+          seasons          TEXT NOT NULL DEFAULT '${SEASONS.join(',')}',
+          sporty           INTEGER NOT NULL DEFAULT 0 CHECK (sporty IN (0, 1)),
+          corte            TEXT,
+          user_id          TEXT,
+          secondary_colors TEXT NOT NULL DEFAULT '[]',
+          classic          INTEGER NOT NULL DEFAULT 0 CHECK (classic IN (0, 1)),
+          calzado_tipo     TEXT CHECK (calzado_tipo IS NULL OR calzado_tipo IN ('baja', 'gruesa', 'alta', 'botita')),
+          estampado        TEXT CHECK (estampado IS NULL OR estampado IN ('liso', 'logo', 'grafico')),
+          formalidad       TEXT CHECK (formalidad IS NULL OR formalidad IN ('clasico', 'casual', 'deportivo')),
+          subtipo          TEXT,
+          material         TEXT
+        );
+        INSERT INTO garments_new (${columnas}) SELECT ${columnas} FROM garments ORDER BY rowid; -- mismo orden: la lista desempata por rowid
+        DROP TABLE garments;
+        ALTER TABLE garments_new RENAME TO garments;
+        CREATE INDEX garments_user_created ON garments (user_id, created_at DESC);
       `);
     }
     await db.execAsync(`PRAGMA user_version = ${LATEST_VERSION}`);

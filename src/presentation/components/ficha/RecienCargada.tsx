@@ -3,9 +3,9 @@ import { useRouter } from 'expo-router';
 import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CATEGORY_ZONE, type Garment } from '../../../domain/entities/Garment';
+import { CATEGORY_ZONE, esCategoriaDeRopa, type Garment } from '../../../domain/entities/Garment';
 import { conQueCombina } from '../../garmentForm/nombreDePrenda';
-import { recienCargadaALaVista, YA_ESTA } from '../../garmentForm/recienCargada';
+import { recienCargadaALaVista, SOLO_GUARDADA, YA_ESTA } from '../../garmentForm/recienCargada';
 import { useAnnouncement } from '../../hooks/useAnnouncement';
 import { useEsperaLarga } from '../../hooks/useEsperaLarga';
 import { useOpcionesParaPrenda } from '../../hooks/useOpcionesParaPrenda';
@@ -46,9 +46,10 @@ export function RecienCargada({ prenda, fotoLocal, onOtra, onCerrar }: Props) {
   const { width, height, fontScale } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const router = useRouter();
+  const seCombina = esCategoriaDeRopa(prenda.category);
   const { opciones, status } = useOpcionesParaPrenda(prenda.id);
-  const { frase, miniaturas, boton } = recienCargadaALaVista(opciones);
-  const buscando = useEsperaLarga(status === 'loading' && opciones === null, DEMORA_MS);
+  const { frase, miniaturas, boton } = seCombina ? recienCargadaALaVista(opciones) : SOLO_GUARDADA;
+  const buscando = useEsperaLarga(seCombina && status === 'loading' && opciones === null, DEMORA_MS);
   useAnnouncement(YA_ESTA);
   useAnnouncement(frase);
 

@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import type { BodyZone } from '../../../domain/entities/Garment';
+import type { ZonaDeLook } from '../../../domain/entities/Garment';
 import { useOutfitsTheme } from '../../outfits/outfitsTheme';
 import { STYLE_ZONES, ZONE_LABELS, type StyleCoverage } from '../../outfits/styleVariants';
 import { styleBadge } from './StyleCarousel';
@@ -14,7 +14,7 @@ function subtitle({ complete, garments, missingZones }: StyleCoverage): string {
   return `Te falta ${list} para completar un look`;
 }
 
-function ZoneRow({ zone, coverage }: { zone: BodyZone; coverage: StyleCoverage }) {
+function ZoneRow({ zone, coverage }: { zone: ZonaDeLook; coverage: StyleCoverage }) {
   const { tokens, transition } = useOutfitsTheme();
   const items = coverage.byZone[zone];
   const label = ZONE_LABELS[zone];

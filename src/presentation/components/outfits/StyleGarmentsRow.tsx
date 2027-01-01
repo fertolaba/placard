@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { memo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import type { BodyZone, Garment } from '../../../domain/entities/Garment';
+import type { BodyZone, Garment, ZonaDeLook } from '../../../domain/entities/Garment';
 import type { StyleId } from '../../../domain/entities/StyleReference';
 import { useOutfitsTheme } from '../../outfits/outfitsTheme';
 import { Silhouette, zoneDimensions } from './GarmentSilhouettes';
@@ -46,7 +46,7 @@ export const ZoneGarment = memo(function ZoneGarment({ zone, garment, size, styl
 });
 
 interface Props {
-  garments: Record<BodyZone, Garment | null>; // null = no hay prenda de ese tipo: va solo el contorno punteado
+  garments: Record<ZonaDeLook, Garment | null>; // null = no hay prenda de ese tipo: va solo el contorno punteado
   size?: number;
   styleId?: StyleId | null; // el estilo en el que se muestra el look; sin él, siluetas genéricas
 }

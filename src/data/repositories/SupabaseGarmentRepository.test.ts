@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { GARMENT_SUBTIPOS, MATERIALES, type NewGarment } from '../../domain/entities/Garment';
+import { GARMENT_CATEGORIES, GARMENT_SUBTIPOS, MATERIALES, type NewGarment } from '../../domain/entities/Garment';
 import { SupabaseGarmentRepository } from './SupabaseGarmentRepository';
 
 interface Pedido {
@@ -406,16 +406,21 @@ describe('cambiarNombre', () => {
   });
 });
 
-describe('la migración de subtipo y material', () => {
-  const sql = readFileSync(join(__dirname, '../../../supabase/migrations/20261231000000_garment_material_subtipo.sql'), 'utf8').replace(/--.*$/gm, '');
+const migracion = (archivo: string) => readFileSync(join(__dirname, '../../../supabase/migrations', archivo), 'utf8').replace(/--.*$/gm, '');
+
+describe('las migraciones de subtipo, material y accesorios', () => {
+  const sql = migracion('20261231000000_garment_material_subtipo.sql');
+  const conAccesorios = migracion('20270101000000_garment_accesorios.sql');
   const sentencias = sql.split(';').map((sentencia) => sentencia.trim().replace(/\s+/g, ' ')).filter(Boolean);
-  const lista = (columna: string) => {
-    const valores = new RegExp(`check \\(${columna} is null or ${columna} in \\(([^)]*)\\)`).exec(sql)?.[1] ?? '';
+  const lista = (columna: string, de = sql) => {
+    const valores = new RegExp(`check \\((?:${columna} is null or )?${columna} in \\(([^)]*)\\)`).exec(de)?.[1] ?? '';
     return [...valores.matchAll(/'([^']*)'/g)].map(([, valor]) => valor);
   };
 
   it('las listas son exactamente las del código', () => {
-    expect(lista('subtipo')).toEqual(Object.values(GARMENT_SUBTIPOS).flat());
+    expect(lista('subtipo', conAccesorios)).toEqual(Object.values(GARMENT_SUBTIPOS).flat());
+    expect(lista('category', conAccesorios)).toEqual([...GARMENT_CATEGORIES]);
+    expect(lista('subtipo', conAccesorios)).toEqual(expect.arrayContaining(lista('subtipo'))); // no saca ninguno
     expect(lista('material')).toEqual([...MATERIALES]);
   });
 

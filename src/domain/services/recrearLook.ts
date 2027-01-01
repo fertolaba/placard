@@ -1,4 +1,4 @@
-import { CATEGORY_ZONE, type BodyZone, type Garment, type Material, type Subtipo } from '../entities/Garment';
+import { CATEGORY_ZONE, esCategoriaDeRopa, type BodyZone, type Garment, type Material, type Subtipo } from '../entities/Garment';
 import type { Elecciones, LookRecreado, OpcionDePrenda, Parecido, PrendaRecreada, ResultadoDelLook } from '../entities/LookRecreado';
 import { SUBTIPOS_DE_TIPO, ZONA_DE_LUGAR, type PrendaDeFoto, type TipoDePrenda } from '../entities/PrendaDeFoto';
 import { rateOutfit } from '../usecases/SuggestOutfits';
@@ -47,6 +47,9 @@ function fichaDe(garment: Garment): Ficha {
     deportiva: esDeportiva(garment, tipo),
   };
 }
+
+/** Las del placard que pueden ir en un look: los accesorios no. */
+const fichasDe = (placard: readonly Garment[]): Ficha[] => placard.filter(({ category }) => esCategoriaDeRopa(category)).map(fichaDe);
 
 /** Lo mismo, de una prenda de la foto. */
 interface FichaDeFoto extends Pick<Ficha, 'lab' | 'deportiva'> {
@@ -461,7 +464,7 @@ const SIN_ELECCIONES: Elecciones = new Map();
  * con lo mejor que queda, sin repetir ninguna prenda.
  */
 export function recrearLook(prendas: readonly PrendaDeFoto[], placard: readonly Garment[], elecciones: Elecciones = SIN_ELECCIONES): LookRecreado {
-  const [mejor] = buscarLooks(candidatasPorLugar(prendas, placard.map(fichaDe), elecciones), 1);
+  const [mejor] = buscarLooks(candidatasPorLugar(prendas, fichasDe(placard), elecciones), 1);
   return aLookRecreado(prendas, mejor.puestas);
 }
 
@@ -482,7 +485,7 @@ export const LIMITE_COMBINACIONES = 8;
  * si ese llega a la mitad de la foto, los demás también: probar otra no puede dejar a la persona lejos.
  */
 export function combinaciones(prendas: readonly PrendaDeFoto[], placard: readonly Garment[], limite = LIMITE_COMBINACIONES): LookRecreado[] {
-  const porLugar = candidatasPorLugar(prendas, placard.map(fichaDe), SIN_ELECCIONES);
+  const porLugar = candidatasPorLugar(prendas, fichasDe(placard), SIN_ELECCIONES);
   const [primera] = buscarLooks(porLugar, 1);
   const vestidos = primera.puestas.filter(Boolean).length;
   const otras = buscarLooks(porLugar, limite, vestidos).filter(({ clave }) => clave !== primera.clave);
@@ -492,7 +495,7 @@ export function combinaciones(prendas: readonly PrendaDeFoto[], placard: readonl
 
 /** La foto en la que más cerca se está, si es mejor que la actual y se tiene al menos la mitad. null = no hay ninguna. */
 export function fotoMasCercana(fotos: ReadonlyMap<string, readonly PrendaDeFoto[]>, placard: readonly Garment[], actual: string): string | null {
-  const fichas = placard.map(fichaDe);
+  const fichas = fichasDe(placard);
   const cuentaDe = (prendas: readonly PrendaDeFoto[]) => {
     // Los reemplazos no cambian la cuenta, y sin ellos no hay coherencia que mirar: así es rápido con muchas fotos.
     const queCuentan = candidatasPorLugar(prendas, fichas, SIN_ELECCIONES).map((unas) => unas.filter(({ parecido }) => cuenta(parecido)));
@@ -615,7 +618,7 @@ function notaDe(prenda: PrendaDeFoto, comparacion: Comparacion): string {
 
 /** Toda la ropa que va en el lugar de esa prenda, de la más parecida a la menos. */
 export function opcionesPara(prenda: PrendaDeFoto, placard: readonly Garment[]): OpcionDePrenda[] {
-  return compararConTodas(prenda, placard.map(fichaDe)).map((una) => ({
+  return compararConTodas(prenda, fichasDe(placard)).map((una) => ({
     garment: una.ficha.garment,
     parecido: una.parecido,
     nota: notaDe(prenda, una),

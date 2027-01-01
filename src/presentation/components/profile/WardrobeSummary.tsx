@@ -1,14 +1,14 @@
 import { memo, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { CATEGORY_ZONE, type BodyZone, type Garment } from '../../../domain/entities/Garment';
+import { CATEGORY_ZONE, type ZonaDeLook, type Garment } from '../../../domain/entities/Garment';
 import type { PaletteEntry } from '../../../domain/usecases/GetWardrobeStats';
 import { useOutfitsTheme } from '../../outfits/outfitsTheme';
 import { representativeGarment, STYLE_ZONES, ZONE_LABELS } from '../../outfits/styleVariants';
 import { ZoneGarment } from '../outfits/StyleGarmentsRow';
 
 interface TileProps {
-  zone: BodyZone;
+  zone: ZonaDeLook;
   items: readonly Garment[];
 }
 
@@ -41,8 +41,11 @@ interface Props {
 export const WardrobeSummary = memo(function WardrobeSummary({ garments, palette }: Props) {
   const { tokens, transition } = useOutfitsTheme();
   const byZone = useMemo(() => {
-    const groups: Record<BodyZone, Garment[]> = { torso: [], piernas: [], pies: [] };
-    for (const garment of garments) groups[CATEGORY_ZONE[garment.category]].push(garment);
+    const groups: Record<ZonaDeLook, Garment[]> = { torso: [], piernas: [], pies: [] };
+    for (const garment of garments) {
+      const zone = CATEGORY_ZONE[garment.category];
+      if (zone !== 'accesorio') groups[zone].push(garment);
+    }
     return groups;
   }, [garments]);
   const names = palette.map((entry) => entry.colorName).join(' · ');

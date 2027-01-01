@@ -1,6 +1,6 @@
 import { initials } from '../../core/utils/initials';
 import { isFormalidad } from '../../domain/entities/Formality';
-import { GARMENT_CATEGORIES, GARMENT_CUTS } from '../../domain/entities/Garment';
+import { CATEGORIAS_DE_ROPA, GARMENT_CUTS } from '../../domain/entities/Garment';
 import {
   esIdDeWikidata,
   ESTILOS_REFERENTE,
@@ -31,7 +31,7 @@ const direccion = (value: unknown): string | null => (typeof value === 'string' 
 
 function toPrenda(raw: unknown): PrendaClave[] {
   const { nombre, categoria, colorHex, corte } = campos<PrendaClave>(raw);
-  const category = enLista(categoria, GARMENT_CATEGORIES);
+  const category = enLista(categoria, CATEGORIAS_DE_ROPA);
   if (texto(nombre) === '' || !category || !esColor(colorHex)) return [];
   const cut = enLista(corte, GARMENT_CUTS[category]);
   return [{ nombre: texto(nombre), categoria: category, colorHex, ...(cut ? { corte: cut } : {}) }];

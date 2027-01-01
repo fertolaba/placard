@@ -22,6 +22,7 @@ const SUBTIPO_TITLES: Record<GarmentCategory, string> = {
   abajo: 'Qué es',
   pollera: 'Largo',
   calzado: 'Calzado',
+  accesorio: 'Qué es',
 };
 
 interface Props {
@@ -30,7 +31,7 @@ interface Props {
   onChange: (draft: GarmentDraft) => void;
 }
 
-/** Qué prenda es exactamente y de qué tela. Son hasta 19 opciones: se ve la elegida, y la lista se abre al tocarla, de a una. */
+/** Qué prenda es exactamente y de qué tela (un accesorio, no). Son hasta 19 opciones: se ve la elegida, y la lista se abre al tocarla, de a una. */
 export function TypeDetailCard({ draft, category, onChange }: Props) {
   const styles = useStyles();
   const [open, setOpen] = useState<'subtipo' | 'material' | null>(null);
@@ -46,16 +47,20 @@ export function TypeDetailCard({ draft, category, onChange }: Props) {
         onToggle={() => toggle('subtipo')}
         onChange={(subtipo) => onChange({ ...draft, subtipo })}
       />
-      <View style={styles.separator} />
-      <OptionRow<Material>
-        title="Tela"
-        options={MATERIALES}
-        labels={MATERIAL_LABELS}
-        value={draft.material}
-        open={open === 'material'}
-        onToggle={() => toggle('material')}
-        onChange={(material) => onChange({ ...draft, material })}
-      />
+      {category === 'accesorio' ? null : (
+        <>
+          <View style={styles.separator} />
+          <OptionRow<Material>
+            title="Tela"
+            options={MATERIALES}
+            labels={MATERIAL_LABELS}
+            value={draft.material}
+            open={open === 'material'}
+            onToggle={() => toggle('material')}
+            onChange={(material) => onChange({ ...draft, material })}
+          />
+        </>
+      )}
     </View>
   );
 }

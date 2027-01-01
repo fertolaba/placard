@@ -1,6 +1,7 @@
 import { normalizeSeasons } from '../entities/Season';
 import { isFormalidad } from '../entities/Formality';
 import {
+  esCategoriaDeRopa,
   GARMENT_CUTS,
   isCalzadoTipo,
   isEstampado,
@@ -58,6 +59,6 @@ export function normalizeGarmentData<T extends Omit<NewGarment, 'photoRef'>>(inp
   const formalidad = isFormalidad(input.formalidad) ? input.formalidad : undefined;
   // El subtipo es de una sola categoría: si la prenda cambió de categoría, se descarta.
   const subtipo = isSubtipoDe(input.category, input.subtipo) ? input.subtipo : undefined;
-  const material = isMaterial(input.material) ? input.material : undefined;
+  const material = esCategoriaDeRopa(input.category) && isMaterial(input.material) ? input.material : undefined;
   return { ...input, name, seasons, corte, calzadoTipo, estampado, formalidad, subtipo, material, secondaryColors };
 }

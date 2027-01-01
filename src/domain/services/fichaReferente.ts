@@ -1,6 +1,6 @@
 import { CLAVES_POR_FICHA, CONFIANZAS, type FichaEstilo, type ResultadoFicha } from '../entities/FichaEstilo';
 import { FORMALIDADES, FORMALITY_OF, type Formalidad } from '../entities/Formality';
-import { CATEGORY_ZONE, GARMENT_CATEGORIES, GARMENT_CUTS } from '../entities/Garment';
+import { CATEGORY_ZONE, CATEGORIAS_DE_ROPA, GARMENT_CUTS } from '../entities/Garment';
 import { ESTILOS_REFERENTE, TOLERANCIAS_GRAFICAS, type ClaveDeEstilo, type PrendaClave } from '../entities/Referente';
 import { colorNamed } from './garmentColors';
 import { STYLE_REFERENCES } from './styleCatalog';
@@ -106,7 +106,7 @@ function prendasDeFicha(value: unknown): PrendaClave[] {
   for (const item of listaDeFicha(value)) {
     const campos = camposDeFicha<AnalisisReferente['prendas'][number]>(item);
     const nombre = limpiarTextoFicha(campos.nombre, MAX_LARGO_PRENDA);
-    const categoria = valorDeListaFicha(campos.categoria, GARMENT_CATEGORIES);
+    const categoria = valorDeListaFicha(campos.categoria, CATEGORIAS_DE_ROPA);
     const color = colorNamed(campos.color);
     const repetida = prendas.some((prenda) => claveDeComparacion(prenda.nombre) === claveDeComparacion(nombre));
     if (nombre === '' || !categoria || !color || repetida) continue;

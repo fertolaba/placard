@@ -266,7 +266,7 @@ const FORMALITY_OF = { clasico: 0, casual: 1, deportivo: 2 };
 // src/domain/entities/Garment.ts --------------------------------------------------------------------------------------
 
 // "top" y "pollera" son categorías propias (no variantes de "arriba" y "abajo"): solo se ofrecen en perfiles femeninos.
-const GARMENT_CATEGORIES = ['arriba', 'top', 'abajo', 'pollera', 'calzado'];
+const CATEGORIAS_DE_ROPA = ['arriba', 'top', 'abajo', 'pollera', 'calzado'];
 
 const CATEGORY_ZONE = {
     arriba: 'torso',
@@ -274,6 +274,7 @@ const CATEGORY_ZONE = {
     abajo: 'piernas',
     pollera: 'piernas',
     calzado: 'pies',
+    accesorio: 'accesorio',
 };
 
 /** Cortes posibles según la categoría (el calzado no tiene). */
@@ -283,6 +284,7 @@ const GARMENT_CUTS = {
     abajo: ['skinny', 'slim', 'straight', 'baggy', 'wide leg', 'flared'],
     pollera: ['lápiz', 'recta', 'acampanada', 'tableada', 'cruzada'],
     calzado: [],
+    accesorio: [],
 };
 
 /** Tipo de calzado, por el perfil de la suela y la altura de la caña. Un mocasín o zapato de vestir es 'baja' + `classic`. */
@@ -344,6 +346,7 @@ const GARMENT_SUBTIPOS = {
     abajo: ['jean', 'pantalon_de_vestir', 'chino', 'cargo', 'jogger', 'pantalon_deportivo', 'short', 'bermuda', 'calza'],
     pollera: ['pollera_corta', 'pollera_midi', 'pollera_larga', 'pollera_short'],
     calzado: ['zapatilla', 'zapato', 'mocasin', 'borcego', 'bota', 'sandalia', 'botin'],
+    accesorio: ['gorra', 'piluso', 'gorro', 'lentes', 'medias', 'bolso', 'rinonera', 'mochila'],
 };
 
 /** Cuántos colores secundarios se guardan como máximo por prenda. */
@@ -587,7 +590,7 @@ function prendasDeFicha(value) {
     for (const item of listaDeFicha(value)) {
         const campos = camposDeFicha(item);
         const nombre = limpiarTextoFicha(campos.nombre, MAX_LARGO_PRENDA);
-        const categoria = valorDeListaFicha(campos.categoria, GARMENT_CATEGORIES);
+        const categoria = valorDeListaFicha(campos.categoria, CATEGORIAS_DE_ROPA);
         const color = colorNamed(campos.color);
         const repetida = prendas.some((prenda) => claveDeComparacion(prenda.nombre) === claveDeComparacion(nombre));
         if (nombre === '' || !categoria || !color || repetida)
@@ -896,6 +899,14 @@ const GARMENT_SUBTIPO_DEFINITIONS = {
   - "bota": cubre el tobillo o más, sin cordones o con la suela fina: chelsea, texana o de caña alta.
   - "sandalia": abierta adelante o atrás: también ojotas, zuecos y Crocs.
   - "botin": SOLO el botín de fútbol, con tapones en la suela. Un zapato abotinado o una bota corta no es un botín.`,
+    accesorio: `  - "gorra": con visera adelante, también trucker.
+  - "piluso": sombrero de tela blanda con ala corta todo alrededor, también bucket.
+  - "gorro": sin visera ni ala, tejido o de abrigo, también beanie.
+  - "lentes": de sol o de ver.
+  - "medias": cortas o largas, solas o de a par.
+  - "bolso": de mano o de hombro: cartera, tote, morral o bolso de viaje.
+  - "rinonera": chica, con correa para la cintura o cruzada en el pecho.
+  - "mochila": con dos tiras, va en la espalda.`,
 };
 
 /** Los nombres de GARMENT_COLORS entre comillas, para pedir "escrito exactamente igual". */
@@ -1040,7 +1051,7 @@ const PROPIEDADES_DE_ROPA = {
             type: 'OBJECT',
             properties: {
                 nombre: { type: 'STRING' },
-                categoria: { type: 'STRING', enum: [...GARMENT_CATEGORIES] },
+                categoria: { type: 'STRING', enum: [...CATEGORIAS_DE_ROPA] },
                 color: { type: 'STRING', enum: COLORES_ESQUEMA_REFERENTE },
                 // El esquema no puede atar el corte a la categoría: eso también lo revisa parseFichaEstilo.
                 corte: { type: 'STRING', enum: [...ALL_GARMENT_CUTS, 'no_aplica'] },
@@ -5724,7 +5735,7 @@ const PROPIEDADES_DE_PRENDA = {
     estampado: { type: 'STRING', enum: [...ESTAMPADOS, 'no_se_ve'] },
     calzado_tipo: { type: 'STRING', enum: [...CALZADO_TIPOS, 'no_aplica', 'no_se_ve'] },
     material: { type: 'STRING', enum: [...MATERIALES, 'no_se_ve'] },
-    subtipo: { type: 'STRING', enum: [...Object.values(GARMENT_SUBTIPOS).flat(), 'no_se_ve'] },
+    subtipo: { type: 'STRING', enum: [...CATEGORIAS_DE_ROPA.flatMap((categoria) => [...GARMENT_SUBTIPOS[categoria]]), 'no_se_ve'] },
 };
 
 const CAMPOS_DE_PRENDA = Object.keys(PROPIEDADES_DE_PRENDA);

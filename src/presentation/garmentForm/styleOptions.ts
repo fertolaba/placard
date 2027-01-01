@@ -10,6 +10,7 @@ const FORMALIDAD_EXAMPLES: Record<BodyZone, Record<Formalidad, string>> = {
   torso: { clasico: 'Camisa, chomba', casual: 'Remera, buzo', deportivo: 'Tech, camiseta' },
   piernas: { clasico: 'Sastrero, chino', casual: 'Jean, cargo', deportivo: 'Jogger, short' },
   pies: { clasico: 'Mocasín, zapato', casual: 'Dunk, Samba', deportivo: 'Running, gym' },
+  accesorio: { clasico: 'Cartera, lentes', casual: 'Gorra, piluso', deportivo: 'De entrenar' },
 };
 
 /** Los ejemplos de cada formalidad según la categoría; sin categoría, los de "arriba". */

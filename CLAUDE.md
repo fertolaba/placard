@@ -49,7 +49,8 @@ Proyecto personal de Fernando: placard de ropa digital. Expo SDK 58, React Nativ
 - Base local SQLite (modo `sqlite`): `src/data/database/migrations.ts` (`LATEST_VERSION`) + `src/data/repositories/SqliteGarmentRepository.ts`. Un campo nuevo de prenda también necesita su bloque acá.
 
 ## Modelo de datos de Garment (`src/domain/entities/Garment.ts`)
-- `name`, `category` (`arriba` | `top` | `abajo` | `pollera` | `calzado`), `corte?` (según `GARMENT_CUTS[category]`)
+- `name`, `category` (`arriba` | `top` | `abajo` | `pollera` | `calzado` | `accesorio`), `corte?` (según `GARMENT_CUTS[category]`)
+- Un `accesorio` (gorra, lentes, medias, bolso…) se guarda y se ve en el placard, pero no entra en outfits, estilos ni referentes: esos usan `CATEGORIAS_DE_ROPA` / `ZonaDeLook`
 - `colorHex` / `colorName`, `secondaryColors` (hasta `MAX_SECONDARY_COLORS` = 3)
 - `seasons` (al menos una)
 - `classic`, `sporty` (booleanos)

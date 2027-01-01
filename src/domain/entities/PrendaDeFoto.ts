@@ -1,5 +1,5 @@
 import type { GarmentColor } from '../services/garmentColors';
-import { GARMENT_SUBTIPOS, type BodyZone, type CalzadoTipo, type Estampado, type Material, type Subtipo } from './Garment';
+import { GARMENT_SUBTIPOS, type ZonaDeLook, type CalzadoTipo, type Estampado, type Material, type Subtipo } from './Garment';
 
 /**
  * Dónde va cada prenda en el look de una foto. "abrigo" es una campera, un saco, un tapado o cualquier prenda abierta sobre
@@ -9,7 +9,7 @@ import { GARMENT_SUBTIPOS, type BodyZone, type CalzadoTipo, type Estampado, type
 export const LUGARES_DE_LOOK = ['abrigo', 'arriba', 'abajo', 'calzado'] as const;
 export type LugarDeLook = (typeof LUGARES_DE_LOOK)[number];
 
-export const ZONA_DE_LUGAR: Record<LugarDeLook, BodyZone> = { abrigo: 'torso', arriba: 'torso', abajo: 'piernas', calzado: 'pies' };
+export const ZONA_DE_LUGAR: Record<LugarDeLook, ZonaDeLook> = { abrigo: 'torso', arriba: 'torso', abajo: 'piernas', calzado: 'pies' };
 
 const TIPOS_DE_TORSO = [
   'campera', // también bomber, de cuero, de jean, deportiva, rompeviento e inflable

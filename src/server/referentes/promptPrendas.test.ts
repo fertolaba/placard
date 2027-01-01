@@ -8,7 +8,7 @@ import {
   GARMENT_SUBTIPO_DEFINITIONS,
 } from '../../data/ai/garmentDefinitions';
 import { PRENDAS_DE_FOTOS } from '../../data/seed/prendasDeFotos';
-import { ALL_GARMENT_CUTS, CALZADO_TIPOS, ESTAMPADOS, GARMENT_SUBTIPOS, MATERIALES } from '../../domain/entities/Garment';
+import { ALL_GARMENT_CUTS, CALZADO_TIPOS, CATEGORIAS_DE_ROPA, ESTAMPADOS, GARMENT_SUBTIPOS, MATERIALES } from '../../domain/entities/Garment';
 import { LUGARES_DE_LOOK, MAX_LARGO_NOMBRE_DE_PRENDA, SUBTIPOS_DE_TIPO, TIPOS_DE_PRENDA } from '../../domain/entities/PrendaDeFoto';
 import { GARMENT_COLORS } from '../../domain/services/garmentColors';
 import { parsePrendasDeFoto } from '../../domain/services/prendasDeFoto';
@@ -59,7 +59,7 @@ describe('pedido de las prendas de una foto', () => {
       GARMENT_CALZADO_TIPO_DEFINITIONS,
       GARMENT_COLOR_NAMES_LIST,
       GARMENT_MATERIAL_DEFINITIONS,
-      ...Object.values(GARMENT_SUBTIPO_DEFINITIONS),
+      ...CATEGORIAS_DE_ROPA.map((categoria) => GARMENT_SUBTIPO_DEFINITIONS[categoria]),
     ]) {
       expect(deteccion).toContain(definicion);
       expect(prompt).toContain(definicion);
@@ -96,8 +96,9 @@ describe('esquema de las prendas de una foto', () => {
     expect(estampado.enum).toEqual([...ESTAMPADOS, 'no_se_ve']);
     expect(calzado_tipo.enum).toEqual([...CALZADO_TIPOS, 'no_aplica', 'no_se_ve']);
     expect(material.enum).toEqual([...MATERIALES, 'no_se_ve']);
-    expect(subtipo.enum).toEqual([...Object.values(GARMENT_SUBTIPOS).flat(), 'no_se_ve']);
-    expect(new Set<string>(Object.values(SUBTIPOS_DE_TIPO).flat())).toEqual(new Set(Object.values(GARMENT_SUBTIPOS).flat()));
+    const deRopa = CATEGORIAS_DE_ROPA.flatMap((categoria): string[] => [...GARMENT_SUBTIPOS[categoria]]); // los accesorios de una foto no se miran
+    expect(subtipo.enum).toEqual([...deRopa, 'no_se_ve']);
+    expect(new Set<string>(Object.values(SUBTIPOS_DE_TIPO).flat())).toEqual(new Set(deRopa));
   });
 
   it('las fotos miradas a mano se pueden contestar con este esquema, y se leen igual', () => {

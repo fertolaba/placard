@@ -1,4 +1,4 @@
-import { GARMENT_CATEGORIES, GARMENT_SUBTIPOS, type Garment, type GarmentCategory, type Subtipo } from '../entities/Garment';
+import { CATEGORIAS_DE_ROPA, GARMENT_SUBTIPOS, type Garment, type GarmentCategory, type Subtipo } from '../entities/Garment';
 import { SUBTIPOS_DE_TIPO } from '../entities/PrendaDeFoto';
 import { cercaniaDeTipos, esSubtipoDeportivo, relacionEntre, SUBTIPOS_CERCANOS, tipoDeGarment } from './tipoDePrenda';
 
@@ -85,8 +85,9 @@ describe('tipoDeGarment', () => {
     expect(tipoDeGarment(prenda(name, category, { subtipo }))).toBe(tipo);
   });
 
-  it('todos los subtipos tienen un tipo', () => {
-    for (const category of GARMENT_CATEGORIES) {
+  it('todos los subtipos de ropa tienen un tipo, y un accesorio ninguno', () => {
+    for (const subtipo of GARMENT_SUBTIPOS.accesorio) expect(tipoDeGarment(prenda('Zapatillas', 'accesorio', { subtipo }))).toBeNull();
+    for (const category of CATEGORIAS_DE_ROPA) {
       for (const subtipo of GARMENT_SUBTIPOS[category]) {
         const tipo = tipoDeGarment(prenda('La de siempre', category, { subtipo }));
         expect(tipo && SUBTIPOS_DE_TIPO[tipo]).toContain(subtipo);

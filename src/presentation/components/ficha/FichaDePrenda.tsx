@@ -87,6 +87,7 @@ export function FichaDePrenda({ prenda, onVolver }: Props) {
   useDiscardQuestion(form.isDirty && ocupada === null, '¿Descartar los cambios?');
 
   const boton = botonDeLaFicha({
+    category: guardada.category,
     subtipo: guardada.subtipo,
     cambios: form.isDirty || form.removal.removing,
     analizando: analyzing || modelo.respondiendo,

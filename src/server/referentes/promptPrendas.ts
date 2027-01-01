@@ -7,7 +7,7 @@ import {
   GARMENT_SUBTIPO_DEFINITIONS,
 } from '../../data/ai/garmentDefinitions';
 import type { GeminiPart } from '../../data/ai/geminiClient';
-import { ALL_GARMENT_CUTS, CALZADO_TIPOS, ESTAMPADOS, GARMENT_SUBTIPOS, MATERIALES, MAX_SECONDARY_COLORS } from '../../domain/entities/Garment';
+import { ALL_GARMENT_CUTS, CALZADO_TIPOS, CATEGORIAS_DE_ROPA, ESTAMPADOS, GARMENT_SUBTIPOS, MATERIALES, MAX_SECONDARY_COLORS } from '../../domain/entities/Garment';
 import {
   LUGARES_DE_LOOK,
   MAX_LARGO_NOMBRE_DE_PRENDA,
@@ -144,7 +144,7 @@ const PROPIEDADES_DE_PRENDA = {
   estampado: { type: 'STRING', enum: [...ESTAMPADOS, 'no_se_ve'] },
   calzado_tipo: { type: 'STRING', enum: [...CALZADO_TIPOS, 'no_aplica', 'no_se_ve'] },
   material: { type: 'STRING', enum: [...MATERIALES, 'no_se_ve'] },
-  subtipo: { type: 'STRING', enum: [...Object.values(GARMENT_SUBTIPOS).flat(), 'no_se_ve'] },
+  subtipo: { type: 'STRING', enum: [...CATEGORIAS_DE_ROPA.flatMap((categoria) => [...GARMENT_SUBTIPOS[categoria]]), 'no_se_ve'] },
 };
 const CAMPOS_DE_PRENDA = Object.keys(PROPIEDADES_DE_PRENDA);
 

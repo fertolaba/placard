@@ -9,6 +9,7 @@ export const CATEGORY_LABELS: Record<GarmentCategory, string> = {
   abajo: 'Abajo',
   pollera: 'Pollera',
   calzado: 'Calzado',
+  accesorio: 'Accesorios',
 };
 
 /** Las categorías que corresponden al perfil, listas para un SegmentedControl. */

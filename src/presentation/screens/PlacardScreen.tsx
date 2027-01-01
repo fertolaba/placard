@@ -8,6 +8,7 @@ import type { SeasonSelection } from '../../domain/entities/Season';
 import { useAuth } from '../auth/AuthProvider';
 import { AddGarmentCard } from '../components/AddGarmentCard';
 import { CategoryFilter, categoryFilterOptions } from '../components/CategoryFilter';
+import { delLugar, FiltroDeAccesorios, type LugarElegido } from '../components/FiltroDeAccesorios';
 import { GarmentCard } from '../components/GarmentCard';
 import { SeasonFilter } from '../components/SeasonFilter';
 import { StateMessage } from '../components/StateMessage';
@@ -65,6 +66,7 @@ export function PlacardScreen() {
   const categoryOptions = categoryFilterOptions(sex);
   const categoryOrder = categoryOptions.map((option) => option.value);
   const [category, setCategory] = useState<CategoryFilterValue>('todo');
+  const [lugar, setLugar] = useState<LugarElegido>('todos'); // solo cuenta en Accesorios
   const { season, setSeason, theme } = useSeasonTheme();
   const live = useGarments(category, season);
 
@@ -97,7 +99,9 @@ export function PlacardScreen() {
 
   const filter = useMemo(() => ({ category, season }), [category, season]);
   const grid = useGridTransition(filter, garmentsFilterKey(category, season), live, reducedMotion, repositionAfterFilter);
-  const { garments, status } = grid.shown;
+  const { status } = grid.shown;
+  const verAccesorios = grid.shown.filter.category === 'accesorio'; // los de la grilla que se ve
+  const garments = useMemo(() => (verAccesorios ? delLugar(grid.shown.garments, lugar) : grid.shown.garments), [verAccesorios, grid.shown.garments, lugar]);
   const filtering = grid.shown.key !== UNFILTERED_KEY; // de la grilla que se ve, no del filtro que está entrando
 
   // Después del primer filtro la grilla deja lugar para llegar siempre a su inicio: con una lista más corta
@@ -114,7 +118,12 @@ export function PlacardScreen() {
   const chooseCategory = (next: CategoryFilterValue) => {
     if (next === category) return; // tocar el filtro activo no hace nada
     prepareFilterChange();
+    if (next === 'accesorio') setLugar('todos');
     setCategory(next);
+  };
+  const chooseLugar = (next: LugarElegido) => {
+    setKeepRoom(true); // con una lista más corta, el encabezado no salta
+    setLugar(next);
   };
   const chooseSeason = (next: SeasonSelection) => {
     if (next === season) return;
@@ -166,7 +175,8 @@ export function PlacardScreen() {
     [headerHeight, keepRoom, listHeight, gridStart],
   );
 
-  const count = `${garments.length} ${garments.length === 1 ? 'prenda' : 'prendas'}`;
+  const unidad = verAccesorios ? 'accesorio' : 'prenda';
+  const count = `${garments.length} ${unidad}${garments.length === 1 ? '' : 's'}`;
   const emptyCloset = garments.length === 0 && !filtering;
   const shownSeason = grid.shown.filter.season;
   const subtitle =
@@ -213,7 +223,7 @@ export function PlacardScreen() {
               renderItem={renderItem}
               ListEmptyComponent={
                 <StateMessage
-                  title="No hay prendas con esos filtros"
+                  title={verAccesorios ? 'No hay accesorios con esos filtros' : 'No hay prendas con esos filtros'}
                   detail="Probá con otra época o categoría, o marcá más épocas en tus prendas."
                   actionLabel="Ver todo"
                   onAction={clearFilters}
@@ -250,6 +260,7 @@ export function PlacardScreen() {
         </View>
         <SeasonFilter value={season} onChange={chooseSeason} />
         <CategoryFilter options={categoryOptions} value={category} onChange={chooseCategory} />
+        {category === 'accesorio' ? <FiltroDeAccesorios value={lugar} onChange={chooseLugar} /> : null}
       </Animated.View>
 
       {/* Fondo detrás del reloj y la Dynamic Island cuando el encabezado ya se fue: las prendas no se mezclan con la hora. */}
@@ -264,6 +275,7 @@ export function PlacardScreen() {
       >
         <SeasonFilter value={season} onChange={chooseSeason} compact />
         <CategoryFilter options={categoryOptions} value={category} onChange={chooseCategory} />
+        {category === 'accesorio' ? <FiltroDeAccesorios value={lugar} onChange={chooseLugar} /> : null}
       </Animated.View>
     </Animated.View>
   );

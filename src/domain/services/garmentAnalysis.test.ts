@@ -16,6 +16,24 @@ function analysis(tipo: string, es_deportiva: boolean, extra: Record<string, unk
   };
 }
 
+it.each([
+  ['gorra', 'Gorra trucker', 'Verde', 'Gorra verde'],
+  ['medias', 'Medias', 'Blanco', 'Medias blancas'],
+  ['lentes', 'Anteojos', 'Negro', 'Lentes negros'],
+  ['rinonera', 'Riñonera', 'Negro', 'Riñonera negra'],
+])('un accesorio (%s): categoría, subtipo y nombre con su color, y de todo el año', (subtipo, tipo, color, nombre) => {
+  const raw = analysis(tipo, true, { categoria: 'accesorio', subtipo, color_dominante: color, material: 'algodon' });
+  expect(parseGarmentAnalysis(raw)).toMatchObject({
+    type: nombre,
+    category: 'accesorio',
+    subtipo,
+    seasons: ['verano', 'entretiempo', 'invierno'],
+    cut: null,
+    material: null,
+    sporty: false,
+  });
+});
+
 describe('parseGarmentAnalysis: prenda clásica', () => {
   it('respeta al modelo en una prenda claramente clásica', () => {
     expect(parseGarmentAnalysis(analysis('Chomba', false, { es_clasica: true }))?.classic).toBe(true);

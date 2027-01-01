@@ -42,6 +42,15 @@ export const blancas = zapatillas('z-blancas', 'Zapatillas blancas', ['Blanco'])
 /** La IA guarda el verde agua como menta o como turquesa, según la foto. */
 export const verdeAgua = (color: 'Menta' | 'Turquesa') => zapatillas('z-verde-agua', 'Zapatillas verde agua', [color, 'Naranja', 'Rojo']);
 
+/** No entran en ningún outfit, tengan el color que tengan. */
+export const cincoAccesorios = [
+  garment('a-gorra', 'Gorra verde', 'accesorio', ['Verde'], { subtipo: 'gorra' }),
+  garment('a-lentes', 'Lentes negros', 'accesorio', ['Negro'], { subtipo: 'lentes' }),
+  garment('a-medias', 'Medias rojas', 'accesorio', ['Rojo'], { subtipo: 'medias' }),
+  garment('a-bolso', 'Bolso azul', 'accesorio', ['Azul', 'Blanco'], { subtipo: 'bolso' }),
+  garment('a-rara', 'Zapatillas de colgar', 'accesorio', ['Blanco']), // sin subtipo y con nombre de calzado
+];
+
 /** Los cuatro placares con las 14 prendas. */
 export const placares = (['Menta', 'Turquesa'] as const).flatMap((color) => {
   const wardrobe = [

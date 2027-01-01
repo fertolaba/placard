@@ -6,7 +6,7 @@ import {
 } from '../../data/ai/garmentDefinitions';
 import { CLAVES_POR_FICHA, CONFIANZAS } from '../../domain/entities/FichaEstilo';
 import { FORMALIDADES } from '../../domain/entities/Formality';
-import { ALL_GARMENT_CUTS, GARMENT_CATEGORIES } from '../../domain/entities/Garment';
+import { ALL_GARMENT_CUTS, CATEGORIAS_DE_ROPA } from '../../domain/entities/Garment';
 import {
   ESTILOS_REFERENTE,
   TOLERANCIAS_GRAFICAS,
@@ -162,7 +162,7 @@ export const PROPIEDADES_DE_ROPA = {
       type: 'OBJECT',
       properties: {
         nombre: { type: 'STRING' },
-        categoria: { type: 'STRING', enum: [...GARMENT_CATEGORIES] },
+        categoria: { type: 'STRING', enum: [...CATEGORIAS_DE_ROPA] },
         color: { type: 'STRING', enum: COLORES_ESQUEMA_REFERENTE },
         // El esquema no puede atar el corte a la categoría: eso también lo revisa parseFichaEstilo.
         corte: { type: 'STRING', enum: [...ALL_GARMENT_CUTS, 'no_aplica'] },

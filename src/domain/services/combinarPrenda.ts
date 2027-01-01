@@ -1,4 +1,4 @@
-import { CATEGORY_ZONE, type BodyZone, type Garment } from '../entities/Garment';
+import { CATEGORY_ZONE, esCategoriaDeRopa, type BodyZone, type Garment, type ZonaDeLook } from '../entities/Garment';
 import type { Outfit } from '../entities/Outfit';
 import { looksFor, toOutfit, type RankedLook } from '../usecases/SuggestOutfits';
 import { hexToHsl } from './colorHarmony';
@@ -13,9 +13,9 @@ export interface OpcionesParaPrenda {
   /** Hasta MAX_OPCIONES, la mejor primero. Vacía = falta ropa (ver `falta`) o nada le va. */
   opciones: readonly Outfit[];
   /** Las prendas distintas que aparecen en todas las ideas válidas, no solo en `opciones`. En la zona de la prenda, ninguna. */
-  combinaCon: Readonly<Record<BodyZone, readonly Garment[]>>;
+  combinaCon: Readonly<Record<ZonaDeLook, readonly Garment[]>>;
   /** Lo que el placard no tiene y sin lo que no hay outfit: 'torso' o 'piernas'. El calzado nunca falta: se puede ir sin. */
-  falta: readonly BodyZone[];
+  falta: readonly ZonaDeLook[];
 }
 
 /** Una idea válida del motor, con las dos prendas que cambian de una a otra. */
@@ -29,7 +29,7 @@ interface Idea {
 }
 
 /** Lo que cambia según de qué prenda se parte, y primero lo que más importa no repetir. */
-const CAMBIAN: Record<BodyZone, readonly [BodyZone, BodyZone]> = {
+const CAMBIAN: Record<ZonaDeLook, readonly [ZonaDeLook, ZonaDeLook]> = {
   torso: ['pies', 'piernas'],
   piernas: ['pies', 'torso'],
   pies: ['piernas', 'torso'],
@@ -111,7 +111,7 @@ function elegir(fijas: readonly Idea[], ideas: readonly Idea[]): Idea[] {
 }
 
 /** Lo que molesta ver una prenda en dos opciones seguidas: antes que nada, el mismo pantalón. */
-const PEGADA: Record<BodyZone, number> = { piernas: 100, torso: 10, pies: 1 };
+const PEGADA: Record<BodyZone, number> = { piernas: 100, torso: 10, pies: 1, accesorio: 0 };
 
 const ordenes = (ideas: readonly Idea[]): Idea[][] =>
   ideas.length === 0 ? [[]] : ideas.flatMap((idea) => ordenes(ideas.filter((otra) => otra !== idea)).map((resto) => [idea, ...resto]));
@@ -132,11 +132,13 @@ function alternar(ideas: readonly Idea[], anterior: Idea): Idea[] {
  * cuáles se ven: primero la mejor y después las que más cambian. Las descartadas hace poco no se esconden: van después de todas las demás.
  */
 export function opcionesPara(prenda: Garment, placard: readonly Garment[], preferencias: OutfitPreferences): OpcionesParaPrenda {
+  // Un accesorio no arma outfits: no hay nada que buscarle.
+  if (!esCategoriaDeRopa(prenda.category)) return { prenda, opciones: [], combinaCon: { torso: [], piernas: [], pies: [] }, falta: [] };
   const zona = CATEGORY_ZONE[prenda.category];
   // Una lista vieja puede tener la misma prenda con los datos de antes, hasta en otra zona.
   const otras = placard.filter(({ id }) => id !== prenda.id);
-  const enZona = (una: BodyZone) => (una === zona ? [prenda] : otras.filter(({ category }) => CATEGORY_ZONE[category] === una));
-  const ropero: Record<BodyZone, readonly Garment[]> = { torso: enZona('torso'), piernas: enZona('piernas'), pies: enZona('pies') };
+  const enZona = (una: ZonaDeLook) => (una === zona ? [prenda] : otras.filter(({ category }) => CATEGORY_ZONE[category] === una));
+  const ropero: Record<ZonaDeLook, readonly Garment[]> = { torso: enZona('torso'), piernas: enZona('piernas'), pies: enZona('pies') };
 
   // Sin los descartes, porque looksFor los saca: se apartan después.
   const sinDescartes = preferencias.excluded.size > 0 ? { ...preferencias, excluded: new Set<string>() } : preferencias;
@@ -147,7 +149,7 @@ export function opcionesPara(prenda: Garment, placard: readonly Garment[], prefe
       const { l: luz } = hexToHsl(abajo.colorHex);
       for (const look of looksFor(arriba, abajo, ropero.pies, sinDescartes)) {
         if (!look?.garments.includes(prenda)) continue; // partiendo de un calzado que no va con esta ropa, sale el par solo
-        const idDe = (una: BodyZone) => look.garments.find(({ category }) => CATEGORY_ZONE[category] === una)?.id ?? null;
+        const idDe = (una: ZonaDeLook) => look.garments.find(({ category }) => CATEGORY_ZONE[category] === una)?.id ?? null;
         const descartada = isExcluded(preferencias, look);
         ideas.push({ look, a: idDe(zonaA), b: idDe(zonaB), descartada, puntos: look.rank - (descartada ? DESCARTADA : 0), luz });
       }
@@ -165,7 +167,7 @@ export function opcionesPara(prenda: Garment, placard: readonly Garment[], prefe
   }
 
   const combinadas = new Set(ideas.flatMap(({ look }) => look.garments));
-  const van = (una: BodyZone) => (una === zona ? [] : ropero[una].filter((otra) => combinadas.has(otra)));
+  const van = (una: ZonaDeLook) => (una === zona ? [] : ropero[una].filter((otra) => combinadas.has(otra)));
   return {
     prenda,
     opciones: elegidas.map(({ look }) => toOutfit(look)),

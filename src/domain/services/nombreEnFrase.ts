@@ -1,10 +1,10 @@
-import { CATEGORY_ZONE, type BodyZone, type Garment, type GarmentCategory } from '../entities/Garment';
+import { CATEGORY_ZONE, esCategoriaDeRopa, type ZonaDeLook, type Garment, type GarmentCategory } from '../entities/Garment';
 import type { LugarDeLook } from '../entities/PrendaDeFoto';
 import { enPalabras } from './nombreCoincide';
 import { concordanciaDe } from './nombreDePrenda';
 import { tipoDeGarment } from './tipoDePrenda';
 
-export const LUGAR_DE_ZONA = { torso: 'arriba', piernas: 'abajo', pies: 'calzado' } as const satisfies Record<BodyZone, LugarDeLook & GarmentCategory>;
+export const LUGAR_DE_ZONA = { torso: 'arriba', piernas: 'abajo', pies: 'calzado' } as const satisfies Record<ZonaDeLook, LugarDeLook & GarmentCategory>;
 
 /** Nombres propios que para tipoDeGarment también dicen qué prenda es: conservan la mayúscula. */
 const MARCAS = new Set('samba jordan dunk converse vans superstar gazelle nike adidas puma birkenstock timberland martens tech'.split(' '));
@@ -16,7 +16,7 @@ const esMarca = (palabra: string): boolean => MARCAS.has(palabra) || MARCAS.has(
 
 /** "remera", "bermuda", "zapatillas": sí. "Nike", "Fila", "Mis": no. */
 export function esTipoDePrenda(palabra: string, { category, ...resto }: Garment): boolean {
-  if (esMarca(palabra)) return false;
+  if (esMarca(palabra) || !esCategoriaDeRopa(category)) return false;
   if (OTRAS_PALABRAS.has(palabra)) return true;
   // Sin los demás datos: tiene que alcanzar con la palabra.
   const sola: Garment = {

@@ -1,5 +1,6 @@
 import type { Formalidad } from '../../domain/entities/Formality';
 import {
+  esCategoriaDeRopa,
   GARMENT_CUTS,
   isSubtipoDe,
   MAX_SECONDARY_COLORS,
@@ -11,7 +12,7 @@ import {
   type Material,
   type Subtipo,
 } from '../../domain/entities/Garment';
-import type { Season } from '../../domain/entities/Season';
+import { SEASONS, type Season } from '../../domain/entities/Season';
 import type { GarmentColor } from '../../domain/services/garmentColors';
 import type { GarmentEdit } from '../../domain/usecases/UpdateGarment';
 
@@ -130,13 +131,16 @@ export function draftFrom(initial: GarmentFormInitial): GarmentDraft {
   };
 }
 
-/** Cambia la categoría y limpia lo que ya no le corresponde: el subtipo, el corte, el tipo de calzado y la camiseta de fútbol. */
+/** Cambia la categoría y limpia lo que ya no le corresponde: el subtipo, el corte, el tipo de calzado, la camiseta de fútbol y la tela de un
+ * accesorio. Un accesorio es de todo el año, salvo que ya se haya elegido otra cosa. */
 export function changeCategory(draft: GarmentDraft, category: GarmentCategory): GarmentDraft {
   if (category === draft.category) return draft;
   return {
     ...draft,
     category,
     subtipo: isSubtipoDe(category, draft.subtipo) ? draft.subtipo : undefined,
+    material: esCategoriaDeRopa(category) ? draft.material : undefined,
+    seasons: !esCategoriaDeRopa(category) && draft.seasons.length === 0 ? SEASONS : draft.seasons,
     corte: draft.corte !== undefined && GARMENT_CUTS[category].includes(draft.corte) ? draft.corte : undefined,
     calzadoTipo: category === 'calzado' ? draft.calzadoTipo : undefined,
     sporty: category === 'arriba' && draft.sporty,

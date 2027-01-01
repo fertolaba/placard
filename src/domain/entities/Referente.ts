@@ -1,5 +1,5 @@
 import type { Formalidad } from './Formality';
-import type { Garment, GarmentCategory } from './Garment';
+import type { CategoriaDeRopa, Garment } from './Garment';
 import type { StyleId } from './StyleReference';
 
 export const ESTILOS_REFERENTE = ['Streetwear', 'Clásico', 'Minimal', 'Vanguardia'] as const;
@@ -31,7 +31,7 @@ export interface ClaveDeEstilo {
 /** Una prenda del look del referente. El corte es informativo: no cuenta para el match. */
 export interface PrendaClave {
   nombre: string;
-  categoria: GarmentCategory;
+  categoria: CategoriaDeRopa;
   colorHex: string; // formato #RRGGBB
   corte?: string;
 }

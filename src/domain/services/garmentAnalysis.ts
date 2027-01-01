@@ -1,4 +1,5 @@
 import {
+  esCategoriaDeRopa,
   GARMENT_CATEGORIES,
   GARMENT_CUTS,
   isCalzadoTipo,
@@ -7,6 +8,7 @@ import {
   isSubtipoDe,
   isZonaDeColor,
   MAX_SECONDARY_COLORS,
+  SUBTIPO_LABELS,
   type CalzadoTipo,
   type ColorSecundario,
   type DetalleDePrenda,
@@ -17,11 +19,12 @@ import {
   type ZonaDeColor,
 } from '../entities/Garment';
 import { isFormalidad, type Formalidad } from '../entities/Formality';
-import { normalizeSeasons, type Season } from '../entities/Season';
+import { normalizeSeasons, SEASONS, type Season } from '../entities/Season';
 import type { GarmentTypeDetection, SleeveLength } from './CategoryDetector';
 import { colorNamed, type GarmentColor } from './garmentColors';
 import { recortarPorPalabra } from './modeloDeCalzado';
 import { enPalabras } from './nombreCoincide';
+import { concordanciaDe, sumarColor } from './nombreDePrenda';
 import type { Punta } from './orientacion';
 
 /** Lo que el modelo de IA tiene que devolver al mirar la foto (los nombres coinciden con el esquema JSON que se le pide). */
@@ -197,6 +200,12 @@ export function parseZonasDeColor(raw: unknown, preguntados: readonly string[]):
   return zonas;
 }
 
+/** "Gorra verde", "Medias blancas". */
+function nombreDeAccesorio(subtipo: Subtipo, color: GarmentColor | null): string {
+  const nombre = SUBTIPO_LABELS[subtipo];
+  return color ? sumarColor(nombre, color.name, concordanciaDe(nombre, null)) : nombre;
+}
+
 const isCategory = (value: unknown): value is GarmentCategory =>
   typeof value === 'string' && (GARMENT_CATEGORIES as readonly string[]).includes(value);
 
@@ -204,7 +213,7 @@ const isCategory = (value: unknown): value is GarmentCategory =>
 export function parseDetalleDePrenda(raw: unknown, category: GarmentCategory): DetalleDePrenda {
   if (typeof raw !== 'object' || raw === null) return {};
   const { subtipo, material } = raw as Partial<Record<keyof GarmentAnalysis, unknown>>;
-  return { ...(isSubtipoDe(category, subtipo) ? { subtipo } : {}), ...(isMaterial(material) ? { material } : {}) };
+  return { ...(isSubtipoDe(category, subtipo) ? { subtipo } : {}), ...(esCategoriaDeRopa(category) && isMaterial(material) ? { material } : {}) };
 }
 
 /**
@@ -215,6 +224,7 @@ export function parseDetalleDePrenda(raw: unknown, category: GarmentCategory): D
  * En una prenda de arriba sin cuerpo, si es "cropped" lo decide la proporción del torso (settleCropped).
  * Los colores que no están en la lista se descartan; los secundarios no repiten el dominante.
  * El tipo de calzado solo vale en calzado y si es uno de CALZADO_TIPOS; si falta o no corresponde, queda null.
+ * Un accesorio es de todo el año, no tiene tela y se nombra con su color: "Gorra verde".
  * Hacia dónde apunta también vale solo en calzado, y si la IA no se contradice (parsePunta). El modelo, solo en calzado y si está segura.
  */
 export function parseGarmentAnalysis(raw: unknown): GarmentTypeDetection | null {
@@ -228,12 +238,13 @@ export function parseGarmentAnalysis(raw: unknown): GarmentTypeDetection | null 
   const category = data.categoria;
   const hasSleeves = category === 'arriba' || category === 'top';
   const sleeve = hasSleeves && (data.manga === 'larga' || data.manga === 'corta') ? data.manga : null;
-  const fromModel = normalizeSeasons(Array.isArray(data.temporadas) ? data.temporadas : []);
+  const esAccesorio = !esCategoriaDeRopa(category);
+  const fromModel = esAccesorio ? [...SEASONS] : normalizeSeasons(Array.isArray(data.temporadas) ? data.temporadas : []);
   const seasons = fromModel.length > 0 ? fromModel : seasonsForSleeve(sleeve);
   const fromModelCut = typeof data.corte === 'string' && GARMENT_CUTS[category].includes(data.corte) ? data.corte : null;
   const { cut, croppedEnDuda } = settleCropped(data, category, fromModelCut);
   const calzadoTipo = category === 'calzado' && isCalzadoTipo(data.calzado_tipo) ? data.calzado_tipo : null;
-  const sporty = data.es_deportiva === true && !containsAnyWord(type, NEVER_SPORTY_WORDS); // si el modelo no lo dice, se asume que no es deportiva
+  const sporty = !esAccesorio && data.es_deportiva === true && !containsAnyWord(type, NEVER_SPORTY_WORDS); // si el modelo no lo dice, se asume que no es deportiva
   // Se mira el corte que dijo el modelo y no `cut`: un "baggy" descartado por no corresponder a la categoría igual delata la prenda.
   const classic =
     data.es_clasica === true &&
@@ -247,7 +258,7 @@ export function parseGarmentAnalysis(raw: unknown): GarmentTypeDetection | null 
   const formalidad = isFormalidad(data.formalidad) ? data.formalidad : null; // lo mismo con la formalidad
   const { subtipo = null, material = null } = parseDetalleDePrenda(data, category);
   return {
-    type,
+    type: esAccesorio && subtipo ? nombreDeAccesorio(subtipo, dominantColor) : type,
     category,
     sleeve,
     seasons,

@@ -1,4 +1,4 @@
-import { CATEGORY_ZONE, type BodyZone, type Garment } from '../../domain/entities/Garment';
+import { CATEGORY_ZONE, type ZonaDeLook, type Garment } from '../../domain/entities/Garment';
 import type { StyleReference } from '../../domain/entities/StyleReference';
 import { garmentFitsStyle } from '../../domain/services/garmentFitsSlot';
 import { orderByMatch } from '../../domain/services/outfitDeck';
@@ -7,8 +7,8 @@ import { learnedPoints, NO_PREFERENCES, type OutfitPreferences } from '../../dom
 import { principalScore, sortByPrincipal } from '../../domain/services/styleAffinity';
 import { STYLE_REFERENCES } from '../../domain/services/styleCatalog';
 
-export const STYLE_ZONES: readonly BodyZone[] = ['torso', 'piernas', 'pies'];
-export const ZONE_LABELS: Record<BodyZone, string> = { torso: 'Arriba', piernas: 'Abajo', pies: 'Calzado' };
+export const STYLE_ZONES: readonly ZonaDeLook[] = ['torso', 'piernas', 'pies'];
+export const ZONE_LABELS: Record<ZonaDeLook, string> = { torso: 'Arriba', piernas: 'Abajo', pies: 'Calzado' };
 
 const MAX_VARIANTS = 60;
 const MAX_EVALUATED = 2000; // tope de combinaciones a puntuar: un placard enorme no traba la pantalla
@@ -16,8 +16,8 @@ const MAX_EVALUATED = 2000; // tope de combinaciones a puntuar: un placard enorm
 export interface StyleCoverage {
   reference: StyleReference;
   garments: Garment[]; // prendas del placard que encajan en alguna pieza del estilo
-  byZone: Record<BodyZone, Garment[]>; // cada zona, de más a menos protagonista en este estilo
-  missingZones: BodyZone[];
+  byZone: Record<ZonaDeLook, Garment[]>; // cada zona, de más a menos protagonista en este estilo
+  missingZones: ZonaDeLook[];
   coveredCount: number; // de 3
   combinations: number; // arriba x abajo x calzado, contando un hueco cuando falta un tipo
   complete: boolean;
@@ -38,8 +38,11 @@ export function styleCoverage(
   references: readonly StyleReference[] = STYLE_REFERENCES,
 ): StyleCoverage {
   const garments = wardrobe.filter((garment) => garmentFitsStyle(reference, garment));
-  const byZone: Record<BodyZone, Garment[]> = { torso: [], piernas: [], pies: [] };
-  for (const garment of sortByPrincipal(garments, reference, references)) byZone[CATEGORY_ZONE[garment.category]].push(garment);
+  const byZone: Record<ZonaDeLook, Garment[]> = { torso: [], piernas: [], pies: [] };
+  for (const garment of sortByPrincipal(garments, reference, references)) {
+    const zone = CATEGORY_ZONE[garment.category];
+    if (zone !== 'accesorio') byZone[zone].push(garment);
+  }
 
   const missingZones = STYLE_ZONES.filter((zone) => byZone[zone].length === 0);
   return {
@@ -59,7 +62,7 @@ export function representativeGarment(items: readonly Garment[]): Garment | null
 }
 
 /** La protagonista de cada zona en el estilo. */
-export function zoneGarments({ byZone }: StyleCoverage): Record<BodyZone, Garment | null> {
+export function zoneGarments({ byZone }: StyleCoverage): Record<ZonaDeLook, Garment | null> {
   return { torso: byZone.torso[0] ?? null, piernas: byZone.piernas[0] ?? null, pies: byZone.pies[0] ?? null };
 }
 

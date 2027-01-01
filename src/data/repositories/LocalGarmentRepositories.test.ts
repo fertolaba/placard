@@ -160,6 +160,7 @@ it('una base de la versión 12 conserva sus prendas, con los dos datos vacíos',
   expect(base.prepare('PRAGMA user_version').get()).toEqual({ user_version: LATEST_VERSION });
   const repository = new SqliteGarmentRepository(async () => db, (ref) => ref, cuentaActual);
   const [vieja] = await repository.getAll();
+  await repository.remove((await repository.add({ ...CAMPERA, category: 'accesorio', subtipo: 'gorra' })).id); // la base los acepta
   expect(vieja).toMatchObject({ id: 'vieja', name: 'Jean' });
   expect([vieja.subtipo, vieja.material]).toEqual([undefined, undefined]);
 

@@ -33,8 +33,9 @@ function colorsValue({ color, secondaryColors }: GarmentDraft): string | null {
   return secondaryColors.length > 0 ? `${color.name} +${secondaryColors.length}` : color.name;
 }
 
-function typeValue({ category, corte, calzadoTipo }: GarmentDraft): string | null {
+function typeValue({ category, corte, calzadoTipo, subtipo }: GarmentDraft): string | null {
   if (category === null) return null;
+  if (category === 'accesorio') return subtipo ? SUBTIPO_LABELS[subtipo] : 'Accesorio';
   const detail = category === 'calzado' ? calzadoTipo && CALZADO_TIPO_LABELS[calzadoTipo] : corte && capitalize(corte);
   return joinParts([CATEGORY_LABELS[category], detail ?? null]);
 }
@@ -65,7 +66,7 @@ export const rowValue = (id: SheetId, draft: GarmentDraft): string | null => VAL
 
 /** Lo mismo, dentro de la hoja: en Tipo suma qué prenda es exactamente y la tela, que en la fila no están. */
 export function sheetValue(id: SheetId, draft: GarmentDraft, conDetalle: boolean): string | null {
-  if (id !== 'tipo' || !conDetalle) return rowValue(id, draft);
+  if (id !== 'tipo' || !conDetalle || draft.category === 'accesorio') return rowValue(id, draft);
   const { subtipo, material } = draft;
   return joinParts([typeValue(draft), subtipo ? SUBTIPO_LABELS[subtipo] : null, material ? MATERIAL_LABELS[material] : null]);
 }

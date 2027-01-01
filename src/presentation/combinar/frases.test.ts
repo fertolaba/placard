@@ -1,4 +1,4 @@
-import { CATEGORY_ZONE, type BodyZone, type Garment, type GarmentCategory } from '../../domain/entities/Garment';
+import { CATEGORY_ZONE, type ZonaDeLook, type Garment, type GarmentCategory } from '../../domain/entities/Garment';
 import { combinaConFrase, conTu, loQueFalta, nombreEnFrase } from './frases';
 
 function prenda(name: string, category: GarmentCategory, extra: Partial<Garment> = {}): Garment {
@@ -60,8 +60,8 @@ it('en una lista, igual que en la frase', () => {
 });
 
 /** Las opciones de una prenda que combina con estas. */
-function opciones(combinaCon: readonly Garment[], falta: readonly BodyZone[] = []) {
-  const enZona = (zona: BodyZone) => combinaCon.filter(({ category }) => CATEGORY_ZONE[category] === zona);
+function opciones(combinaCon: readonly Garment[], falta: readonly ZonaDeLook[] = []) {
+  const enZona = (zona: ZonaDeLook) => combinaCon.filter(({ category }) => CATEGORY_ZONE[category] === zona);
   return { prenda: prenda('Remera', 'arriba'), opciones: [], combinaCon: { torso: enZona('torso'), piernas: enZona('piernas'), pies: enZona('pies') }, falta };
 }
 const varias = (cuantas: number, name: string, category: GarmentCategory) =>

@@ -11,6 +11,7 @@ const ICONS: Record<GarmentCategory, keyof typeof MaterialCommunityIcons.glyphMa
   abajo: 'hanger',
   pollera: 'hanger', // no hay ícono de pollera
   calzado: 'shoe-sneaker',
+  accesorio: 'bag-personal-outline',
 };
 
 interface Props {

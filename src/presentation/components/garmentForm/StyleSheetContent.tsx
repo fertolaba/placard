@@ -45,7 +45,7 @@ export function StyleSheetContent({ draft, detected, onChange }: SheetContentPro
         </View>
         {/* El renglón está siempre reservado: si no, la hoja crecería y las tarjetas se moverían al tocarlas. */}
         <Text style={styles.note} accessibilityLiveRegion="polite">
-          {excludedStylesLine(draft.estampado)}
+          {draft.category === 'accesorio' ? null : excludedStylesLine(draft.estampado)}
         </Text>
       </SheetSection>
     </>

@@ -1,8 +1,8 @@
-import { CALZADO_TIPOS, type BodyZone } from '../../domain/entities/Garment';
+import { CALZADO_TIPOS, type ZonaDeLook } from '../../domain/entities/Garment';
 import { STYLE_IDS } from '../../domain/entities/StyleReference';
 import { CALZADO_SHAPES, GENERIC_SHAPES, silhouetteBox, silhouetteShape, STYLE_SHAPES } from './silhouetteShapes';
 
-const ZONES: BodyZone[] = ['torso', 'piernas', 'pies'];
+const ZONES: ZonaDeLook[] = ['torso', 'piernas', 'pies'];
 
 describe('silhouetteShape', () => {
   it.each(STYLE_IDS)('%s tiene silueta propia de arriba, abajo y calzado', (styleId) => {

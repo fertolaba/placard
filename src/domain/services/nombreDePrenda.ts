@@ -17,6 +17,7 @@ const EXCEPCIONES: Record<string, Concordancia> = {
   cortavientos: { femenino: false, plural: false },
   anorak: { femenino: false, plural: false },
   jersey: { femenino: false, plural: false },
+  lentes: { femenino: false, plural: true },
 };
 
 const terminaEnA = (palabra: string) => /as?$/.test(palabra);
@@ -51,12 +52,14 @@ export const esPlural = (prenda: PrendaDeFoto): boolean => concordanciaDePrenda(
 export const enMinuscula = (texto: string): string => texto.charAt(0).toLowerCase() + texto.slice(1);
 
 /** "Zapatos negros", "Jean ancho celeste", "Buzo gris oscuro". */
-export function nombreConColor(prenda: PrendaDeFoto): string {
-  const nombre = prenda.color.name.toLowerCase();
-  const color = COLORES_QUE_CONCUERDAN.has(nombre) ? concordar(nombre, concordanciaDePrenda(prenda)) : nombre;
+export const nombreConColor = (prenda: PrendaDeFoto): string => sumarColor(prenda.nombre, prenda.color.name, concordanciaDePrenda(prenda));
+
+/** "Gorra" + "Verde" → "Gorra verde"; "Medias" + "Blanco" → "Medias blancas". */
+export function sumarColor(nombre: string, colorName: string, concordancia: Concordancia): string {
+  const enMinusculas = colorName.toLowerCase();
+  const color = COLORES_QUE_CONCUERDAN.has(enMinusculas) ? concordar(enMinusculas, concordancia) : enMinusculas;
   // Por si a la IA se le escapó el color en el nombre: "Buzo negro negro" no.
-  const yaLoDice = enPalabras(prenda.nombre).includes(enPalabras(color)[0]);
-  return yaLoDice ? prenda.nombre : `${prenda.nombre} ${color}`;
+  return enPalabras(nombre).includes(enPalabras(color)[0]) ? nombre : `${nombre} ${color}`;
 }
 
 /** "los zapatos negros"; sin el color, "los zapatos". */

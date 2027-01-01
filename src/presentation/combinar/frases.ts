@@ -1,4 +1,4 @@
-import { CATEGORY_ZONE, type BodyZone, type Garment } from '../../domain/entities/Garment';
+import { CATEGORY_ZONE, esCategoriaDeRopa, type ZonaDeLook, type Garment } from '../../domain/entities/Garment';
 import type { TipoDePrenda } from '../../domain/entities/PrendaDeFoto';
 import type { OpcionesParaPrenda } from '../../domain/services/combinarPrenda';
 import { enPalabras } from '../../domain/services/nombreCoincide';
@@ -14,7 +14,7 @@ function nombreDe(garment: Garment): string {
   const nombre = garment.name.trim();
   const tipo = tipoDeGarment(garment);
   const soloDiceQueEs = enPalabras(nombre).every((palabra) => esTipoDePrenda(palabra, garment) || /^deportiv[oa]s?$/.test(palabra));
-  if (!tipo || !soloDiceQueEs) return nombre;
+  if (!tipo || !soloDiceQueEs || !esCategoriaDeRopa(garment.category)) return nombre;
   const color = { name: garment.colorName, hex: garment.colorHex };
   return nombreConColor({ lugar: LUGAR_DE_ZONA[CATEGORY_ZONE[garment.category]], tipo, nombre, color, secundarios: [] });
 }
@@ -48,7 +48,7 @@ function nombreEnComun(prendas: readonly Garment[]): string | null {
 }
 
 /** "2 pantalones", "1 par de zapatillas", "6 prendas de arriba". null = ninguna. */
-function cuantas(zona: BodyZone, prendas: readonly Garment[]): string | null {
+function cuantas(zona: ZonaDeLook, prendas: readonly Garment[]): string | null {
   const total = prendas.length;
   if (total === 0) return null;
   const comun = nombreEnComun(prendas);

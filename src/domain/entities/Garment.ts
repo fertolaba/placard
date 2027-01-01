@@ -3,18 +3,25 @@ import type { Formalidad } from './Formality';
 import type { Season } from './Season';
 
 // "top" y "pollera" son categorías propias (no variantes de "arriba" y "abajo"): solo se ofrecen en perfiles femeninos.
-export const GARMENT_CATEGORIES = ['arriba', 'top', 'abajo', 'pollera', 'calzado'] as const;
+export const CATEGORIAS_DE_ROPA = ['arriba', 'top', 'abajo', 'pollera', 'calzado'] as const;
+/** Lo que arma un look. Un accesorio se guarda y se ve en el placard, pero no entra en los outfits. */
+export type CategoriaDeRopa = (typeof CATEGORIAS_DE_ROPA)[number];
+export const GARMENT_CATEGORIES = [...CATEGORIAS_DE_ROPA, 'accesorio'] as const;
 export type GarmentCategory = (typeof GARMENT_CATEGORIES)[number];
 
+export const esCategoriaDeRopa = (category: GarmentCategory): category is CategoriaDeRopa => category !== 'accesorio';
+
 /** En qué parte del cuerpo va cada categoría: un look lleva una prenda de torso, una de piernas y, si hay, calzado. */
-export type BodyZone = 'torso' | 'piernas' | 'pies';
-export const CATEGORY_ZONE: Record<GarmentCategory, BodyZone> = {
+export type ZonaDeLook = 'torso' | 'piernas' | 'pies';
+export type BodyZone = ZonaDeLook | 'accesorio';
+export const CATEGORY_ZONE = {
   arriba: 'torso',
   top: 'torso',
   abajo: 'piernas',
   pollera: 'piernas',
   calzado: 'pies',
-};
+  accesorio: 'accesorio',
+} as const satisfies Record<GarmentCategory, BodyZone>;
 
 /** Cortes posibles según la categoría (el calzado no tiene). */
 export const GARMENT_CUTS: Record<GarmentCategory, readonly string[]> = {
@@ -23,6 +30,7 @@ export const GARMENT_CUTS: Record<GarmentCategory, readonly string[]> = {
   abajo: ['skinny', 'slim', 'straight', 'baggy', 'wide leg', 'flared'],
   pollera: ['lápiz', 'recta', 'acampanada', 'tableada', 'cruzada'],
   calzado: [],
+  accesorio: [],
 };
 
 /** Tipo de calzado, por el perfil de la suela y la altura de la caña. Un mocasín o zapato de vestir es 'baja' + `classic`. */
@@ -65,8 +73,15 @@ const CALZADO_ESTAMPADO_TEXTS: EstampadoTexts = {
   examples: { liso: 'Un solo color', logo: 'Tonos neutros', grafico: 'Colores fuertes' },
 };
 
-export const estampadoTextsFor = (category: GarmentCategory): EstampadoTexts =>
-  category === 'calzado' ? CALZADO_ESTAMPADO_TEXTS : ROPA_ESTAMPADO_TEXTS;
+const ACCESORIO_ESTAMPADO_TEXTS: EstampadoTexts = {
+  ...ROPA_ESTAMPADO_TEXTS,
+  examples: { liso: 'Sin dibujos', logo: 'Marca a la vista', grafico: 'Letras, dibujos' },
+};
+
+export function estampadoTextsFor(category: GarmentCategory): EstampadoTexts {
+  if (category === 'accesorio') return ACCESORIO_ESTAMPADO_TEXTS;
+  return category === 'calzado' ? CALZADO_ESTAMPADO_TEXTS : ROPA_ESTAMPADO_TEXTS;
+}
 
 export const isEstampado = (value: unknown): value is Estampado =>
   typeof value === 'string' && (ESTAMPADOS as readonly string[]).includes(value);
@@ -132,6 +147,7 @@ export const GARMENT_SUBTIPOS = {
   abajo: ['jean', 'pantalon_de_vestir', 'chino', 'cargo', 'jogger', 'pantalon_deportivo', 'short', 'bermuda', 'calza'],
   pollera: ['pollera_corta', 'pollera_midi', 'pollera_larga', 'pollera_short'],
   calzado: ['zapatilla', 'zapato', 'mocasin', 'borcego', 'bota', 'sandalia', 'botin'],
+  accesorio: ['gorra', 'piluso', 'gorro', 'lentes', 'medias', 'bolso', 'rinonera', 'mochila'],
 } as const satisfies Record<GarmentCategory, readonly string[]>;
 export type Subtipo = (typeof GARMENT_SUBTIPOS)[GarmentCategory][number];
 export const SUBTIPO_LABELS: Record<Subtipo, string> = {
@@ -180,6 +196,28 @@ export const SUBTIPO_LABELS: Record<Subtipo, string> = {
   bota: 'Bota',
   sandalia: 'Sandalia',
   botin: 'Botín de fútbol', // igual que en `sporty`: en la app los botines son los de jugar
+  gorra: 'Gorra',
+  piluso: 'Piluso',
+  gorro: 'Gorro',
+  lentes: 'Lentes',
+  medias: 'Medias',
+  bolso: 'Bolso',
+  rinonera: 'Riñonera',
+  mochila: 'Mochila',
+};
+
+/** Dónde va cada accesorio: con esto se filtran en el placard. */
+export const LUGARES_DE_ACCESORIO = ['cabeza', 'lentes', 'medias', 'bolso'] as const;
+export type LugarDeAccesorio = (typeof LUGARES_DE_ACCESORIO)[number];
+export const LUGAR_DE_ACCESORIO: Record<(typeof GARMENT_SUBTIPOS)['accesorio'][number], LugarDeAccesorio> = {
+  gorra: 'cabeza',
+  piluso: 'cabeza',
+  gorro: 'cabeza',
+  lentes: 'lentes',
+  medias: 'medias',
+  bolso: 'bolso',
+  rinonera: 'bolso',
+  mochila: 'bolso',
 };
 
 export const isSubtipoDe = (category: GarmentCategory, value: unknown): value is Subtipo =>

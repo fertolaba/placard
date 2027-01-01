@@ -42,7 +42,7 @@ export function GarmentSheet({ id, onDone, onClosed, ...content }: Props) {
   const suggestionOnTop = id !== 'colores' && !(id === 'estilo' && suggestion?.applied);
   const noSeason = id === 'clima' && draft.seasons.length === 0;
   return (
-    <EditSheet {...TEXTS[id]} doneDisabled={noSeason} onDone={onDone} onClosed={onClosed}>
+    <EditSheet {...TEXTS[id]} {...(id === 'tipo' && draft.category === 'accesorio' ? { subtitle: 'Por ahora no entra en los outfits.' } : {})} doneDisabled={noSeason} onDone={onDone} onClosed={onClosed}>
       {suggestionOnTop ? <PhotoSuggestion suggestion={suggestion} onUse={() => suggestion && onChange(suggestion.draft)} /> : null}
       {id === 'colores' ? <ColorsSheetContent {...content} /> : null}
       {id === 'tipo' ? <TypeSheetContent {...content} /> : null}

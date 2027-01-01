@@ -11,6 +11,9 @@ export interface RecienCargadaALaVista {
   boton: 'combinar' | 'armar' | null; // null = le falta ropa: lo que sirve es cargar otra prenda
 }
 
+/** Un accesorio todavía no se combina: alcanza con saber que se guardó. */
+export const SOLO_GUARDADA: RecienCargadaALaVista = { frase: null, miniaturas: [], boton: null };
+
 /** Qué se muestra de una prenda recién cargada. null = se está calculando, o no se pudo: lo demás anda igual. */
 export function recienCargadaALaVista(opciones: OpcionesParaPrenda | null): RecienCargadaALaVista {
   if (!opciones) return { frase: null, miniaturas: [], boton: 'combinar' };

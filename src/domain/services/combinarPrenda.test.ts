@@ -1,5 +1,6 @@
-import { CATEGORY_ZONE, type BodyZone, type Garment, type GarmentCategory } from '../entities/Garment';
+import { CATEGORY_ZONE, type ZonaDeLook, type Garment, type GarmentCategory } from '../entities/Garment';
 import type { Outfit } from '../entities/Outfit';
+import { cincoAccesorios, placares } from '../testing/catorcePrendas';
 import { looksFor, SuggestOutfits } from '../usecases/SuggestOutfits';
 import { MAX_OPCIONES, opcionesPara } from './combinarPrenda';
 import { colorNamed, GARMENT_COLORS } from './garmentColors';
@@ -42,14 +43,22 @@ const seisZapatillas = [
   zapatillas('beige', 'Beige'),
 ];
 
-const enZona = (garments: readonly Garment[], zona: BodyZone) => garments.find(({ category }) => CATEGORY_ZONE[category] === zona)?.id ?? null;
+const enZona = (garments: readonly Garment[], zona: ZonaDeLook) => garments.find(({ category }) => CATEGORY_ZONE[category] === zona)?.id ?? null;
 const idsDe = (outfit: Outfit) => outfit.garments.map(({ id }) => id);
 const clavesDe = (opciones: readonly Outfit[]) => opciones.map((outfit) => idsDe(outfit).join('+'));
-const en = (opciones: readonly Outfit[], zona: BodyZone) => opciones.map(({ garments }) => enZona(garments, zona));
-const idsCon = (combinaCon: Record<BodyZone, readonly Garment[]>) => Object.values(combinaCon).map((lista) => lista.map(({ id }) => id));
+const en = (opciones: readonly Outfit[], zona: ZonaDeLook) => opciones.map(({ garments }) => enZona(garments, zona));
+const idsCon = (combinaCon: Record<ZonaDeLook, readonly Garment[]>) => Object.values(combinaCon).map((lista) => lista.map(({ id }) => id));
 const descartadas = (...claves: string[]): OutfitPreferences => ({
   ...NO_PREFERENCES,
   excluded: new Set(claves.map((clave) => outfitKey(clave.split('+')))),
+});
+
+it('sumar 5 accesorios no cambia con qué se combina ninguna prenda, y un accesorio no se combina', () => {
+  for (const { wardrobe: placard } of placares) {
+    const conAccesorios = [...cincoAccesorios, ...placard];
+    for (const prenda of placard) expect(opcionesPara(prenda, conAccesorios, NO_PREFERENCES)).toEqual(opcionesPara(prenda, placard, NO_PREFERENCES));
+    for (const accesorio of cincoAccesorios) expect(opcionesPara(accesorio, conAccesorios, NO_PREFERENCES)).toMatchObject({ opciones: [], falta: [] });
+  }
 });
 
 describe('remera verde con 2 bermudas de jean y 6 zapatillas', () => {
@@ -248,7 +257,7 @@ it('con placares al azar, no hay un grupo de 5 mejor (probándolos todos)', () =
     ];
     const prenda = una(placard);
     const zona = CATEGORY_ZONE[prenda.category];
-    const de = (otra: BodyZone) => (otra === zona ? [prenda] : placard.filter(({ category }) => CATEGORY_ZONE[category] === otra));
+    const de = (otra: ZonaDeLook) => (otra === zona ? [prenda] : placard.filter(({ category }) => CATEGORY_ZONE[category] === otra));
     const ideas = de('torso').flatMap((arriba) =>
       de('piernas').flatMap((abajo) =>
         [...looksFor(arriba, abajo, de('pies'), NO_PREFERENCES)].flatMap((look) =>
@@ -269,8 +278,8 @@ it('con placares al azar, no hay un grupo de 5 mejor (probándolos todos)', () =
     const rechazadas = elegidas.map(({ clave }) => fuera.has(clave));
     expect(rechazadas).toEqual([...rechazadas].sort());
 
-    const [zonaA, zonaB]: BodyZone[] = zona === 'pies' ? ['piernas', 'torso'] : ['pies', zona === 'torso' ? 'piernas' : 'torso'];
-    const distintas = (grupo: readonly Idea[], otra: BodyZone) => new Set(grupo.flatMap(({ garments }) => enZona(garments, otra) ?? [])).size;
+    const [zonaA, zonaB]: ZonaDeLook[] = zona === 'pies' ? ['piernas', 'torso'] : ['pies', zona === 'torso' ? 'piernas' : 'torso'];
+    const distintas = (grupo: readonly Idea[], otra: ZonaDeLook) => new Set(grupo.flatMap(({ garments }) => enZona(garments, otra) ?? [])).size;
     /** [repetidas habiendo otra sin mostrar, descartadas, distintas de la otra zona, puntaje], para comparar en ese orden. */
     const valor = (grupo: readonly Idea[]) => {
       const con = grupo.filter(({ garments }) => enZona(garments, zonaA) !== null).length;

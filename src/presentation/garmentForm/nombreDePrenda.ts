@@ -81,9 +81,17 @@ const NOMBRES: Record<Subtipo, NombreDePrenda> = {
   bota: de('botas', 'f', true),
   sandalia: de('sandalias', 'f', true),
   botin: de('botines', 'm', true),
+  gorra: de('gorra', 'f'),
+  piluso: de('piluso', 'm'),
+  gorro: de('gorro', 'm'),
+  lentes: de('lentes', 'm', true),
+  medias: de('medias', 'f', true),
+  bolso: de('bolso', 'm'),
+  rinonera: de('riñonera', 'f'),
+  mochila: de('mochila', 'f'),
 };
 
-/** Cómo se nombra UNA prenda en los textos de la app: el calzado en plural, el resto en singular. Sin subtipo, "prenda". */
+/** Cómo se nombra UNA prenda en los textos de la app: el calzado, los lentes y las medias en plural, el resto en singular. Sin subtipo, "prenda". */
 export const nombreDePrenda = (subtipo: Subtipo | undefined): NombreDePrenda => (subtipo ? NOMBRES[subtipo] : PRENDA);
 
 /** "¿Con qué la combino?", "¿Con qué lo combino?", "¿Con qué las combino?". */

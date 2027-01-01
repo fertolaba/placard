@@ -14,6 +14,7 @@ import {
   bermudaDeJean,
   bermudaNegra,
   blancas,
+  cincoAccesorios,
   conZona,
   garment,
   negras,
@@ -33,6 +34,14 @@ const suggest = (wardrobe: Garment[], limit = 30, history: OutfitFeedback[] = []
 };
 const idsOf = (outfit: Outfit) => outfit.garments.map(({ id }) => id);
 const countOf = (items: string[], id: string) => items.filter((item) => item === id).length;
+
+it('sumar 5 accesorios no cambia ninguna idea ni porcentaje del mazo', async () => {
+  for (const { wardrobe: placard } of placares) {
+    const antes = await suggest(placard);
+    expect(antes.length).toBeGreaterThan(5);
+    expect(await suggest([...cincoAccesorios, ...placard])).toEqual(antes);
+  }
+});
 
 describe('el color que se repite arriba y en los pies', () => {
   it('remera roja con letras blancas + bermuda de jean clara + zapatillas rojas y blancas: le gana a la misma ropa con las negras', async () => {

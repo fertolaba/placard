@@ -1,4 +1,4 @@
-import type { Garment, GarmentCategory } from '../entities/Garment';
+import type { Garment, CategoriaDeRopa } from '../entities/Garment';
 import type { PrendaClave, Referente } from '../entities/Referente';
 import { calcularMatch, esMismoColor } from './calcularMatch';
 
@@ -7,7 +7,7 @@ const BLANCO = '#EDEAE4';
 const ROJO = '#C0392B';
 const AZUL = '#2F5FA8';
 
-function prenda(categoria: GarmentCategory, colorHex: string): PrendaClave {
+function prenda(categoria: CategoriaDeRopa, colorHex: string): PrendaClave {
   return { nombre: `${categoria} ${colorHex}`, categoria, colorHex };
 }
 
@@ -29,7 +29,7 @@ function referente(prendasClave: PrendaClave[]): Referente {
 }
 
 let nextId = 0;
-function garment(category: GarmentCategory, colorHex: string, sporty = false): Garment {
+function garment(category: CategoriaDeRopa, colorHex: string, sporty = false): Garment {
   nextId += 1;
   return {
     id: String(nextId),

@@ -1,4 +1,5 @@
 import {
+  esCategoriaDeRopa,
   isMaterial,
   isSubtipoDe,
   isZonaDeColor,
@@ -34,7 +35,9 @@ const MAX_FALLAS_SEGUIDAS = 2;
 /** Cómo quedó una prenda: con algún dato nuevo, sin nada más que hacer, para la próxima vuelta, o por qué no se la pudo mirar. */
 type Paso = 'completada' | 'resuelta' | 'pendiente' | 'saturated' | 'failed';
 
-const leFaltaDetalle = ({ subtipo, material }: DetalleDePrenda): boolean => subtipo === undefined || material === undefined;
+/** De un accesorio no se guarda la tela. */
+const leFaltaDetalle = ({ category, subtipo, material }: DetalleDePrenda & Pick<Garment, 'category'>): boolean =>
+  subtipo === undefined || (material === undefined && esCategoriaDeRopa(category));
 const sinZona = (colores: readonly ColorSecundario[]) => colores.filter(({ zona }) => zona === undefined);
 const leFaltaAlgo = (prenda: Garment): boolean => leFaltaDetalle(prenda) || sinZona(prenda.secondaryColors).length > 0;
 
@@ -132,9 +135,10 @@ export class CompletarDatosDePrendas {
     let pendientes: Garment[] = [];
     if (await this.repository.guardaDetalle()) {
       const [prendas, sinDetalle, sinZonas] = await Promise.all([this.repository.getAll(), this.sinDetalle.getAll(), this.sinZonas.getAll()]);
-      pendientes = prendas.filter(({ id, photoRef, secondaryColors, subtipo, material }) => {
+      pendientes = prendas.filter((prenda) => {
+        const { id, photoRef, secondaryColors } = prenda;
         if (photoRef === null) return false;
-        if (leFaltaDetalle({ subtipo, material }) && sinDetalle.get(id) !== photoRef) return true;
+        if (leFaltaDetalle(prenda) && sinDetalle.get(id) !== photoRef) return true;
         return sinZona(secondaryColors).length > 0 && sinZonas.get(id) !== huellaDeZonas(photoRef, secondaryColors);
       });
     }
@@ -158,7 +162,7 @@ export class CompletarDatosDePrendas {
     const { subtipo, material } = resultado.detalle;
     const nuevo: DetalleDePrenda = {
       ...(ahora.subtipo === undefined && isSubtipoDe(ahora.category, subtipo) && { subtipo }),
-      ...(ahora.material === undefined && isMaterial(material) && { material }),
+      ...(ahora.material === undefined && esCategoriaDeRopa(ahora.category) && isMaterial(material) && { material }),
     };
     const zonas = zonasNuevas(ahora.secondaryColors, resultado.detalle);
     const hayDetalle = Object.keys(nuevo).length > 0;

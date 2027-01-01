@@ -1,4 +1,4 @@
-import { CATEGORY_ZONE, type BodyZone, type Garment, type Subtipo } from '../entities/Garment';
+import { CATEGORY_ZONE, esCategoriaDeRopa, type ZonaDeLook, type Garment, type Subtipo } from '../entities/Garment';
 import { SUBTIPOS_DE_TIPO, type TipoDePrenda } from '../entities/PrendaDeFoto';
 import { enPalabras } from './nombreCoincide';
 
@@ -6,7 +6,7 @@ import { enPalabras } from './nombreCoincide';
  * Con qué palabras se nombra cada tipo, en singular y sin tildes. Los nombres los pone la IA ("Remera", "Jogger", "Crop top")
  * o la persona ("Chino beige", "Mis Samba").
  */
-const PALABRAS: Record<BodyZone, Partial<Record<TipoDePrenda, string>>> = {
+const PALABRAS: Record<ZonaDeLook, Partial<Record<TipoDePrenda, string>>> = {
   torso: {
     campera: 'campera camperon chaqueta cazadora bomber puffer parka anorak rompeviento cortaviento softshell varsity',
     saco: 'saco blazer ambo',
@@ -42,16 +42,16 @@ const PALABRAS: Record<BodyZone, Partial<Record<TipoDePrenda, string>>> = {
 };
 
 /** Palabras que dicen poco: ceden ante otra más precisa ("Pantalón cargo", "Remera musculosa", "Zapatos de taco", "Ojotas Nike"). */
-const PALABRAS_GENERICAS: Record<BodyZone, Partial<Record<TipoDePrenda, string>>> = {
+const PALABRAS_GENERICAS: Record<ZonaDeLook, Partial<Record<TipoDePrenda, string>>> = {
   torso: { remera: 'remera remeron shirt', camiseta: 'jersey' },
   piernas: { pantalon: 'pantalon' },
   pies: { zapatos: 'zapato', zapatillas: 'samba jordan dunk converse vans superstar gazelle nike adidas puma' },
 };
 
-type Vocabulario = Record<BodyZone, ReadonlyMap<string, TipoDePrenda>>;
+type Vocabulario = Record<ZonaDeLook, ReadonlyMap<string, TipoDePrenda>>;
 
-function vocabulario(palabras: Record<BodyZone, Partial<Record<TipoDePrenda, string>>>): Vocabulario {
-  const deZona = (zona: BodyZone) =>
+function vocabulario(palabras: Record<ZonaDeLook, Partial<Record<TipoDePrenda, string>>>): Vocabulario {
+  const deZona = (zona: ZonaDeLook) =>
     new Map(
       (Object.entries(palabras[zona]) as [TipoDePrenda, string][]).flatMap(([tipo, lista]) =>
         // En plural también: "jeans", "mocasines".
@@ -86,6 +86,7 @@ function tipoSegunDatos({ category, calzadoTipo, classic, formalidad, sporty }: 
 /** Por el nombre y, si no alcanza, por los otros datos. */
 function tipoSinSubtipo(garment: Garment): TipoDePrenda | null {
   const { category, name, sporty } = garment;
+  if (!esCategoriaDeRopa(category)) return null; // un accesorio no es de ningún tipo de los looks
   if (category === 'pollera') return 'pollera';
   if (category === 'calzado' && sporty) return 'zapatillas'; // los botines de fútbol, no los de vestir
   const zona = CATEGORY_ZONE[category];

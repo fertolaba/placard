@@ -1,5 +1,5 @@
 import { CONFIANZAS } from '../../domain/entities/FichaEstilo';
-import { GARMENT_CATEGORIES } from '../../domain/entities/Garment';
+import { CATEGORIAS_DE_ROPA } from '../../domain/entities/Garment';
 import { ESTILOS_REFERENTE, TOLERANCIAS_GRAFICAS } from '../../domain/entities/Referente';
 import { ETIQUETAS_REFERENTE, MAX_LARGO_DESCRIPCION, MAX_LARGO_TITULO } from '../../domain/services/fichaReferente';
 import { GARMENT_COLORS } from '../../domain/services/garmentColors';
@@ -43,7 +43,7 @@ describe('prompt de la ficha', () => {
 
   it('explica cada valor de las listas del dominio', () => {
     const prompt = promptReferente(PERSONA);
-    const valores = [...CONFIANZAS, ...ETIQUETAS_REFERENTE, ...TOLERANCIAS_GRAFICAS, ...GARMENT_CATEGORIES, ...GARMENT_COLORS.map((color) => color.name)];
+    const valores = [...CONFIANZAS, ...ETIQUETAS_REFERENTE, ...TOLERANCIAS_GRAFICAS, ...CATEGORIAS_DE_ROPA, ...GARMENT_COLORS.map((color) => color.name)];
     for (const valor of valores) expect(prompt).toContain(`"${valor}"`);
     expect(prompt).not.toMatch(/undefined|\[object/);
   });

@@ -14,6 +14,9 @@ export const GARMENT_CATEGORY_DEFINITIONS = `  - "top": prenda de arriba femenin
   - "abajo": pantalones, jeans, joggers, calzas, shorts y bermudas (todo lo que tiene dos piernas).
   - "calzado": zapatillas, zapatos, botas, sandalias, ojotas.`;
 
+/** Va aparte: la función `referentes` usa las categorías de arriba y no mira accesorios. */
+export const GARMENT_ACCESORIO_DEFINITION = `  - "accesorio": gorras, pilusos, gorros, lentes, medias, bolsos, riñoneras y mochilas. Cinturones, bufandas, relojes y joyas no: con esos, esPrenda es false.`;
+
 export const GARMENT_CUT_DEFINITIONS = `  - Arriba: "ajustado" (pegada al cuerpo), "regular" (calce clásico, ni pegada ni suelta), "oversize" (holgada, hombros caídos, más grande que el talle), "boxy" (recta y ancha, de forma cuadrada, largo hasta la cadera), "cropped" (corta, deja ver la cintura).
   - Top: "ajustado" (pegado al cuerpo, como un corset o un body), "regular" (calce clásico), "oversize" (holgado), "cropped" (corto, deja ver la cintura).
   - Abajo: "skinny" (pegado a toda la pierna), "slim" (angosto pero no pegado), "straight" (recto desde la cadera hasta el tobillo), "baggy" (holgado, con mucha tela, suele angostarse abajo), "wide leg" (ancho desde la cadera y en toda la pierna), "flared" (acampanado, oxford o pata de elefante: ajustado hasta la rodilla y se abre recién de la rodilla para abajo).
@@ -122,6 +125,14 @@ export const GARMENT_SUBTIPO_DEFINITIONS: Record<GarmentCategory, string> = {
   - "bota": cubre el tobillo o más, sin cordones o con la suela fina: chelsea, texana o de caña alta.
   - "sandalia": abierta adelante o atrás: también ojotas, zuecos y Crocs.
   - "botin": SOLO el botín de fútbol, con tapones en la suela. Un zapato abotinado o una bota corta no es un botín.`,
+  accesorio: `  - "gorra": con visera adelante, también trucker.
+  - "piluso": sombrero de tela blanda con ala corta todo alrededor, también bucket.
+  - "gorro": sin visera ni ala, tejido o de abrigo, también beanie.
+  - "lentes": de sol o de ver.
+  - "medias": cortas o largas, solas o de a par.
+  - "bolso": de mano o de hombro: cartera, tote, morral o bolso de viaje.
+  - "rinonera": chica, con correa para la cintura o cruzada en el pecho.
+  - "mochila": con dos tiras, va en la espalda.`,
 };
 
 /** Cuánto pesa un color secundario. Un "detalle" no cuenta al combinar la prenda: unas letras rojas no la vuelven roja. */
