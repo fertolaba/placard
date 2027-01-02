@@ -60,6 +60,18 @@ describe('la miniatura', () => {
   });
 });
 
+it('en una miniatura de 66×96 entran tres prendas, una arriba de la otra', () => {
+  const { apiladas, cuadros } = cuadrosDeMiniatura(['torso', 'piernas', 'pies'], 66, 96);
+  expect(apiladas).toBe(true);
+  expect(cuadros).toHaveLength(3);
+  const [arriba, abajo, calzado] = cuadros.map(({ alto }) => alto);
+  expect(arriba + abajo + calzado + AIRE_DE_MINIATURA * 2).toBeLessThanOrEqual(96 - MARGEN_DE_MINIATURA * 2);
+  expect(arriba).toBe(abajo);
+  expect(calzado).toBeLessThan(abajo);
+  expect(calzado).toBeGreaterThanOrEqual(20);
+  for (const { ancho } of cuadros) expect(ancho).toBeLessThanOrEqual(66 - MARGEN_DE_MINIATURA * 2);
+});
+
 it('en un iPhone chico, el lienzo de armar, los casilleros y el texto entran sin deslizar', () => {
   const libre = 667 - 68 - 70;
   const lienzo = altoDelLienzoDeArmar(libre, 1);

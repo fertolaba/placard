@@ -3,7 +3,7 @@ import type { DetectionResult, GarmentTypeDetection } from '../../domain/service
 import { cutsFor } from '../../domain/services/garmentCatalog';
 import type { GarmentColor } from '../../domain/services/garmentColors';
 import { analysisProblemOf, type AnalysisProblem } from '../components/garmentAnalysisStatus';
-import { fillFromDetection, isEmptyField } from './fillFromDetection';
+import { climaPropuesto, fillFromDetection, isEmptyField } from './fillFromDetection';
 import {
   DRAFT_FIELDS,
   draftFrom,
@@ -113,6 +113,13 @@ function touchedBySheet(state: GarmentFormState, next: GarmentDraft): ReadonlySe
   return new Set([...state.touched, ...changed]);
 }
 
+/** Con otra tela, el clima que se propuso cambia; si la dejó vacía, no. El que eligió la persona, o el de una prenda guardada, tampoco. */
+function conClimaDeLaTela({ draft: antes, touched, detection }: GarmentFormState, draft: GarmentDraft): GarmentDraft {
+  const loEligio = touched.has('seasons') || !sameFields(antes, draft, ['seasons']);
+  if (loEligio || !detection || !draft.material || antes.material === draft.material) return draft;
+  return { ...draft, seasons: climaPropuesto(draft, detection) ?? draft.seasons };
+}
+
 /** El nombre nuevo es el punto de partida, y se ve salvo que la persona ya haya escrito otro. También en la copia de la hoja abierta. */
 function renombrar(state: GarmentFormState, name: string): GarmentFormState {
   const { baseline, draft, sheet } = state;
@@ -135,7 +142,7 @@ export function garmentFormReducer(state: GarmentFormState, action: GarmentFormA
       const { draft } = state.sheet;
       const sameType = sameFields(state.draft, draft, ['category', 'corte']);
       const detection = sameType ? state.detection : withoutDoubt(state.detection); // ya decidió: no hace falta preguntarle
-      return { ...state, draft, touched: touchedBySheet(state, draft), detection };
+      return { ...state, draft: conClimaDeLaTela(state, draft), touched: touchedBySheet(state, draft), detection };
     }
     case 'closeSheet':
       return { ...state, sheet: null };

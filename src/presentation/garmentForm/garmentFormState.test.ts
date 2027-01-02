@@ -35,6 +35,7 @@ const SHOE: GarmentTypeDetection = {
   type: 'Zapatilla',
   category: 'calzado',
   sleeve: null,
+  grosor: null,
   seasons: ['verano', 'entretiempo', 'invierno'],
   cut: null,
   croppedEnDuda: false,
@@ -97,6 +98,61 @@ describe('hojas', () => {
 
   it('no se abren mientras se analiza', () => {
     expect(run(createFormState(undefined), start, { type: 'openSheet', id: 'tipo' }).sheet).toBeNull();
+  });
+});
+
+describe('el clima sigue a la tela', () => {
+  const REMERA: GarmentTypeDetection = { ...JACKET, type: 'Remera', subtipo: 'remera', material: 'algodon', sleeve: 'corta', grosor: 'fina', seasons: ['verano'] };
+  const enHoja = (state: GarmentFormState, id: 'tipo' | 'clima', cambios: Partial<GarmentDraft>) =>
+    run(state, { type: 'openSheet', id }, { type: 'editSheet', draft: { ...state.draft, ...cambios } }, { type: 'commitSheet' }, { type: 'closeSheet' });
+
+  it('al cambiar la tela se actualiza, y sigue sin contar como elegido a mano', () => {
+    const conFrisa = enHoja(analyzed(REMERA), 'tipo', { material: 'frisa' });
+    expect(conFrisa.draft).toMatchObject({ material: 'frisa', seasons: ['entretiempo'] });
+    expect(conFrisa.touched.has('seasons')).toBe(false);
+    expect(enHoja(conFrisa, 'tipo', { material: 'algodon' }).draft.seasons).toEqual(['verano']);
+  });
+
+  it('cambiar otra cosa de esa hoja no lo toca', () => {
+    expect(enHoja(analyzed(REMERA), 'tipo', { corte: 'oversize' }).draft.seasons).toEqual(['verano']);
+  });
+
+  it('dejar la tela vacía no vuelve al clima de la que se había corregido', () => {
+    const conFrisa = enHoja(analyzed(REMERA), 'tipo', { material: 'frisa' });
+    expect(enHoja(conFrisa, 'tipo', { material: undefined }).draft).toMatchObject({ material: undefined, seasons: ['entretiempo'] });
+  });
+
+  it('con el tipo y la tela en la misma hoja, vale si sigue siendo de arriba', () => {
+    expect(enHoja(analyzed(REMERA), 'tipo', { category: 'top', material: 'frisa' }).draft.seasons).toEqual(['entretiempo']);
+    expect(enHoja(analyzed(REMERA), 'tipo', { category: 'abajo', material: 'frisa' }).draft.seasons).toEqual(['verano']);
+  });
+
+  it('el que eligió la persona no se pisa', () => {
+    const elegido = enHoja(analyzed(REMERA), 'clima', { seasons: ['invierno'] });
+    expect(enHoja(elegido, 'tipo', { material: 'frisa' }).draft.seasons).toEqual(['invierno']);
+  });
+
+  it('el de una prenda guardada tampoco, aunque se la vuelva a analizar', () => {
+    const guardada = createFormState({ ...SAVED, material: 'algodon' });
+    expect(enHoja(guardada, 'tipo', { material: 'lana' }).draft.seasons).toEqual(['verano']);
+    const analizada = run(guardada, { type: 'startAnalysis', newPhoto: false }, finish({ status: 'ok', detection: { ...REMERA, sleeve: 'larga' } }));
+    expect(enHoja(analizada, 'tipo', { material: 'lana' }).draft.seasons).toEqual(['verano']);
+  });
+
+  it('la tela cargada antes de la foto también cuenta', () => {
+    const conTela = enHoja(createFormState(undefined), 'tipo', { category: 'arriba', material: 'frisa' });
+    expect(run(conTela, start, finish({ status: 'ok', detection: REMERA })).draft).toMatchObject({ material: 'frisa', seasons: ['entretiempo'] });
+  });
+
+  it('lo que la hoja Clima ofrece de la foto sale de la tela corregida', () => {
+    const conFrisa = enHoja(analyzed(REMERA), 'tipo', { material: 'frisa' });
+    const hoja = run(conFrisa, { type: 'openSheet', id: 'clima' });
+    expect(sheetSuggestion(hoja, null, true)).toMatchObject({ draft: { seasons: ['entretiempo'] }, applied: true });
+  });
+
+  it('en lo que no es de arriba, o sin ver la manga, la tela no lo cambia', () => {
+    expect(enHoja(analyzed(SHOE), 'tipo', { material: 'lona' }).draft.seasons).toEqual(SHOE.seasons);
+    expect(enHoja(analyzed({ ...REMERA, sleeve: null }), 'tipo', { material: 'frisa' }).draft.seasons).toEqual(['verano']);
   });
 });
 

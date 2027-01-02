@@ -5,6 +5,7 @@ import { accesoriosElegidos } from '../../domain/services/accesoriosDelLook';
 import {
   combinacionDe,
   empezarConFijada,
+  empezarDesde,
   empezarDePropio,
   empezarNuevo,
   filasParaArmar,
@@ -15,6 +16,7 @@ import {
   pedidoDeArmar,
   ponerAlDia,
   prendasDe,
+  prendasParaGuardar,
   reducirArmado,
   sePuedeArmar,
   sePuedeMezclar,
@@ -229,6 +231,26 @@ describe('editar uno propio', () => {
   it('conserva el nombre que eligió la persona; el que puso la app sigue al título', () => {
     expect(empezarDePropio(propio([roja.id, beige.id, rojas.id], 'Cumple de Juli'), filas).nombre).toBe('Cumple de Juli');
     expect(empezarDePropio(propio([roja.id, beige.id, rojas.id], 'Rojo de arriba a abajo'), filas).nombre).toBeNull();
+  });
+});
+
+describe('"Cambiar algo" en un guardado', () => {
+  const gorra = prenda('gorra', 'accesorio', '#26262B', 'Negro', { subtipo: 'gorra' });
+  const todo = [...placard, gorra];
+  const deFoto: SavedOutfit = { id: 'f', garmentIds: [roja.id, blanca.id, jean.id, zapas.id], styleId: null, title: 'Look', referente: 'X', accesorioIds: ['gorra'] };
+  const abierto = empezarDesde(deFoto, filas, { random }, todo);
+
+  it('abre con su ropa y sus accesorios, sin candados y con el nombre siguiendo al título', () => {
+    expect(pedidoDeArmar({ desde: 'f' })).toEqual({ propioId: null, fijada: null, desdeId: 'f' });
+    expect(ids(abierto)).toEqual([roja.id, jean.id, zapas.id]); // la primera capa, la que muestra Guardados
+    expect(abierto).toMatchObject({ fijas: [], nombre: null, accesorios: { cabeza: 'gorra' } });
+  });
+
+  it('con la misma ropa se guarda con todas sus capas; con otra, o si se le borró una, solo lo que se ve', () => {
+    const guarda = (uno: Armado, suyo = todo) => prendasParaGuardar(combinacionDe(uno.eleccion, filas), deFoto, suyo);
+    expect(guarda(abierto)).toEqual(deFoto.garmentIds);
+    expect(guarda(reducirArmado(abierto, { tipo: 'elegir', fila: 'calzado', id: null }, filas))).toEqual([roja.id, jean.id]);
+    expect(guarda(abierto, todo.filter(({ id }) => id !== blanca.id))).toEqual([roja.id, jean.id, zapas.id]);
   });
 });
 

@@ -70,6 +70,53 @@ it.each([
   expect(escrito()).toEqual([]);
 });
 
+describe('"Cambiar algo" en uno que no armó la persona', () => {
+  const conGorra = { ...delMazo, accesorioIds: ['gorra'] };
+  const lista = [propio, conGorra, variante];
+
+  it('con la misma ropa le cambia solo los accesorios, también si se los sacaron todos', async () => {
+    const { guardar, escrito } = preparar(lista);
+    const pedido = { desde: conGorra.id, garmentIds: ['jean', 'remera'], nombre: 'Otro nombre' };
+    const { estado, outfit } = await guardar.execute({ ...pedido, accesorioIds: ['lentes', 'medias'] });
+    expect({ estado, outfit }).toEqual({ estado: 'guardado', outfit: { ...conGorra, accesorioIds: ['lentes', 'medias'] } });
+    expect(escrito()).toEqual([[propio, outfit, variante]]);
+
+    const sin = await preparar(lista).guardar.execute({ ...pedido, accesorioIds: [] });
+    expect(sin.lista).toStrictEqual([propio, delMazo, variante]);
+  });
+
+  it('con otra ropa se guarda uno nuevo, y el original queda', async () => {
+    const { guardar, escrito } = preparar(lista);
+    const { outfit } = await guardar.execute({ desde: conGorra.id, garmentIds: ['remera', 'bermuda'], nombre: 'Verano', accesorioIds: ['gorra'] });
+    expect(outfit).toEqual({
+      id: 'propio-uuid',
+      garmentIds: ['remera', 'bermuda'],
+      styleId: null,
+      title: 'Verano',
+      propioDesde: AHORA,
+      accesorioIds: ['gorra'],
+    });
+    expect(escrito()).toEqual([[outfit, ...lista]]);
+  });
+
+  it('si no cambió nada, no escribe; y si hay dos con esa ropa, cambia el que se abrió', async () => {
+    const { guardar, escrito } = preparar(lista);
+    expect(await guardar.execute({ desde: conGorra.id, garmentIds: conGorra.garmentIds, nombre: '', accesorioIds: ['gorra'] })).toMatchObject({ estado: 'ya-estaba' });
+    expect(escrito()).toEqual([]);
+
+    const igual = { ...variante, garmentIds: conGorra.garmentIds };
+    const { lista: queda } = await preparar([conGorra, igual]).guardar.execute({ desde: igual.id, garmentIds: igual.garmentIds, nombre: '', accesorioIds: ['bolso'] });
+    expect(queda).toEqual([conGorra, { ...igual, accesorioIds: ['bolso'] }]);
+  });
+});
+
+it('armar de cero una ropa ya guardada le cambia los accesorios si se eligió alguno, y si no se los deja', async () => {
+  const conGorra = { ...delMazo, accesorioIds: ['gorra'] };
+  const armar = (accesorioIds: string[]) => preparar([conGorra]).guardar.execute({ garmentIds: delMazo.garmentIds, nombre: 'Otro', accesorioIds });
+  expect(await armar(['lentes'])).toMatchObject({ estado: 'guardado', lista: [{ ...conGorra, accesorioIds: ['lentes'] }] });
+  expect(await armar([])).toEqual({ estado: 'ya-estaba', outfit: conGorra, lista: [conGorra] });
+});
+
 it('editar hasta llegar a otro que ya está tampoco escribe', async () => {
   const { guardar, escrito } = preparar([propio, delMazo]);
   expect(await guardar.execute({ id: 'propio-1', garmentIds: ['remera', 'jean'], nombre: 'Mío' })).toMatchObject({ estado: 'ya-estaba', outfit: delMazo });

@@ -12,6 +12,11 @@ import type { StyleVariant } from './styleVariants';
 
 export type SavedFilter = 'todos' | 'tuyos' | 'color' | 'estilo';
 
+const FILTROS: readonly SavedFilter[] = ['todos', 'tuyos', 'color', 'estilo'];
+
+/** El filtro que llega por la ruta: si no es uno de los de Guardados, todos. */
+export const filtroDeRuta = (valor: unknown): SavedFilter => FILTROS.find((filtro) => filtro === valor) ?? 'todos';
+
 export interface SavedOutfitView {
   saved: SavedOutfit;
   garments: Garment[];
@@ -83,17 +88,27 @@ export function matchesSavedFilter(view: SavedOutfitView, filter: SavedFilter): 
   return view.saved.styleId === null && view.saved.referente === undefined;
 }
 
+/**
+ * Si sus prendas chocan, el aviso; null si no. Uno propio lo dice con las mismas palabras que se vieron al armarlo. El de una foto nunca
+ * choca: es fiel a ella.
+ */
+export function avisoDelGuardado({ propio, conflict, variant: { top, bottom, shoe } }: SavedOutfitView): string | null {
+  if (propio) return top && bottom ? leerCombinacion({ arriba: top, abajo: bottom, calzado: shoe }).aviso : null;
+  return conflict ? `Ya no combina: ${conflict}.` : null;
+}
+
 /** Uno propio se explica con la misma línea que se vio al armarlo: nunca dice que es arriesgado ni que no combina. */
 function explainPropio({ garments, variant: { complete, top, bottom, shoe } }: SavedOutfitView): OutfitExplanation {
   const explanation = explainOutfit(garments);
   if (!complete || !top || !bottom) {
-    return { ...explanation, ruleName: 'Incompleto', ruleText: 'Borraste una de sus prendas. Con "Editar" lo completás.' };
+    const falta = 'Borraste una de sus prendas. Con "Cambiar algo" lo completás.';
+    return { ...explanation, ruleName: 'Incompleto', ruleText: falta, description: falta };
   }
   const { titulo, detalle } = leerCombinacion({ arriba: top, abajo: bottom, calzado: shoe });
   return { ...explanation, ruleName: titulo, ruleText: `${detalle}.`, description: detalle };
 }
 
-/** Lo que necesita la ventana "Ver por qué", la misma de Outfits. */
+/** Lo que explica "Por qué combina". */
 export function savedOutfitDetail(view: SavedOutfitView): Outfit {
   const { saved, garments, variant, title, rating, conflict } = view;
   const explanation = view.propio ? explainPropio(view) : explainOutfit(garments);

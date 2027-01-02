@@ -21,6 +21,7 @@ import {
 import { isFormalidad, type Formalidad } from '../entities/Formality';
 import { normalizeSeasons, SEASONS, type Season } from '../entities/Season';
 import type { GarmentTypeDetection, SleeveLength } from './CategoryDetector';
+import { climaPorTela, isGrosor, type Grosor } from './climaPorTela';
 import { colorNamed, type GarmentColor } from './garmentColors';
 import { recortarPorPalabra } from './modeloDeCalzado';
 import { enPalabras } from './nombreCoincide';
@@ -33,7 +34,7 @@ export interface GarmentAnalysis {
   tipo: string; // "Remera", "Crop top", "Jean", "Pollera", "Zapatillas"…
   categoria: GarmentCategory;
   manga: SleeveLength | 'no_aplica';
-  temporadas: Season[];
+  temporadas: Season[]; // vacía en "arriba" y "top": ahí decide climaPorTela
   presentacion: 'sin_cuerpo' | 'puesta' | 'no_aplica'; // solo "arriba" y "top": extendida, colgada o sola, o puesta en alguien
   proporcion_torso: number; // sin cuerpo: largo dividido por ancho, sin las mangas; 0 = no aplica
   ruedo: 'recto' | 'no_recto' | 'no_aplica'; // sin cuerpo: cómo termina abajo
@@ -46,6 +47,7 @@ export interface GarmentAnalysis {
   color_dominante: string; // uno de los nombres de GARMENT_COLORS
   colores_secundarios: { color: string; zona: ZonaDeColor }[]; // `color`, de GARMENT_COLORS; vacío si la prenda es lisa
   material: Material | 'no_se_ve'; // de qué tela es
+  grosor: Grosor | 'no_se_ve' | 'no_aplica'; // solo "arriba" y "top": qué tan gruesa se ve la tela
   subtipo: Subtipo | 'no_se_ve'; // uno de GARMENT_SUBTIPOS[categoria]
   punta_x: number; // solo calzado: dónde está la punta en el ancho de la foto, de 0 (borde izquierdo) a 1000 (borde derecho)
   talon_x: number; // lo mismo, del talón
@@ -55,16 +57,7 @@ export interface GarmentAnalysis {
   modelo_seguro: boolean; // si de verdad se ve que es esa línea
 }
 
-/** Manga larga abriga: sirve para entretiempo e invierno. Manga corta (o sin mangas): verano. */
-const SLEEVE_SEASONS: Record<SleeveLength, Season[]> = {
-  larga: ['entretiempo', 'invierno'],
-  corta: ['verano'],
-};
-
-/** Las épocas que corresponden a un largo de manga (null si no se sabe). */
-export function seasonsForSleeve(sleeve: SleeveLength | null): Season[] | null {
-  return sleeve ? [...SLEEVE_SEASONS[sleeve]] : null;
-}
+const isSleeve = (value: unknown): value is SleeveLength => value === 'larga' || value === 'corta' || value === 'sin_mangas';
 
 /**
  * Si el tipo contiene alguna de estas palabras, la prenda nunca es deportiva, aunque el modelo diga lo contrario.
@@ -219,7 +212,7 @@ export function parseDetalleDePrenda(raw: unknown, category: GarmentCategory): D
 /**
  * Revisa la respuesta del modelo (puede venir incompleta o con valores inventados) y la convierte en una detección.
  * Devuelve null si no es una prenda que la app maneje: la persona elige a mano.
- * Si el modelo no dio épocas válidas, se deducen del largo de manga.
+ * En "arriba" y "top" las épocas las decide climaPorTela y las del modelo se ignoran: así no cambian de una foto a otra. Sin la manga, null.
  * Un corte que no corresponde a la categoría (por ejemplo "baggy" en una remera) se descarta.
  * En una prenda de arriba sin cuerpo, si es "cropped" lo decide la proporción del torso (settleCropped).
  * Los colores que no están en la lista se descartan; los secundarios no repiten el dominante.
@@ -237,10 +230,9 @@ export function parseGarmentAnalysis(raw: unknown): GarmentTypeDetection | null 
 
   const category = data.categoria;
   const hasSleeves = category === 'arriba' || category === 'top';
-  const sleeve = hasSleeves && (data.manga === 'larga' || data.manga === 'corta') ? data.manga : null;
+  const sleeve = hasSleeves && isSleeve(data.manga) ? data.manga : null;
   const esAccesorio = !esCategoriaDeRopa(category);
   const fromModel = esAccesorio ? [...SEASONS] : normalizeSeasons(Array.isArray(data.temporadas) ? data.temporadas : []);
-  const seasons = fromModel.length > 0 ? fromModel : seasonsForSleeve(sleeve);
   const fromModelCut = typeof data.corte === 'string' && GARMENT_CUTS[category].includes(data.corte) ? data.corte : null;
   const { cut, croppedEnDuda } = settleCropped(data, category, fromModelCut);
   const calzadoTipo = category === 'calzado' && isCalzadoTipo(data.calzado_tipo) ? data.calzado_tipo : null;
@@ -257,10 +249,14 @@ export function parseGarmentAnalysis(raw: unknown): GarmentTypeDetection | null 
   const estampado = category === 'calzado' ? settleShoeEstampado(fromModelEstampado, dominantColor, secondaryColors) : fromModelEstampado;
   const formalidad = isFormalidad(data.formalidad) ? data.formalidad : null; // lo mismo con la formalidad
   const { subtipo = null, material = null } = parseDetalleDePrenda(data, category);
+  const grosor = hasSleeves && isGrosor(data.grosor) ? data.grosor : null;
+  const climaDeArriba = sleeve ? climaPorTela({ material, grosor, manga: sleeve }) : null;
+  const seasons = hasSleeves ? climaDeArriba : fromModel.length > 0 ? fromModel : null;
   return {
     type: esAccesorio && subtipo ? nombreDeAccesorio(subtipo, dominantColor) : type,
     category,
     sleeve,
+    grosor,
     seasons,
     cut,
     croppedEnDuda,

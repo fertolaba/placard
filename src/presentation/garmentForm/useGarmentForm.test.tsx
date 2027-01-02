@@ -16,6 +16,7 @@ const mockDetectar = jest.fn(
       type: mockModelo ?? 'Zapatilla',
       category: 'calzado',
       sleeve: null,
+      grosor: null,
       seasons: ['verano'],
       cut: null,
       croppedEnDuda: false,

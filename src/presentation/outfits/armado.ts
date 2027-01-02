@@ -1,4 +1,4 @@
-import type { Garment, LugarDeAccesorio } from '../../domain/entities/Garment';
+import { CATEGORY_ZONE, type Garment, type LugarDeAccesorio } from '../../domain/entities/Garment';
 import type { SavedOutfit } from '../../domain/entities/SavedOutfit';
 import type { Sex } from '../../domain/entities/Sex';
 import { lugarDeAccesorio, unoPorLugar, type AccesoriosElegidos } from '../../domain/services/accesoriosDelLook';
@@ -14,6 +14,7 @@ import {
   type FilasDeRopa,
 } from '../../domain/services/armarOutfit';
 import type { OutfitPreferences } from '../../domain/services/outfitPreferences';
+import { outfitKey } from '../../domain/services/outfitPreferences';
 import { nombreDeOutfit } from '../../domain/services/outfitsPropios';
 import { textoDeRuta } from '../referentes/fotosDeLaFicha';
 
@@ -24,10 +25,12 @@ export interface PrendaFijada {
   outfit: readonly string[];
 }
 
-/** Con qué abre "Armá tu outfit": uno nuevo, el propio que se edita o una prenda fijada. */
+/** Con qué abre "Armá tu outfit": uno nuevo, el propio que se edita, una prenda fijada o lo mismo que un guardado. */
 export interface PedidoDeArmar {
   propioId: string | null;
   fijada: PrendaFijada | null;
+  /** "Cambiar algo" en un guardado que no armó la persona: abre con lo suyo, pero no lo edita. */
+  desdeId?: string;
 }
 
 /** Los parámetros de /armar-outfit para abrir con esa prenda fijada: con ese outfit ("Cambiar algo") o con una idea ("Armarlo a mano"). */
@@ -37,20 +40,26 @@ export const paramsConFijada = (prendaId: string, outfit: readonly Garment[] = [
 });
 
 /** Los parámetros de /armar-outfit, como llegan. */
-export function pedidoDeArmar({ id, fija, prendas }: { id?: unknown; fija?: unknown; prendas?: unknown }): PedidoDeArmar {
-  const [propioId, prendaId, lista] = [id, fija, prendas].map(textoDeRuta);
+export function pedidoDeArmar({ id, desde, fija, prendas }: { id?: unknown; desde?: unknown; fija?: unknown; prendas?: unknown }): PedidoDeArmar {
+  const [propioId, desdeId, prendaId, lista] = [id, desde, fija, prendas].map(textoDeRuta);
   if (propioId) return { propioId, fijada: null };
+  if (desdeId) return { propioId: null, fijada: null, desdeId };
   return { propioId: null, fijada: prendaId ? { id: prendaId, outfit: lista.split(',').filter((prenda) => prenda !== '') } : null };
 }
 
 /**
  * Las filas del perfil. Con una prenda fijada, además van ella y las del outfit con el que abre aunque el perfil no ofrezca su
- * categoría (un top o una pollera en uno masculino): si no, abriría con otras.
+ * categoría (un top o una pollera en uno masculino): si no, abriría con otras. Lo mismo con las del guardado de "Cambiar algo".
  */
-export function filasParaArmar(garments: readonly Garment[], sex: Sex | null, fijada: PrendaFijada | null): FilasDeRopa {
+export function filasParaArmar(
+  garments: readonly Garment[],
+  sex: Sex | null,
+  fijada: PrendaFijada | null,
+  delGuardado: readonly string[] = [],
+): FilasDeRopa {
   const filas = filasDeRopa(garments, sex);
-  if (!fijada) return filas;
-  const pedidas = new Set([fijada.id, ...fijada.outfit]);
+  if (!fijada && delGuardado.length === 0) return filas;
+  const pedidas = new Set([...(fijada ? [fijada.id, ...fijada.outfit] : []), ...delGuardado]);
   const todas = filasDeRopa(garments, null);
   const van = (deLaFila: readonly Garment[], enLaZona: readonly Garment[]) =>
     enLaZona.filter((garment) => deLaFila.includes(garment) || pedidas.has(garment.id));
@@ -202,9 +211,34 @@ export function empezarDePropio(propio: SavedOutfit, filas: FilasDeRopa, azar: A
   const { combinacion, completa } = conEstasPrendas(propio.garmentIds, filas, azar);
   // Con el nombre que le puso la app, nunca lo tocó: si cambia la combinación, el nombre sigue al título.
   const puestoPorLaApp = completa && propio.title === nombreDeOutfit(leerCombinacion(combinacion).titulo);
-  const suyos = unoPorLugar(placard.filter(({ id }) => propio.accesorioIds?.includes(id)));
-  const accesorios = Object.fromEntries(suyos.map((garment) => [lugarDeAccesorio(garment), garment.id]));
-  return { ...empezarCon(combinacion, puestoPorLaApp ? null : (propio.title ?? null)), accesorios };
+  return { ...empezarCon(combinacion, puestoPorLaApp ? null : (propio.title ?? null)), accesorios: accesoriosDe(propio, placard) };
+}
+
+function accesoriosDe({ accesorioIds }: SavedOutfit, placard: readonly Garment[]): AccesoriosElegidos {
+  const suyos = unoPorLugar(placard.filter(({ id }) => accesorioIds?.includes(id)));
+  return Object.fromEntries(suyos.map((garment) => [lugarDeAccesorio(garment), garment.id]));
+}
+
+/** Una por fila, la que Guardados muestra primero: el look de una foto puede tener dos capas arriba, y acá entra una sola. */
+function unaPorFila({ garmentIds }: SavedOutfit, placard: readonly Garment[]): string[] {
+  const suyas = garmentIds.flatMap((id) => placard.find((garment) => garment.id === id) ?? []);
+  return suyas.filter((garment, i) => suyas.findIndex(({ category }) => CATEGORY_ZONE[category] === CATEGORY_ZONE[garment.category]) === i).map(({ id }) => id);
+}
+
+/** "Cambiar algo" en un guardado: la misma ropa y los mismos accesorios, sin candados, y con el nombre siguiendo al título. */
+export function empezarDesde(guardado: SavedOutfit, filas: FilasDeRopa, azar: Azar = {}, placard: readonly Garment[] = []): Armado {
+  const { combinacion } = conEstasPrendas(unaPorFila(guardado, placard), filas, azar);
+  return { ...empezarCon(combinacion, null), accesorios: accesoriosDe(guardado, placard) };
+}
+
+/**
+ * Los ids de lo que se guarda. Si la ropa es la del guardado con el que se abrió, son todos los suyos, con las capas que acá no se ven:
+ * cambiarle un accesorio no lo convierte en otro. Si le falta una prenda que se borró, ya no es la misma.
+ */
+export function prendasParaGuardar(combinacion: Combinacion, desde: SavedOutfit | null, placard: readonly Garment[]): string[] {
+  const ids = prendasDe(combinacion);
+  if (!desde || !desde.garmentIds.every((id) => placard.some((garment) => garment.id === id))) return ids;
+  return outfitKey(unaPorFila(desde, placard)) === outfitKey(ids) ? [...desde.garmentIds] : ids;
 }
 
 /**

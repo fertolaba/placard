@@ -39,6 +39,7 @@ it('"Cambiar algo" no toca el de "+ Armar" ni el de un propio, y cada entrada em
   expect(leerBorrador('ana', cualBorrador({ propioId: null, fijada }, ':r4:'))).toBeNull();
   olvidarBorrador('ana', cual);
 
+  expect(cualBorrador({ propioId: null, fijada: null, desdeId: 'del mazo' }, ':r5:')).toBe(cualBorrador({ propioId: null, fijada }, ':r5:'));
   expect(leerBorrador('ana', null)).toBe(nuevo);
   expect(leerBorrador('ana', 'propio-1')).toBe(editado);
 });

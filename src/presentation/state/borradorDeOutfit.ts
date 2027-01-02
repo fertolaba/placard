@@ -3,15 +3,16 @@ import type { Armado, PedidoDeArmar } from '../outfits/armado';
 
 /**
  * Lo que quedó a medio armar en "Armá tu outfit": vive en memoria mientras la app esté abierta. Hay uno por cada outfit que se edita, uno
- * para el nuevo (`cual` null) y uno por cada vez que se abre con una prenda fijada. Cada cuenta tiene los suyos: otra nunca los ve.
+ * para el nuevo (`cual` null) y uno por cada vez que se abre con "Cambiar algo". Cada cuenta tiene los suyos: otra nunca los ve.
  */
 const borradores = new Map<string, Map<string, Armado>>();
 const listeners = new Set<() => void>();
 
 const avisar = () => listeners.forEach((listener) => listener());
 
-/** Cuál le toca a la pantalla. `entrada` es distinta cada vez que se entra: con una prenda fijada siempre se empieza de cero. */
-export const cualBorrador = ({ propioId, fijada }: PedidoDeArmar, entrada: string): string | null => (fijada ? `fijada ${entrada}` : propioId);
+/** Cuál le toca a la pantalla. `entrada` es distinta cada vez que se entra: con una prenda fijada, o desde un guardado, siempre se empieza de cero. */
+export const cualBorrador = ({ propioId, fijada, desdeId }: PedidoDeArmar, entrada: string): string | null =>
+  fijada || desdeId ? `fijada ${entrada}` : propioId;
 
 export const leerBorrador = (cuenta: string | null, cual: string | null): Armado | null =>
   borradores.get(cuenta ?? '')?.get(cual ?? '') ?? null;

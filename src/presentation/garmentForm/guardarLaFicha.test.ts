@@ -13,6 +13,7 @@ const DETECCION: GarmentTypeDetection = {
   type: 'Remera',
   category: 'arriba',
   sleeve: null,
+  grosor: null,
   seasons: ['verano'],
   cut: null,
   croppedEnDuda: true,

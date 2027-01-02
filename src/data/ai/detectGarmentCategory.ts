@@ -10,6 +10,7 @@ import {
   ZONAS_DE_COLOR,
   type GarmentCategory,
 } from '../../domain/entities/Garment';
+import { GROSORES } from '../../domain/services/climaPorTela';
 import { GARMENT_COLORS } from '../../domain/services/garmentColors';
 import type { DetalleVisto, GarmentTypeDetection } from '../../domain/services/CategoryDetector';
 import { parseDetalleDePrenda, parseGarmentAnalysis, parsePunta, parseZonasDeColor } from '../../domain/services/garmentAnalysis';
@@ -22,6 +23,7 @@ import {
   GARMENT_CUT_DEFINITIONS,
   GARMENT_ESTAMPADO_DEFINITIONS,
   GARMENT_FORMALITY_DEFINITIONS,
+  GARMENT_GROSOR_DEFINITIONS,
   GARMENT_MATERIAL_DEFINITIONS,
   GARMENT_SIN_CUERPO_DEFINITIONS,
   GARMENT_SUBTIPO_DEFINITIONS,
@@ -58,8 +60,8 @@ const PROMPT = `Mirá la foto y decí qué prenda es. Usá nombres comunes en Ar
 ${GARMENT_CATEGORY_DEFINITIONS}
 ${GARMENT_ACCESORIO_DEFINITION}
 - esPrenda: false si la foto no muestra una sola prenda de esas categorías (por ejemplo un vestido, un cinturón, o algo que no es ropa).
-- manga: "larga" o "corta" para "arriba" y "top" (sin mangas o de tiras cuenta como "corta"); "no_aplica" para "abajo", "pollera", "calzado" y "accesorio".
-- temporadas: en qué épocas se usa, según el largo de manga y el tipo de prenda. Manga larga: ["entretiempo", "invierno"]. Manga corta o sin mangas: ["verano"]. Abrigos gruesos y botas: ["invierno"]. Sandalias y ojotas: ["verano"]. Prendas que sirven todo el año (por ejemplo, zapatillas) y accesorios: las tres.
+- manga: "larga", "corta" o "sin_mangas" (sin mangas o de tiras) para "arriba" y "top"; "no_aplica" para "abajo", "pollera", "calzado" y "accesorio".
+- temporadas: en qué épocas se usa. Para "arriba" y "top", siempre []. Para el resto, según el tipo de prenda. Botas: ["invierno"]. Sandalias y ojotas: ["verano"]. Prendas que sirven todo el año (por ejemplo, zapatillas) y accesorios: las tres.
 - Ropa de abajo: pantalones largos y jeans (también joggers y calzas largas): ["entretiempo", "invierno"]. Shorts y bermudas: ["verano"].
 - Polleras: mini o de tela liviana: ["verano"]. Midi o larga de tela liviana: ["verano", "entretiempo"]. De tela gruesa (lana, cuero, corderoy): ["entretiempo", "invierno"].
 - presentacion, proporcion_torso y ruedo: solo para "arriba" y "top"; para "abajo", "pollera", "calzado" y "accesorio", "no_aplica", 0 y "no_aplica". Medí antes de pensar en el corte.
@@ -80,6 +82,8 @@ ${GARMENT_ESTAMPADO_DEFINITIONS}
 - formalidad: elegí uno de estos valores exactos.
 ${GARMENT_FORMALITY_DEFINITIONS}
 ${MATERIAL_EN_PROMPT}
+- grosor: qué tan gruesa se ve esa tela. Solo para "arriba" y "top"; para "abajo", "pollera", "calzado" y "accesorio", "no_aplica". Elegí uno de estos valores exactos.
+${GARMENT_GROSOR_DEFINITIONS}
 - subtipo: qué prenda es exactamente. Elegí uno de los valores exactos de su categoría. Si no se distingue o no le va ninguno, "no_se_ve".
 ${GARMENT_CATEGORIES.map((category) => `  Para "${category}":\n${GARMENT_SUBTIPO_DEFINITIONS[category]}`).join('\n')}
 - punta_x, talon_x y punta: hacia qué lado de la foto apunta el calzado. Solo para calzado; para "arriba", "top", "abajo", "pollera" y "accesorio", 0, 0 y "no_aplica".
@@ -114,7 +118,8 @@ const RESPONSE_SCHEMA = {
     esPrenda: { type: 'BOOLEAN' },
     tipo: { type: 'STRING' },
     categoria: { type: 'STRING', enum: [...GARMENT_CATEGORIES] },
-    manga: { type: 'STRING', enum: ['larga', 'corta', 'no_aplica'] },
+    manga: { type: 'STRING', enum: ['larga', 'corta', 'sin_mangas', 'no_aplica'] },
+    // En "arriba" y "top" viene vacía: el clima lo decide climaPorTela con la tela, el grosor y la manga.
     temporadas: { type: 'ARRAY', items: { type: 'STRING', enum: ['verano', 'entretiempo', 'invierno'] } },
     // Solo para "arriba" y "top" sin cuerpo: con eso, parseGarmentAnalysis decide si es "cropped".
     presentacion: { type: 'STRING', enum: ['sin_cuerpo', 'puesta', 'no_aplica'] },
@@ -129,6 +134,8 @@ const RESPONSE_SCHEMA = {
     estampado: { type: 'STRING', enum: [...ESTAMPADOS] },
     formalidad: { type: 'STRING', enum: [...FORMALIDADES] },
     material: { type: 'STRING', enum: [...MATERIALES, 'no_se_ve'] },
+    // Solo para "arriba" y "top": en lo demás, parseGarmentAnalysis lo descarta.
+    grosor: { type: 'STRING', enum: [...GROSORES, 'no_se_ve', 'no_aplica'] },
     // Igual que el corte: que sea de la categoría lo revisa parseGarmentAnalysis.
     subtipo: { type: 'STRING', enum: [...Object.values(GARMENT_SUBTIPOS).flat(), 'no_se_ve'] },
     color_dominante: { type: 'STRING', enum: GARMENT_COLORS.map((color) => color.name) },
@@ -145,11 +152,12 @@ const RESPONSE_SCHEMA = {
     punta: { type: 'STRING', enum: [...PUNTA_PROPERTIES.punta.enum, 'no_aplica'] },
     ...MODELO_PROPERTIES, // lo mismo: parseGarmentAnalysis
   },
-  required: ['esPrenda', 'tipo', 'categoria', 'manga', 'temporadas', 'presentacion', 'proporcion_torso', 'ruedo', 'corte', 'calzado_tipo', 'es_deportiva', 'es_clasica', 'estampado', 'formalidad', 'color_dominante', 'colores_secundarios', 'material', 'subtipo', ...PUNTA_CAMPOS, ...MODELO_CAMPOS],
+  required: ['esPrenda', 'tipo', 'categoria', 'manga', 'temporadas', 'presentacion', 'proporcion_torso', 'ruedo', 'corte', 'calzado_tipo', 'es_deportiva', 'es_clasica', 'estampado', 'formalidad', 'color_dominante', 'colores_secundarios', 'material', 'grosor', 'subtipo', ...PUNTA_CAMPOS, ...MODELO_CAMPOS],
   // El mismo orden que el PROMPT. Las medidas van antes que el corte, para que no las acomode a uno que ya eligió. Los colores van
   // antes que el estampado: en un calzado, el estampado depende de ellos. La tela va antes que el subtipo: de ella depende que una
-  // campera sea de cuero. Hacia dónde apunta y qué modelo de calzado es van últimos, también en el PROMPT: la IA responde en orden,
-  // así que esas respuestas no influyen en las demás.
+  // campera sea de cuero. El grosor va justo después de la tela, porque en una técnica solo es gruesa la acolchada. Hacia dónde apunta
+  // y qué modelo de calzado es van últimos, también en el PROMPT: la IA responde en orden, así que esas respuestas no influyen en las
+  // demás.
   propertyOrdering: [
     'esPrenda',
     'tipo',
@@ -168,6 +176,7 @@ const RESPONSE_SCHEMA = {
     'estampado',
     'formalidad',
     'material',
+    'grosor',
     'subtipo',
     ...PUNTA_CAMPOS,
     ...MODELO_CAMPOS,
@@ -276,7 +285,7 @@ export async function detectGarmentCategory(image: GeminiImage, options: GeminiO
   if (__DEV__) {
     console.log(
       '[detección de prenda] categoría asignada:',
-      detection ? `${detection.type} → ${detection.category} · manga ${detection.sleeve ?? 'no aplica'} · épocas ${detection.seasons?.join(', ') ?? 'sin deducir'} · corte ${detection.cut ?? 'sin deducir'}${detection.croppedEnDuda ? ' (¿cropped?)' : ''}${detection.calzadoTipo ? ` · calzado ${detection.calzadoTipo}` : ''}${detection.category === 'calzado' ? ` · punta ${detection.punta ?? 'sin saber'} · modelo ${detection.modelo ?? 'sin seguridad'}` : ''}${detection.sporty ? ' · deportiva' : ''}${detection.classic ? ' · clásica' : ''}${detection.estampado ? ` · estampado ${detection.estampado}` : ''}${detection.formalidad ? ` · ${detection.formalidad}` : ''} · tela ${detection.material ?? 'sin distinguir'} · subtipo ${detection.subtipo ?? 'sin distinguir'} · color ${detection.dominantColor?.name ?? 'sin deducir'}${detection.secondaryColors.length > 0 ? ` + ${detection.secondaryColors.map(({ name, zona }) => (zona ? `${name} (${zona})` : name)).join(', ')}` : ''}` : 'ninguna (no es una prenda que la app maneje)',
+      detection ? `${detection.type} → ${detection.category} · manga ${detection.sleeve ?? 'no aplica'} · épocas ${detection.seasons?.join(', ') ?? 'sin deducir'} · corte ${detection.cut ?? 'sin deducir'}${detection.croppedEnDuda ? ' (¿cropped?)' : ''}${detection.calzadoTipo ? ` · calzado ${detection.calzadoTipo}` : ''}${detection.category === 'calzado' ? ` · punta ${detection.punta ?? 'sin saber'} · modelo ${detection.modelo ?? 'sin seguridad'}` : ''}${detection.sporty ? ' · deportiva' : ''}${detection.classic ? ' · clásica' : ''}${detection.estampado ? ` · estampado ${detection.estampado}` : ''}${detection.formalidad ? ` · ${detection.formalidad}` : ''} · tela ${detection.material ?? 'sin distinguir'}${detection.grosor ? ` ${detection.grosor}` : ''} · subtipo ${detection.subtipo ?? 'sin distinguir'} · color ${detection.dominantColor?.name ?? 'sin deducir'}${detection.secondaryColors.length > 0 ? ` + ${detection.secondaryColors.map(({ name, zona }) => (zona ? `${name} (${zona})` : name)).join(', ')}` : ''}` : 'ninguna (no es una prenda que la app maneje)',
     );
   }
   return detection;

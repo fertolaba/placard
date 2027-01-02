@@ -1,7 +1,9 @@
 import { GARMENT_CATEGORIES, GARMENT_SUBTIPOS, MATERIALES, ZONAS_DE_COLOR } from '../../domain/entities/Garment';
+import { GROSORES } from '../../domain/services/climaPorTela';
 import { CROPPED_EN_DUDA_HASTA, CROPPED_HASTA } from '../../domain/services/garmentAnalysis';
 import {
   GARMENT_CUT_DEFINITIONS,
+  GARMENT_GROSOR_DEFINITIONS,
   GARMENT_MATERIAL_DEFINITIONS,
   GARMENT_SIN_CUERPO_DEFINITIONS,
   GARMENT_SUBTIPO_DEFINITIONS,
@@ -26,9 +28,22 @@ describe('definiciones de tela y subtipo', () => {
 
   it('separan el cuero negro del técnico negro, y la frisa', () => {
     expect(lineaDe(GARMENT_MATERIAL_DEFINITIONS, 'cuero')).toMatch(/símil.*brillo.*arrugas marcadas/);
-    expect(lineaDe(GARMENT_MATERIAL_DEFINITIONS, 'tecnico')).toMatch(/nylon o poliéster deportivo.*Liso, parejo y mate.*costuras selladas/);
+    expect(lineaDe(GARMENT_MATERIAL_DEFINITIONS, 'tecnico')).toMatch(/nylon o poliéster deportivo.*Liso y parejo.*brillo.*costuras selladas/);
     expect(lineaDe(GARMENT_MATERIAL_DEFINITIONS, 'frisa')).toMatch(/Gruesa y opaca/);
     expect(GARMENT_MATERIAL_DEFINITIONS).toContain('Una campera negra no es de cuero por ser negra');
+  });
+
+  it('"punto" es solo lo que se ve tejido, y una remera común es de algodón', () => {
+    expect(lineaDe(GARMENT_MATERIAL_DEFINITIONS, 'punto')).toMatch(/SOLO si el tejido se ve a simple vista.*chomba tejida/);
+    expect(lineaDe(GARMENT_MATERIAL_DEFINITIONS, 'algodon')).toMatch(/Una remera común va acá/);
+    expect(lineaDe(GARMENT_MATERIAL_DEFINITIONS, 'frisa')).toMatch(/interior afelpado/);
+    expect(GARMENT_MATERIAL_DEFINITIONS).toContain('- "punto" o "algodon":');
+  });
+
+  it('explican cada grosor, y en lo técnico "gruesa" es solo lo acolchado', () => {
+    expect(valoresDe(GARMENT_GROSOR_DEFINITIONS)).toEqual(GROSORES);
+    expect(GARMENT_GROSOR_DEFINITIONS).toMatch(/"tecnico", "gruesa" es SOLO para lo acolchado/);
+    expect(GARMENT_GROSOR_DEFINITIONS).toContain('"no_se_ve"');
   });
 });
 

@@ -18,6 +18,9 @@ const FILTERS: { value: SavedFilter; label: string; icon: string }[] = [
   { value: 'estilo', label: 'Por estilo', icon: 'M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z' },
 ];
 
+/** De izquierda a derecha, como se ven: es también el orden al deslizar. */
+export const ORDEN_DE_FILTROS: readonly SavedFilter[] = FILTERS.map(({ value }) => value);
+
 interface BlockProps {
   value: SavedFilter;
   label: string;
@@ -103,11 +106,12 @@ export const SavedFilters = memo(function SavedFilters({ value, counts, onChange
 
   const { rowWidth, blockWidth } = filterRow(windowWidth, fontScale, FILTERS.length);
   const viewport = Math.min(windowWidth, MAX_ROW_WIDTH);
-  // El elegido queda a la vista entero, con un pedazo del de al lado, para que se note que hay más.
-  const offset = filterOffset(FILTERS.findIndex((filter) => filter.value === value), blockWidth, rowWidth, viewport);
+  // El elegido queda a la vista entero, con un pedazo del de al lado, para que se note que hay más. Con cada cambio, aunque al anterior
+  // le tocara el mismo lugar: la fila se pudo haber corrido a mano.
   useEffect(() => {
+    const offset = filterOffset(ORDEN_DE_FILTROS.indexOf(value), blockWidth, rowWidth, viewport);
     scrollRef.current?.scrollTo({ x: offset, animated: !reducedMotion });
-  }, [offset, reducedMotion]);
+  }, [value, blockWidth, rowWidth, viewport, reducedMotion]);
 
   return (
     <ScrollView

@@ -12,15 +12,13 @@ import { GarmentSwatch } from './GarmentSwatch';
 
 interface Props {
   outfit: Outfit | null; // null = cerrado
-  /** Los que le sumó la persona: se ven, pero no entran en la explicación. */
+  /** Los que lleva la idea: se ven, pero no entran en la explicación. */
   accesorios?: readonly Garment[];
   onClose: () => void;
-  /** Solo para los que armó la persona: suma "Editar", y en lugar de calificarlos muestra su nombre. */
-  onEdit?: () => void;
 }
 
 /** Ventana de "Ver por qué": la regla de color del look, los detalles que se repiten y el contraste de luz. */
-export function OutfitExplanationModal({ outfit, accesorios = [], onClose, onEdit }: Props) {
+export function OutfitExplanationModal({ outfit, accesorios = [], onClose }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -35,8 +33,8 @@ export function OutfitExplanationModal({ outfit, accesorios = [], onClose, onEdi
           <View style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]} accessibilityViewIsModal>
             <View style={styles.handle} />
             <View style={styles.header}>
-              <Text style={[styles.title, onEdit && styles.ownTitle]} accessibilityRole="header">
-                {onEdit ? outfit.title : 'Por qué combinan'}
+              <Text style={styles.title} accessibilityRole="header">
+                Por qué combinan
               </Text>
               <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Cerrar" hitSlop={10} style={styles.close}>
                 <Ionicons name="close" size={20} color={colors.textMuted} />
@@ -77,7 +75,7 @@ export function OutfitExplanationModal({ outfit, accesorios = [], onClose, onEdi
                   <Ionicons name="color-palette-outline" size={14} color={colors.link} />
                   <Text style={styles.ruleBadgeLabel}>{explanation.ruleName}</Text>
                 </View>
-                {onEdit ? null : <Text style={styles.match}>{outfit.matchPercent}% match</Text>}
+                <Text style={styles.match}>{outfit.matchPercent}% match</Text>
               </View>
               <Text style={styles.text}>{explanation.ruleText}</Text>
 
@@ -123,25 +121,9 @@ export function OutfitExplanationModal({ outfit, accesorios = [], onClose, onEdi
               ) : null}
             </ScrollView>
 
-            {onEdit ? (
-              <View style={styles.actions}>
-                <Pressable onPress={onEdit} accessibilityRole="button" accessibilityHint="Abre Armá tu outfit con estas prendas" style={styles.edit}>
-                  <Ionicons name="pencil" size={18} color={colors.link} />
-                  <Text style={styles.editLabel} maxFontSizeMultiplier={1.6}>
-                    Editar
-                  </Text>
-                </Pressable>
-                <Pressable onPress={onClose} accessibilityRole="button" style={[styles.done, styles.ownDone]}>
-                  <Text style={styles.doneLabel} maxFontSizeMultiplier={1.6}>
-                    Entendido
-                  </Text>
-                </Pressable>
-              </View>
-            ) : (
-              <Pressable onPress={onClose} accessibilityRole="button" style={styles.done}>
-                <Text style={styles.doneLabel}>Entendido</Text>
-              </Pressable>
-            )}
+            <Pressable onPress={onClose} accessibilityRole="button" style={styles.done}>
+              <Text style={styles.doneLabel}>Entendido</Text>
+            </Pressable>
           </View>
         ) : null}
       </View>
@@ -165,7 +147,6 @@ const useStyles = makeStyles((colors) => ({
   handle: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3, backgroundColor: colors.fillMuted, marginBottom: 8 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 },
   title: { fontSize: 20, fontWeight: '700', color: colors.text },
-  ownTitle: { flex: 1, paddingRight: 8 }, // el nombre puede ser largo
   close: {
     width: 30,
     height: 30,
@@ -215,17 +196,4 @@ const useStyles = makeStyles((colors) => ({
   warningText: { flex: 1, fontSize: 15, lineHeight: 21, color: colors.danger },
   done: { height: 50, borderRadius: 14, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
   doneLabel: { fontSize: 17, fontWeight: '600', color: colors.onPrimary },
-  actions: { flexDirection: 'row', gap: 10, marginTop: 8 },
-  edit: {
-    flex: 1,
-    minHeight: 50,
-    borderRadius: 14,
-    flexDirection: 'row',
-    gap: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.primaryFill,
-  },
-  editLabel: { fontSize: 17, fontWeight: '600', color: colors.link },
-  ownDone: { flex: 1, marginTop: 0 },
 }));

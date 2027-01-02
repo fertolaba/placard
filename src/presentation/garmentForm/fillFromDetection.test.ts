@@ -68,7 +68,7 @@ describe('llamarse por el modelo no cambia cómo se combina', () => {
     createdAt: new Date(0),
   });
   const ropa = (categoria: GarmentCategory, tipo: string, formalidad: string) =>
-    guardada(completar(detectar({ tipo, categoria, formalidad, es_clasica: formalidad === 'clasico', subtipo: 'no_se_ve' })).draft);
+    guardada(completar(detectar({ tipo, categoria, manga: 'corta', formalidad, es_clasica: formalidad === 'clasico', subtipo: 'no_se_ve' })).draft);
   const ARRIBA = [ropa('arriba', 'Remera', 'casual'), ropa('arriba', 'Camisa', 'clasico'), ropa('arriba', 'Campera deportiva', 'deportivo')];
   const ABAJO = [ropa('abajo', 'Jean', 'casual'), ropa('abajo', 'Pantalón de vestir', 'clasico'), ropa('abajo', 'Jogger', 'deportivo')];
   const LOOKS = ARRIBA.flatMap((top) => ABAJO.map((bottom) => [top, bottom] as const));

@@ -1,18 +1,20 @@
 import type { Formalidad } from '../entities/Formality';
 import type { CalzadoTipo, ColorSecundario, DetalleDePrenda, Estampado, GarmentCategory, Material, Subtipo, ZonaDeColor } from '../entities/Garment';
 import type { Season } from '../entities/Season';
+import type { Grosor } from './climaPorTela';
 import type { GarmentColor } from './garmentColors';
 import type { Punta } from './orientacion';
 
 /** Largo de manga que se ve en la foto. */
-export type SleeveLength = 'larga' | 'corta';
+export type SleeveLength = 'larga' | 'corta' | 'sin_mangas';
 
 /** Qué prenda parece ser: su tipo ("Remera", "Crop top", "Pollera") y a cuál de las categorías de la app pertenece. */
 export interface GarmentTypeDetection {
   type: string;
   category: GarmentCategory;
   sleeve: SleeveLength | null; // null = no se sabe o no aplica (solo "arriba" y "top" tienen mangas)
-  seasons: Season[] | null; // épocas deducidas del largo de manga; null = no se pudo deducir
+  grosor: Grosor | null; // qué tan gruesa se ve la tela, para el clima; null = no se distingue o no es "arriba" ni "top"
+  seasons: Season[] | null; // en "arriba" y "top", las decide climaPorTela; null = no se pudo deducir
   cut: string | null; // corte deducido de la silueta (uno de GARMENT_CUTS[category]); null = no se sabe o no aplica (calzado)
   croppedEnDuda: boolean; // extendida y con un largo que podría ser cropped o no: se pregunta. Mientras tanto, `cut` nunca es "cropped"
   calzadoTipo: CalzadoTipo | null; // solo calzado (viene de "calzado_tipo", ya filtrado); null = no se sabe o no es calzado

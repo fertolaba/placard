@@ -1,5 +1,7 @@
+import type { Season } from '../../domain/entities/Season';
 import type { Sex } from '../../domain/entities/Sex';
 import type { GarmentTypeDetection } from '../../domain/services/CategoryDetector';
+import { climaPorTela } from '../../domain/services/climaPorTela';
 import { closestAllowedCategory, cutsFor } from '../../domain/services/garmentCatalog';
 import type { GarmentColor } from '../../domain/services/garmentColors';
 import { changeCategory, chooseMainColor, shownFormalidad, type DraftField, type GarmentDraft } from './garmentDraft';
@@ -31,6 +33,16 @@ export function isEmptyField(draft: GarmentDraft, field: DraftField): boolean {
       return value === null || value === undefined || (Array.isArray(value) && value.length === 0);
     }
   }
+}
+
+/**
+ * Las épocas que corresponden a lo que se vio en la foto. En una prenda de arriba, con la tela de la ficha: si la persona la corrigió,
+ * el clima sale de esa. null = no se pudo deducir.
+ */
+export function climaPropuesto({ category, material }: GarmentDraft, detection: GarmentTypeDetection): readonly Season[] | null {
+  const { sleeve: manga, grosor } = detection;
+  const esDeArriba = category === 'arriba' || category === 'top';
+  return manga && esDeArriba ? climaPorTela({ material: material ?? detection.material, grosor, manga }) : detection.seasons;
 }
 
 /**
@@ -69,7 +81,7 @@ export function fillFromDetection(
       if (canFill('sporty')) next = { ...next, sporty: detection.sporty };
     }
     fill('material', next.category === 'accesorio' ? null : detection.material);
-    fill('seasons', detection.seasons);
+    fill('seasons', climaPropuesto(next, detection)); // después de la tela
     fill('estampado', detection.estampado);
     if (canFill('formalidad')) {
       fill('formalidad', detection.formalidad);

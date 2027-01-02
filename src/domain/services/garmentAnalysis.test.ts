@@ -34,6 +34,52 @@ it.each([
   });
 });
 
+describe('parseGarmentAnalysis: clima de la ropa de arriba', () => {
+  const de = (tipo: string, extra: Record<string, unknown>) => parseGarmentAnalysis(analysis(tipo, false, { temporadas: [], ...extra }))!;
+  const clima = (tipo: string, material: string, grosor?: unknown) => de(tipo, { material, grosor }).seasons;
+
+  it('lo deciden la tela y el grosor, no el tipo de prenda', () => {
+    expect(clima('Remera', 'algodon', 'fina')).toEqual(['verano']);
+    expect(clima('Remera', 'algodon', 'gruesa')).toEqual(['verano', 'entretiempo']);
+    expect(clima('Chomba', 'algodon', 'fina')).toEqual(['verano']);
+    expect(clima('Chomba', 'punto', 'gruesa')).toEqual(['entretiempo']);
+  });
+
+  it.each([undefined, null, 'no_se_ve', 'no_aplica', 'Fina', 'gordísima', 3, ['fina']])('con %j como grosor, es igual que "media"', (grosor) => {
+    for (const manga of ['larga', 'corta', 'sin_mangas']) {
+      const detection = de('Remera', { material: 'algodon', manga, grosor });
+      expect(detection.grosor).toBeNull();
+      expect(detection.seasons).toEqual(de('Remera', { material: 'algodon', manga, grosor: 'media' }).seasons);
+    }
+  });
+
+  it('las épocas que diga la IA se ignoran en "arriba" y "top"', () => {
+    for (const categoria of ['arriba', 'top']) {
+      expect(de('Remera', { categoria, material: 'algodon', grosor: 'fina', temporadas: ['invierno'] })).toMatchObject({ grosor: 'fina', seasons: ['verano'] });
+    }
+  });
+
+  it('en lo demás se respetan, y el grosor no se usa', () => {
+    for (const categoria of ['abajo', 'pollera', 'calzado']) {
+      const extra = { categoria, material: 'algodon', grosor: 'fina' };
+      expect(de('Prenda', { ...extra, temporadas: ['invierno'] })).toMatchObject({ sleeve: null, grosor: null, seasons: ['invierno'] });
+      expect(de('Prenda', extra).seasons).toBeNull();
+    }
+  });
+
+  it('distingue sin mangas de manga corta', () => {
+    const extra = { material: 'algodon', grosor: 'media' };
+    expect(de('Musculosa', { ...extra, manga: 'sin_mangas' })).toMatchObject({ sleeve: 'sin_mangas', seasons: ['verano'] });
+    expect(de('Remera', { ...extra, manga: 'corta' })).toMatchObject({ sleeve: 'corta', seasons: ['verano', 'entretiempo'] });
+  });
+
+  it('sin saber la manga no se propone ninguno, aunque la IA diga uno', () => {
+    for (const manga of ['no_aplica', 'tres_cuartos', undefined]) {
+      expect(de('Remera', { manga, material: 'algodon', temporadas: ['verano'] })).toMatchObject({ sleeve: null, seasons: null });
+    }
+  });
+});
+
 describe('parseGarmentAnalysis: prenda clásica', () => {
   it('respeta al modelo en una prenda claramente clásica', () => {
     expect(parseGarmentAnalysis(analysis('Chomba', false, { es_clasica: true }))?.classic).toBe(true);

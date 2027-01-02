@@ -14,6 +14,7 @@ const ZAPATILLA: GarmentTypeDetection = {
   type: 'Zapatilla',
   category: 'calzado',
   sleeve: null,
+  grosor: null,
   seasons: ['verano'],
   cut: null,
   croppedEnDuda: false,

@@ -20,6 +20,22 @@ export function guardadoConEstasPrendas(
   return iguales.some((outfit) => outfit.id === exceptoId) ? null : (iguales[0] ?? null);
 }
 
+/**
+ * El que ya tiene esa ropa, al armar uno nuevo. `desdeId` es el guardado con el que se abrió: si es esa misma ropa, es él, aunque haya
+ * otro igual.
+ */
+export const guardadoConEsaRopa = (guardados: readonly SavedOutfit[], garmentIds: readonly string[], desdeId?: string): SavedOutfit | null =>
+  guardadoConEstasPrendas(guardados.filter(({ id }) => id === desdeId), garmentIds) ?? guardadoConEstasPrendas(guardados, garmentIds);
+
+/**
+ * Si a un guardado con esa misma ropa hay que cambiarle los accesorios. No elegir ninguno solo cuenta si se abrió desde ese guardado,
+ * porque ahí se los sacaron: si se armó de cero, no se le borran los suyos.
+ */
+export function cambianLosAccesorios(suyos: readonly string[], elegidos: readonly string[], abiertoDesdeEse: boolean): boolean {
+  if (elegidos.length === 0 && !abiertoDesdeEse) return false;
+  return suyos.length !== elegidos.length || elegidos.some((id) => !suyos.includes(id));
+}
+
 /** El que la persona ya armó con esas prendas: guardarlas también desde "Por estilo" lo dejaría dos veces. */
 export const propioConEstasPrendas = (guardados: readonly SavedOutfit[], garmentIds: readonly string[]): SavedOutfit | null =>
   guardadoConEstasPrendas(guardados.filter(esPropio), garmentIds);

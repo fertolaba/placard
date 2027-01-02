@@ -6,7 +6,7 @@ import { AIRE_DE_MINIATURA, BORDE, cuadrosDeMiniatura, MARGEN_DE_MINIATURA } fro
 import { PrendaEnLienzo } from './PrendaEnLienzo';
 
 export interface MiniaturaDeOutfitProps {
-  prendas: readonly Garment[]; // una o dos: las que acompañan a la prenda elegida, de arriba hacia abajo
+  prendas: readonly Garment[]; // de una a tres, de arriba hacia abajo
   elegida: boolean; // la que se está viendo en grande
   ancho: number;
   alto: number;

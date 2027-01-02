@@ -62,6 +62,7 @@ function ThemedStack() {
             <Stack.Screen name="buscar-referente" />
             {/* Se vuelven solo desde el borde: a pantalla completa (iOS 26), el gesto competiría con deslizar el lienzo. */}
             <Stack.Screen name="combinar/[id]" options={{ fullScreenGestureEnabled: false }} />
+            <Stack.Screen name="guardado/[id]" options={{ fullScreenGestureEnabled: false }} />
             <Stack.Screen name="armar-outfit" options={{ fullScreenGestureEnabled: false }} />
             <Stack.Screen name="perfil" dangerouslySingular />
             <Stack.Screen name="acomodar-calzado" />

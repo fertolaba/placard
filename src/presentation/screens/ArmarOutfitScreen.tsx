@@ -32,13 +32,14 @@ const LADO = 16; // el lienzo no llega al borde: ahí empieza el gesto de volver
 const HOJA_MS = 320;
 
 /**
- * "Armá tu outfit": la persona combina a mano sus prendas. Con `id`, edita uno propio. Con `fija`, abre con esa prenda y el candado
+ * "Armá tu outfit": la persona combina a mano sus prendas. Con `id`, edita uno propio. Con `desde`, abre con lo de
+ * un guardado que no armó ella, sin editarlo. Con `fija`, abre con esa prenda y el candado
  * puesto; `prendas` son las del outfit con el que abre, separadas por coma.
  */
 export function ArmarOutfitScreen() {
-  const { id, fija, prendas } = useLocalSearchParams<{ id?: string; fija?: string; prendas?: string }>();
-  const pedido = useMemo(() => pedidoDeArmar({ id, fija, prendas }), [id, fija, prendas]);
-  return <Armar key={[id, fija, prendas].join('|')} pedido={pedido} />;
+  const { id, desde, fija, prendas } = useLocalSearchParams<{ id?: string; desde?: string; fija?: string; prendas?: string }>();
+  const pedido = useMemo(() => pedidoDeArmar({ id, desde, fija, prendas }), [id, desde, fija, prendas]);
+  return <Armar key={[id, desde, fija, prendas].join('|')} pedido={pedido} />;
 }
 
 function Armar({ pedido }: { pedido: PedidoDeArmar }) {
@@ -92,7 +93,8 @@ function Armar({ pedido }: { pedido: PedidoDeArmar }) {
     setGuardando(false);
     if (resultado.estado === 'error') {
       enCurso.current = false;
-      setError(SAVE_ERROR_MESSAGE);
+      if (hoja) setError(SAVE_ERROR_MESSAGE);
+      else avisar(SAVE_ERROR_MESSAGE);
       return;
     }
     const { estado, outfit } = resultado;
@@ -100,7 +102,7 @@ function Armar({ pedido }: { pedido: PedidoDeArmar }) {
     setHoja(false);
     setTimeout(
       () => router.dismissTo({ pathname: '/guardados', params: estado === 'guardado' ? { guardado: outfit.id } : { abrir: outfit.id } }),
-      reducedMotion ? 0 : HOJA_MS,
+      reducedMotion || !hoja ? 0 : HOJA_MS,
     );
   };
 
@@ -141,7 +143,13 @@ function Armar({ pedido }: { pedido: PedidoDeArmar }) {
 
   const { filas, armado, combinacion, lectura, accesorios, placard } = listo;
   const look = [combinacion.arriba, combinacion.abajo, ...(combinacion.calzado ? [combinacion.calzado] : [])];
-  const repetido = saliendo ? null : listo.repetido; // recién guardado, ya es uno de los guardados
+  // Con la misma ropa y otros accesorios hay algo para guardar. Y recién guardado, ya es uno de los guardados.
+  const repetido = saliendo || guardando || listo.cambiaAccesorios ? null : listo.repetido;
+  const guardarOPedirNombre = () => {
+    if (repetido) router.dismissTo({ pathname: '/guardados', params: { abrir: repetido.id } });
+    else if (listo.cambiaAccesorios) void guardarOutfit(); // ese ya tiene nombre
+    else setHoja(true);
+  };
   const ancho = Math.min(width, MAX_CONTENT_WIDTH) - LADO * 2;
 
   return (
@@ -196,7 +204,8 @@ function Armar({ pedido }: { pedido: PedidoDeArmar }) {
           </Text>
         </Pressable>
         <Pressable
-          onPress={() => (repetido ? router.dismissTo({ pathname: '/guardados', params: { abrir: repetido.id } }) : setHoja(true))}
+          onPress={guardarOPedirNombre}
+          disabled={saliendo || guardando}
           accessibilityRole="button"
           accessibilityHint={repetido ? 'Lo abre en Guardados' : undefined}
           style={({ pressed }) => [styles.guardar, repetido && styles.yaEsta, pressed && styles.apretado]}

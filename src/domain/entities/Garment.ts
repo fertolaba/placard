@@ -108,7 +108,7 @@ export const MATERIAL_LABELS: Record<Material, string> = {
   jean: 'Jean',
   algodon: 'Algodón',
   frisa: 'Frisa',
-  punto: 'Punto',
+  punto: 'Tejido',
   lana: 'Lana o paño',
   tecnico: 'Técnico',
   corderoy: 'Corderoy',

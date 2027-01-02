@@ -46,6 +46,7 @@ export const AIRE_DE_MINIATURA = 4;
 const PARADA_DESDE = 1.25;
 /** Una arriba de la otra, el calzado va un poco más chico, como en el lienzo. */
 const PARTE_DEL_CALZADO = 0.42;
+const PARTE_DEL_CALZADO_DE_TRES = 0.28;
 
 /** Dónde va cada prenda de una miniatura: una arriba de la otra o una al lado de la otra, lo que las deje más grandes. */
 export function cuadrosDeMiniatura(
@@ -58,7 +59,8 @@ export function cuadrosDeMiniatura(
   const [libreAncho, libreAlto] = [ancho - MARGEN_DE_MINIATURA * 2, alto - MARGEN_DE_MINIATURA * 2];
   const parteDe = (zona: BodyZone): number => {
     if (zonas.length === 1 || !zonas.includes('pies')) return 1 / zonas.length;
-    return zona === 'pies' ? PARTE_DEL_CALZADO : 1 - PARTE_DEL_CALZADO;
+    const pies = zonas.length === 2 ? PARTE_DEL_CALZADO : PARTE_DEL_CALZADO_DE_TRES;
+    return zona === 'pies' ? pies : (1 - pies) / (zonas.length - 1);
   };
   const cuadros = zonas.map((zona) =>
     apiladas

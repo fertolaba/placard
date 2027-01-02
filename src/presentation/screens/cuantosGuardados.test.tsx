@@ -99,6 +99,8 @@ async function abrir({ esElDeLaCuenta = true }: { esElDeLaCuenta?: boolean } = {
     toggleSavedOutfit: new ToggleSavedOutfit(repository),
     limpiarGuardados: new LimpiarGuardados(repository, prendas, ana, esElDeLaCuenta),
     getStyleMatches: { execute: async () => [] },
+    getAccesoriosEnOutfits: { execute: async () => true },
+    setAccesoriosEnOutfits: { execute: async () => undefined },
     suggestOutfits: { conLoAprendido: async () => ({ outfits: [IDEA], preferences: NO_PREFERENCES }) },
   });
   const raices = { outfits: createRoot(), guardados: createRoot() };

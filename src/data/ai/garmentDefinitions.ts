@@ -59,23 +59,35 @@ export const GARMENT_FORMALITY_DEFINITIONS = `  - "clasico": sastrería, pantal�
 export const GARMENT_MATERIAL_DEFINITIONS = `  - "cuero": cuero o símil (ecocuero, charol). Tiene brillo, con reflejos fuertes donde pega la luz, y arrugas marcadas, sobre todo en los codos y en los pliegues. Es compacto: no se le ve ninguna trama.
   - "gamuza": gamuza o nobuk. Mate y aterciopelada, sin reflejos, con zonas más claras y más oscuras según cómo quedó peinada.
   - "jean": denim del color que sea, también negro o blanco. Trama en diagonal, desgaste o lavado desparejo y costuras gruesas a la vista.
-  - "algodon": la tela de una remera, una camisa o una chomba, y también la gabardina y el lino de un chino, un cargo o un piloto. Mate, con arrugas finas y blandas.
-  - "frisa": la tela de un buzo o un jogging de algodón. Gruesa y opaca, con cuerpo: hace pocos pliegues, y redondeados.
-  - "punto": tejido. Se ven los puntos, las trenzas o los canales de la lana o del hilo, como en un sweater o un cardigan.
+  - "algodon": la tela de una remera, una camisa o una chomba, y también la gabardina y el lino de un chino, un cargo o un piloto. Mate, con arrugas finas y blandas. Una remera común va acá aunque técnicamente sea de punto: de lejos se ve lisa.
+  - "frisa": la tela de un buzo o un jogging de algodón, con el interior afelpado. Gruesa y opaca, con cuerpo: hace pocos pliegues, y redondeados.
+  - "punto": SOLO si el tejido se ve a simple vista: los puntos, las trenzas o los canales de la lana o del hilo, como en un sweater, un cardigan o una chomba tejida.
   - "lana": paño, como el de un tapado o el de una campera universitaria. Grueso, opaco y apenas peludo, sin puntos a la vista.
-  - "tecnico": nylon o poliéster deportivo, como el de una campera tipo Nike Tech, un rompeviento, una puffer o una camiseta de fútbol. Liso, parejo y mate, a lo sumo con un brillo suave, y con costuras selladas o planas.
+  - "tecnico": nylon o poliéster deportivo, como el de una campera tipo Nike Tech, un rompeviento, una puffer o una camiseta de fútbol. Liso y parejo, muchas veces con brillo, pero suave y sin los reflejos fuertes del cuero, y con costuras selladas o planas.
   - "corderoy": canales finos en relieve, parejos y paralelos, de aspecto aterciopelado.
   - "satinado": satén, raso o seda. Brillo suave y continuo que acompaña los pliegues, en una tela fina y fluida.
   - "sastrero": la tela de un traje o de un pantalón de vestir. Lisa, mate y de trama muy fina, con caída recta y pliegues planchados; puede tener rayas finas o cuadros.
   - "lona": gruesa y rígida, con la trama cruzada a la vista, como la de una campera de trabajo o unas zapatillas de lona.
   - Las que más se confunden:
-    - Una campera negra no es de cuero por ser negra. Es "cuero" si tiene reflejos fuertes y arrugas marcadas; si es lisa y mate, con costuras selladas o un cierre deportivo, es "tecnico". Una puffer brillosa también es "tecnico". Si la foto es oscura y no se ve ni una cosa ni la otra, "no_se_ve".
+    - Una campera negra no es de cuero por ser negra. Es "cuero" si tiene reflejos fuertes y arrugas marcadas; si es lisa y pareja, mate o con un brillo suave, con costuras selladas o un cierre deportivo, es "tecnico". Una puffer brillosa también es "tecnico". Si la foto es oscura y no se ve ni una cosa ni la otra, "no_se_ve".
     - "algodon" o "frisa": mirá el grosor. La frisa se sostiene sola; el algodón cae y se arruga.
     - "gamuza" o "cuero": la gamuza no refleja la luz.
     - "satinado" o "cuero": los dos brillan, pero el satén es blando y cae; el cuero es firme y se quiebra en arrugas.
+    - "satinado" o "tecnico": los dos pueden brillar, pero el satén es fluido y cae en pliegues blandos; el técnico es deportivo, de malla o de nylon.
+    - "punto" o "algodon": si no se ven los puntos, las trenzas o los canales a simple vista, es "algodon", también en una remera o una chomba.
     - "punto" o "lana": si se ven los puntos es "punto", aunque sea de lana.
   - Vale la tela que ocupa más superficie, no la del cuello, los puños, las mangas ni el forro. En un calzado, la de la parte de arriba y no la suela: "cuero" (en una zapatilla puede ser casi mate: es liso, firme y sin trama), "gamuza", "lona" o "tecnico" (malla o tela deportiva).
   - Guiate por lo que se ve, no por lo que suele ser esa prenda. Si no se distingue, o es una tela que no está en la lista (peluche, polar, encaje, lentejuelas), "no_se_ve": es mejor que adivinar.`;
+
+/**
+ * Qué tan gruesa se ve la tela, para que climaPorTela decida el clima. Va aparte de las telas porque esas también las usa la función
+ * `referentes`, que no mira el clima. En "tecnico", "gruesa" quiere decir acolchado: climaPorTela lo toma como un abrigo.
+ */
+export const GARMENT_GROSOR_DEFINITIONS = `  - "fina": se transparenta o deja adivinar lo que hay detrás, o cae suelta y blanda, sin sostener la forma. Cuello y costuras angostos, y muchas arrugas chicas.
+  - "media": no se transparenta y tiene algo de cuerpo, pero igual cae y se arruga. Cuello y costuras de ancho común.
+  - "gruesa": mantiene la forma sola. Cuello y costuras anchos o abultados, y pocas arrugas, grandes y redondeadas.
+  - Si la tela es "tecnico", "gruesa" es SOLO para lo acolchado o inflado, con relleno. Sin relleno es "fina" o "media", aunque sea rígida.
+  - Mirá esas pistas en la foto y no lo que suele ser esa prenda: dos chombas pueden tener distinto grosor. Si no se distingue, "no_se_ve": es mejor que adivinar.`;
 
 /** Qué prenda es exactamente, por categoría: un valor de GARMENT_SUBTIPOS por línea, con lo que lo separa de los parecidos. */
 export const GARMENT_SUBTIPO_DEFINITIONS: Record<GarmentCategory, string> = {

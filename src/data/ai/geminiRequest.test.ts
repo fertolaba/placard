@@ -2,6 +2,7 @@ import { GARMENT_CATEGORIES, GARMENT_SUBTIPOS, MATERIALES, MAX_SECONDARY_COLORS,
 import { GARMENT_COLORS } from '../../domain/services/garmentColors';
 import { detectDetalleDePrenda, detectGarmentCategory, detectPuntaDeCalzado, fetchGeminiAnalysis, type GeminiOptions } from './detectGarmentCategory';
 import {
+  GARMENT_GROSOR_DEFINITIONS,
   GARMENT_MATERIAL_DEFINITIONS,
   GARMENT_SIN_CUERPO_DEFINITIONS,
   GARMENT_SUBTIPO_DEFINITIONS,
@@ -68,12 +69,35 @@ describe('pedido a Gemini', () => {
   it('pide la tela y después el subtipo, detrás de todo lo que ya se preguntaba y con una salida para lo que no se distingue', async () => {
     const [{ contents, generationConfig }] = (await send([OK])).requests;
     const { propertyOrdering, properties } = generationConfig.responseSchema;
-    expect(propertyOrdering.slice(-8, -6)).toEqual(['material', 'subtipo']);
+    expect(propertyOrdering.slice(-9, -6)).toEqual(['material', 'grosor', 'subtipo']);
     expect(properties.material.enum).toEqual([...MATERIALES, 'no_se_ve']);
     expect(properties.subtipo.enum).toEqual([...GARMENT_CATEGORIES.flatMap((category) => [...GARMENT_SUBTIPOS[category]]), 'no_se_ve']);
     const prompt = contents[0].parts[1].text;
     expect(prompt).toContain(GARMENT_MATERIAL_DEFINITIONS);
     for (const category of GARMENT_CATEGORIES) expect(prompt).toContain(`  Para "${category}":\n${GARMENT_SUBTIPO_DEFINITIONS[category]}`);
+  });
+
+  it('pide el grosor una sola vez, justo después de la tela', async () => {
+    const [{ contents, generationConfig }] = (await send([OK])).requests;
+    const { propertyOrdering, required, properties } = generationConfig.responseSchema;
+    for (const campos of [propertyOrdering, required]) {
+      expect(campos.filter((campo) => campo === 'grosor')).toHaveLength(1);
+      expect(campos[campos.indexOf('material') + 1]).toBe('grosor');
+    }
+    expect(properties.grosor).toEqual({ type: 'STRING', enum: ['fina', 'media', 'gruesa', 'no_se_ve', 'no_aplica'] });
+    const prompt = contents[0].parts[1].text!;
+    expect(prompt.split('\n- grosor:')).toHaveLength(2);
+    expect(prompt).toContain(GARMENT_GROSOR_DEFINITIONS);
+    expect(prompt.indexOf('\n- grosor:')).toBeGreaterThan(prompt.indexOf('\n- material:'));
+    expect(prompt.indexOf('\n- grosor:')).toBeLessThan(prompt.indexOf('\n- subtipo:'));
+  });
+
+  it('no le pide a la IA el clima de la ropa de arriba, y distingue la manga corta de la prenda sin mangas', async () => {
+    const [{ contents, generationConfig }] = (await send([OK])).requests;
+    expect(generationConfig.responseSchema.properties.manga.enum).toEqual(['larga', 'corta', 'sin_mangas', 'no_aplica']);
+    const temporadas = contents[0].parts[1].text!.split('\n').find((linea) => linea.startsWith('- temporadas:'));
+    expect(temporadas).toContain('Para "arriba" y "top", siempre [].');
+    expect(temporadas).not.toMatch(/manga|abrigo/i);
   });
 });
 
@@ -232,7 +256,7 @@ describe('pedido de la tela y el subtipo', () => {
     expect(prompt).toContain(`su categoría es "${category}"`);
     expect(prompt).toContain(GARMENT_MATERIAL_DEFINITIONS);
     for (const una of GARMENT_CATEGORIES) expect(prompt?.includes(GARMENT_SUBTIPO_DEFINITIONS[una])).toBe(una === category);
-    expect(prompt).not.toMatch(/undefined|\[object|- (?:corte|estampado|formalidad|color_dominante|zonas):/);
+    expect(prompt).not.toMatch(/undefined|\[object|- (?:grosor|corte|estampado|formalidad|color_dominante|zonas):/);
     expect(prompt!.endsWith(GARMENT_SUBTIPO_DEFINITIONS[category])).toBe(true); // sin colores no se agrega nada
   });
 
