@@ -62,11 +62,12 @@ export function sumarColor(nombre: string, colorName: string, concordancia: Conc
   return enPalabras(nombre).includes(enPalabras(color)[0]) ? nombre : `${nombre} ${color}`;
 }
 
+/** "el", "la", "los" o "las". */
+export const articuloDe = ({ femenino, plural }: Concordancia): string => (femenino ? (plural ? 'las' : 'la') : plural ? 'los' : 'el');
+
 /** "los zapatos negros"; sin el color, "los zapatos". */
 export function conArticulo(prenda: PrendaDeFoto, { color = true }: { color?: boolean } = {}): string {
-  const { femenino, plural } = concordanciaDePrenda(prenda);
-  const articulo = femenino ? (plural ? 'las' : 'la') : plural ? 'los' : 'el';
-  return `${articulo} ${enMinuscula(color ? nombreConColor(prenda) : prenda.nombre)}`;
+  return `${articuloDe(concordanciaDePrenda(prenda))} ${enMinuscula(color ? nombreConColor(prenda) : prenda.nombre)}`;
 }
 
 const NOMBRE_DE_LUGAR: Record<LugarDeLook, string> = { abrigo: 'Abrigo', arriba: 'Arriba', abajo: 'Abajo', calzado: 'Calzado' };

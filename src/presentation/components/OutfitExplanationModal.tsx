@@ -8,6 +8,7 @@ import { useTapaAvisos } from '../state/avisosDeTodaLaApp';
 import { makeStyles } from '../theme/makeStyles';
 import { useTheme } from '../theme/ThemeProvider';
 import { ColorBreakdown } from './ColorBreakdown';
+import { DiccionarioDeWada, wadaDelLook } from './DiccionarioDeWada';
 import { GarmentSwatch } from './GarmentSwatch';
 
 interface Props {
@@ -17,12 +18,13 @@ interface Props {
   onClose: () => void;
 }
 
-/** Ventana de "Ver por qué": la regla de color del look, los detalles que se repiten y el contraste de luz. */
+/** Ventana de "Ver por qué": la regla de color del look, el diccionario de Wada, los detalles que se repiten y el contraste de luz. */
 export function OutfitExplanationModal({ outfit, accesorios = [], onClose }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const explanation = outfit?.explanation;
+  const wada = outfit && wadaDelLook(outfit);
   useTapaAvisos(outfit !== null);
 
   return (
@@ -78,6 +80,8 @@ export function OutfitExplanationModal({ outfit, accesorios = [], onClose }: Pro
                 <Text style={styles.match}>{outfit.matchPercent}% match</Text>
               </View>
               <Text style={styles.text}>{explanation.ruleText}</Text>
+
+              {wada ? <DiccionarioDeWada wada={wada} style={styles.wada} /> : null}
 
               {outfit.conflict ? (
                 <View style={styles.warning} accessibilityRole="alert">
@@ -174,6 +178,7 @@ const useStyles = makeStyles((colors) => ({
   match: { fontSize: 13, fontWeight: '600', color: colors.successText },
   text: { fontSize: 15, lineHeight: 21, color: colors.text, marginTop: 10 },
   sectionTitle: { fontSize: 13, color: colors.textMuted, textTransform: 'uppercase', marginTop: 20 },
+  wada: { marginTop: 20 },
   echo: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   echoDot: {
     width: 14,

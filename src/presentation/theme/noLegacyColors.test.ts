@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'fs';
 import { join, relative } from 'path';
 import { contrastRatio } from '../../core/utils/color';
 import { darkPalette, lightPalette, type Palette } from '../../core/theme/palettes';
+import { ESTILOS_VISUALES } from '../outfits/estilosVisuales';
 import { PAPER } from '../outfits/outfitsTheme';
 
 jest.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
@@ -71,10 +72,11 @@ const PAIRS: readonly [keyof Palette, keyof Palette][] = [
 
 // [trazo, fondo] que no son texto: para gráficos alcanza 3:1
 const GRAPHIC_PAIRS: readonly [keyof Palette, keyof Palette][] = [
-  ['sub2', 'photoSurface'], // punteado de las prendas faltantes en las tarjetas de estilo y de variantes
+  ['sub2', 'soft'], // punteado de las prendas faltantes, en Perfil
   ['photoCellDash', 'photoCell'], // punteado de las prendas sin foto en el collage de Guardados
   ['primary', 'background'], // el borde de la prenda elegida, en la hoja para cambiarla, y el de la miniatura elegida
   ['primary', 'tabBar'], // el globito de Guardados
+  ['primary', 'lienzoPrimarySuave'], // el corazón de un look ya guardado
   ['primary', 'lienzo'], // el candado de una fila fijada, en "Armá tu outfit"; el borde de la miniatura elegida y "La mejor"
 ];
 
@@ -89,12 +91,6 @@ describe.each([
   it.each(GRAPHIC_PAIRS)('%s se ve sobre %s', (foreground, background) => {
     expect(contrastRatio(palette[foreground], palette[background])).toBeGreaterThanOrEqual(3);
   });
-
-  it('la zona de fotos es lisa y sobria: se distingue de la tarjeta, pero apenas', () => {
-    const ratio = contrastRatio(palette.photoSurface, palette.card);
-    expect(ratio).toBeGreaterThan(1.05);
-    expect(ratio).toBeLessThan(1.5);
-  });
 });
 
 describe('el lienzo de "Armá tu outfit"', () => {
@@ -106,6 +102,11 @@ describe('el lienzo de "Armá tu outfit"', () => {
 
   it('los textos de la carta del mazo se leen encima', () => {
     for (const color of [PAPER.text, PAPER.sub]) expect(contrastRatio(color, lightPalette.lienzo)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(Object.entries(ESTILOS_VISUALES))('en el papel de %s se leen los textos y se ven el borde de la miniatura elegida y los hilos', (_, { papel }) => {
+    for (const color of [PAPER.text, PAPER.sub]) expect(contrastRatio(color, papel)).toBeGreaterThanOrEqual(4.5);
+    for (const color of [lightPalette.primary, lightPalette.lienzoSub]) expect(contrastRatio(color, papel)).toBeGreaterThanOrEqual(3);
   });
 
   it('es casi blanco: donde las fotos no se pueden fundir, su fondo blanco apenas se nota', () => {

@@ -10,7 +10,7 @@ import { STYLE_REFERENCES } from '../../domain/services/styleCatalog';
 export const STYLE_ZONES: readonly ZonaDeLook[] = ['torso', 'piernas', 'pies'];
 export const ZONE_LABELS: Record<ZonaDeLook, string> = { torso: 'Arriba', piernas: 'Abajo', pies: 'Calzado' };
 
-const MAX_VARIANTS = 60;
+export const MAX_VARIANTS = 60; // también lo usa porEstilo para contar los looks sin armarlos
 const MAX_EVALUATED = 2000; // tope de combinaciones a puntuar: un placard enorme no traba la pantalla
 
 export interface StyleCoverage {
@@ -18,7 +18,6 @@ export interface StyleCoverage {
   garments: Garment[]; // prendas del placard que encajan en alguna pieza del estilo
   byZone: Record<ZonaDeLook, Garment[]>; // cada zona, de más a menos protagonista en este estilo
   missingZones: ZonaDeLook[];
-  coveredCount: number; // de 3
   combinations: number; // arriba x abajo x calzado, contando un hueco cuando falta un tipo
   complete: boolean;
 }
@@ -50,7 +49,6 @@ export function styleCoverage(
     garments,
     byZone,
     missingZones,
-    coveredCount: STYLE_ZONES.length - missingZones.length,
     combinations: garments.length === 0 ? 0 : STYLE_ZONES.reduce((total, zone) => total * Math.max(1, byZone[zone].length), 1),
     complete: missingZones.length === 0,
   };

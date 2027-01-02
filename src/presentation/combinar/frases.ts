@@ -2,8 +2,8 @@ import { CATEGORY_ZONE, esCategoriaDeRopa, type ZonaDeLook, type Garment } from 
 import type { TipoDePrenda } from '../../domain/entities/PrendaDeFoto';
 import type { OpcionesParaPrenda } from '../../domain/services/combinarPrenda';
 import { enPalabras } from '../../domain/services/nombreCoincide';
-import { enMinuscula, nombreConColor } from '../../domain/services/nombreDePrenda';
-import { empiezaPorLoQueEs, esTipoDePrenda, LUGAR_DE_ZONA, vaConTus } from '../../domain/services/nombreEnFrase';
+import { nombreConColor } from '../../domain/services/nombreDePrenda';
+import { enMedioDeFrase, esTipoDePrenda, loDeAdelante, LUGAR_DE_ZONA, vaConTus } from '../../domain/services/nombreEnFrase';
 import { tipoDeGarment } from '../../domain/services/tipoDePrenda';
 
 /**
@@ -19,17 +19,14 @@ function nombreDe(garment: Garment): string {
   return nombreConColor({ lugar: LUGAR_DE_ZONA[CATEGORY_ZONE[garment.category]], tipo, nombre, color, secundarios: [] });
 }
 
-/** Como va en el medio de una frase: "remera verde", pero "Nike Dunk". Uno escrito todo en mayúsculas queda como está. */
-export function nombreEnFrase(garment: Garment): string {
-  const nombre = nombreDe(garment);
-  return empiezaPorLoQueEs(garment) && !/^\p{Lu}{2}/u.test(nombre) ? enMinuscula(nombre) : nombre;
-}
+/** El nombre como va en el medio de una frase: "remera verde", pero "Nike Dunk". */
+export const nombreEnFrase = (garment: Garment): string => enMedioDeFrase(garment, nombreDe(garment));
 
 /** "Con tu remera verde", "Con tus zapatillas rojas". */
 export function conTu(prenda: Garment): string {
-  const [primera, ...resto] = prenda.name.trim().split(/\s+/);
-  if (resto.length > 0 && /^mis?$/i.test(primera)) return conTu({ ...prenda, name: resto.join(' ') }); // "Mis Samba"
-  if (resto.length > 0 && /^(el|la|los|las)$/i.test(primera)) return `Con ${primera.toLowerCase()} ${resto.join(' ')}`; // "La de siempre"
+  const adelante = loDeAdelante(prenda.name);
+  if (adelante?.esArticulo) return `Con ${adelante.palabra} ${adelante.resto}`;
+  if (adelante) return conTu({ ...prenda, name: adelante.resto });
   return `Con ${vaConTus(prenda) ? 'tus' : 'tu'} ${nombreEnFrase(prenda)}`;
 }
 

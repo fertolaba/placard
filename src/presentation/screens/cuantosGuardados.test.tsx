@@ -32,9 +32,6 @@ jest.mock('../components/OutfitExplanationModal', () => ({ OutfitExplanationModa
 jest.mock('../components/armar/FotoFundida', () => ({
   FotoFundida: (props: object) => jest.requireActual('react').createElement('Foto', props),
 }));
-jest.mock('../components/outfits/StyleCarousel', () => ({ StyleCarousel: () => null }));
-jest.mock('../components/outfits/StyleDetailCard', () => ({ StyleDetailCard: () => null }));
-jest.mock('../components/outfits/StyleVariantsSection', () => ({ StyleVariantsSection: () => null }));
 jest.mock('../components/saved/SavedOutfitCard', () => ({
   SavedOutfitCard: (props: object) => jest.requireActual('react').createElement('Tarjeta', props),
 }));

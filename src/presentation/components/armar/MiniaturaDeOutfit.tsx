@@ -10,13 +10,14 @@ export interface MiniaturaDeOutfitProps {
   elegida: boolean; // la que se está viendo en grande
   ancho: number;
   alto: number;
+  papel?: string; // por defecto, el del lienzo
 }
 
 /** Más grueso, no solo de otro color: se distingue igual sin ver el terracota. */
 const BORDE_ELEGIDA = 3;
 
 /** Una opción en chico, sobre el mismo lienzo claro. No responde al dedo ni la lee VoiceOver: de eso se ocupa quien la usa. */
-export const MiniaturaDeOutfit = memo(function MiniaturaDeOutfit({ prendas, elegida, ancho, alto }: MiniaturaDeOutfitProps) {
+export const MiniaturaDeOutfit = memo(function MiniaturaDeOutfit({ prendas, elegida, ancho, alto, papel }: MiniaturaDeOutfitProps) {
   const { tokens } = useOutfitsTheme();
   const { apiladas, cuadros } = cuadrosDeMiniatura(
     prendas.map(({ category }) => CATEGORY_ZONE[category]),
@@ -32,7 +33,7 @@ export const MiniaturaDeOutfit = memo(function MiniaturaDeOutfit({ prendas, eleg
           width: ancho,
           height: alto,
           flexDirection: apiladas ? 'column' : 'row',
-          backgroundColor: tokens.lienzo,
+          backgroundColor: papel ?? tokens.lienzo,
           borderColor: elegida ? tokens.primary : tokens.lienzoLinea,
           borderWidth: borde,
           padding: MARGEN_DE_MINIATURA - borde, // lo que gana el borde lo pierde el margen: al elegirla nada se mueve
@@ -40,7 +41,7 @@ export const MiniaturaDeOutfit = memo(function MiniaturaDeOutfit({ prendas, eleg
       ]}
     >
       {prendas.map((garment, i) => (
-        <PrendaEnLienzo key={garment.id} garment={garment} ancho={cuadros[i].ancho} alto={cuadros[i].alto} />
+        <PrendaEnLienzo key={garment.id} garment={garment} ancho={cuadros[i].ancho} alto={cuadros[i].alto} papel={papel} />
       ))}
     </View>
   );

@@ -231,6 +231,15 @@ describe('uno que armó la persona', () => {
     expect(savedOutfitDetail(delMazo).explanation.ruleText).toMatch(/arriesgad/i);
   });
 
+  it('también dice a qué combinación de Wada se parece', async () => {
+    const colores = { rojo: ['arriba', '#C0392B'], gris: ['abajo', '#8E8E93'], rosa: ['calzado', '#E3A1B5'] } as const;
+    const ropa = new Map(Object.entries(colores).map(([id, [category, hex]]) => [id, garment(id, category, hex)]));
+    const propio = savedOutfitDetail(savedOutfitView(await guardar(Object.keys(colores)), ropa)!);
+    const delMazo = savedOutfitDetail(savedOutfitView({ id: 'm', garmentIds: Object.keys(colores), styleId: null }, ropa)!);
+    expect(propio.explanation.wada).toMatchObject({ numero: 97 });
+    expect(delMazo.explanation.wada).toEqual(propio.explanation.wada);
+  });
+
   it('sin calzado está completo; queda incompleto solo si se borra una de sus prendas', async () => {
     const sinCalzado = await guardar(['tech', 'sastrero']);
     expect(savedOutfitView(sinCalzado, closet)!.variant.complete).toBe(true);

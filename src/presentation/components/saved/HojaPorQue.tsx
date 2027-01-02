@@ -10,6 +10,7 @@ import { avisoDelGuardado, savedOutfitDetail, type SavedOutfitView } from '../..
 import { useTapaAvisos } from '../../state/avisosDeTodaLaApp';
 import { makeStyles } from '../../theme/makeStyles';
 import { useTheme } from '../../theme/ThemeProvider';
+import { DiccionarioDeWada, wadaDelLook } from '../DiccionarioDeWada';
 
 /** Una prenda vieja puede no tener subtipo: se nombra por su lugar, para no decir "la prenda y la prenda". */
 const SIN_SUBTIPO: Record<GarmentCategory, string> = {
@@ -28,7 +29,7 @@ interface Props {
   onCerrar: () => void;
 }
 
-/** "Por qué combina": una frase y hasta tres renglones. El que no tiene datos no aparece. */
+/** "Por qué combina": una frase, hasta tres renglones y el diccionario de Wada. El que no tiene datos no aparece. */
 export function HojaPorQue({ view, visible, onCerrar }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -36,9 +37,11 @@ export function HojaPorQue({ view, visible, onCerrar }: Props) {
   const reducedMotion = useReducedMotion();
   useTapaAvisos(visible);
 
-  const { garments, description, explanation, sharedStyle, lookFormality } = savedOutfitDetail(view);
+  const detalle = savedOutfitDetail(view);
+  const { garments, description, explanation, sharedStyle, lookFormality } = detalle;
   const incompleto = view.propio && !view.variant.complete; // ahí la frase dice qué hacer, y no hay una regla para nombrar
   const aviso = view.variant.complete ? avisoDelGuardado(view) : null;
+  const wada = wadaDelLook(detalle, aviso !== null && view.rating?.palette.discard);
   const estilo = [sharedStyle, lookFormality].filter(Boolean).join(' · ');
   const eco = explanation.echoes[0];
 
@@ -81,6 +84,7 @@ export function HojaPorQue({ view, visible, onCerrar }: Props) {
                 ))}
               </View>
             </Renglon>
+            {wada ? <DiccionarioDeWada wada={wada} style={styles.wada} /> : null}
             {estilo ? (
               <Renglon nombre="Estilo">
                 <Text style={styles.dato}>{estilo}</Text>
@@ -140,6 +144,7 @@ const useStyles = makeStyles((colors) => ({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
   },
+  wada: { paddingTop: 11, paddingBottom: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   nombre: { width: '26%', fontSize: 15, lineHeight: 21, color: colors.textMuted },
   datos: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, rowGap: 6 },
   dato: { flexShrink: 1, fontSize: 15, lineHeight: 21, fontWeight: '600', color: colors.text },

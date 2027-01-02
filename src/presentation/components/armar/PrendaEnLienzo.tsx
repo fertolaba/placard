@@ -8,10 +8,11 @@ export interface PrendaEnLienzoProps {
   garment: Garment | null; // null = "Sin calzado"
   ancho: number;
   alto: number;
+  papel?: string; // el color de atrás, si no es el del lienzo
 }
 
 /** Una prenda sobre el lienzo claro, entera y sin estirar. No responde al dedo ni la lee VoiceOver: de eso se ocupa la fila. */
-export const PrendaEnLienzo = memo(function PrendaEnLienzo({ garment, ancho, alto }: PrendaEnLienzoProps) {
+export const PrendaEnLienzo = memo(function PrendaEnLienzo({ garment, ancho, alto, papel }: PrendaEnLienzoProps) {
   return (
     <View
       style={[styles.cuadro, { width: ancho, height: alto }]}
@@ -22,7 +23,7 @@ export const PrendaEnLienzo = memo(function PrendaEnLienzo({ garment, ancho, alt
       {garment === null ? (
         <SinCalzado ancho={ancho} alto={alto} />
       ) : (
-        <FotoFundida foto={garment} zona={CATEGORY_ZONE[garment.category]} colorHex={garment.colorHex} ancho={ancho} alto={alto} />
+        <FotoFundida foto={garment} zona={CATEGORY_ZONE[garment.category]} colorHex={garment.colorHex} ancho={ancho} alto={alto} papel={papel} />
       )}
     </View>
   );

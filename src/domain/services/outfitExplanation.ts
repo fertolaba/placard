@@ -1,9 +1,19 @@
 import { CATEGORY_ZONE, type Garment } from '../entities/Garment';
 import { hexToRgb, rgbToLab } from './colorDetection';
 import { hexToHsl, scoreOutfit, type Hsl, type LookColor } from './colorHarmony';
-import { accentGroups, isFashionNeutral, isNeutralIn, paletteColors, repeatedColor, type RepeatedColor } from './outfitPalette';
+import {
+  accentGroups,
+  evaluatePalette,
+  isFashionNeutral,
+  isNeutralIn,
+  OFF_RULE_MAX_MATCH,
+  paletteColors,
+  repeatedColor,
+  type RepeatedColor,
+} from './outfitPalette';
 import type { GarmentColor } from './garmentColors';
-import { empiezaPorLoQueEs, vaConTus } from './nombreEnFrase';
+import { conSuArticulo, enMedioDeFrase, vaConTus } from './nombreEnFrase';
+import { coincidenciaWada } from './wada';
 
 /** Las reglas de teoría del color que explican la combinación de los colores dominantes (la "regla de paleta"). */
 export const COLOR_RULES = ['neutros', 'acento', 'monocromo', 'analogos', 'complementarios', 'triada', 'contraste'] as const;
@@ -20,6 +30,13 @@ export interface DetailEcho {
   text: string;
 }
 
+/** La combinación del diccionario de Sanzo Wada a la que se parece el look. */
+export interface WadaMatch {
+  numero: number;
+  colores: readonly string[]; // el hex de todos los de la combinación: 2, 3 o 4
+  texto: string;
+}
+
 export interface OutfitExplanation {
   rule: ColorRule;
   ruleName: string; // "Colores complementarios"; "Color repetido" si el arriba y el calzado comparten el color
@@ -27,6 +44,7 @@ export interface OutfitExplanation {
   echoes: DetailEcho[];
   contrastText: string | null; // qué aporta la mezcla de claros y oscuros (null si no hay nada que decir)
   description: string; // una línea corta para mostrar debajo del título
+  wada: WadaMatch | null; // null = no se parece a ninguna
 }
 
 const SAME_COLOR_DISTANCE = 15; // en CIELAB: por debajo de esto, el ojo los ve como el mismo color
@@ -34,7 +52,7 @@ const ECHO_BONUS = 4; // puntos de "match" por cada detalle que se repite
 const MAX_ECHO_BONUS = 8;
 /**
  * Lo que un calzado del color del arriba le saca, en el puntaje de color, al mejor calzado neutro para la misma ropa. Es más que
- * MAX_ECHO_BONUS: así tampoco lo pasa uno neutro que repite detalles.
+ * MAX_ECHO_BONUS y los puntos de Wada juntos (8 + 3): así tampoco lo pasa uno neutro que repite detalles y coincide con el diccionario.
  */
 const REPEATED_COLOR_BONUS = 12;
 
@@ -58,7 +76,7 @@ const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 /** "tu remera", "tus zapatillas", "tus Nike SB Dunk Low". */
 const yours = (garment: Garment) =>
-  `${vaConTus(garment) ? 'tus' : 'tu'} ${empiezaPorLoQueEs(garment) ? lower(garment.name.trim()) : garment.name.trim()}`;
+  `${vaConTus(garment) ? 'tus' : 'tu'} ${enMedioDeFrase(garment)}`;
 
 /** "rojo", "rojo y azul", "rojo, azul y blanco" (sin repetir nombres). */
 function listNames(names: string[]): string {
@@ -116,8 +134,8 @@ export function echoBonus(garments: readonly Garment[]): number {
 const NEUTRAL_EXTREMES: readonly LookColor[] = [0, 1].map((l) => ({ hsl: { h: 0, s: 0, l }, neutral: true }));
 
 /**
- * Qué tan bien van los colores de un look, de 0 a 100: la armonía de la paleta más los detalles que se repiten. Es el único puntaje
- * de color: lo usan el mazo, los estilos y Guardados.
+ * Qué tan bien van los colores de un look, de 0 a 100: la armonía de la paleta, los detalles que se repiten y el diccionario de Wada.
+ * Es el único puntaje de color: lo usan el mazo, los estilos y Guardados.
  */
 export function colorMatch(garments: readonly Garment[]): number {
   const repeated = repeatedColor(garments);
@@ -126,7 +144,15 @@ export function colorMatch(garments: readonly Garment[]): number {
       REPEATED_COLOR_BONUS +
       Math.max(...NEUTRAL_EXTREMES.map((shoe) => scoreOutfit([...paletteColors(garments.filter((item) => item !== repeated.shoe)), shoe])))
     : scoreOutfit(paletteColors(garments));
-  return Math.min(100, harmony + echoBonus(garments));
+  return conWada(garments, Math.min(100, harmony + echoBonus(garments)));
+}
+
+/** Le suma los puntos de Wada. Nunca baja, y con un acento fuera de regla no lo llevan a más de OFF_RULE_MAX_MATCH. */
+function conWada(garments: readonly Garment[], puntaje: number): number {
+  const coincidencia = coincidenciaWada(garments);
+  if (!coincidencia) return puntaje;
+  const tope = evaluatePalette(garments).offRule ? OFF_RULE_MAX_MATCH : 100;
+  return Math.max(puntaje, Math.min(tope, puntaje + coincidencia.puntos));
 }
 
 function pickRule(colorful: Dominant[]): { rule: ColorRule; distance: number } {
@@ -261,13 +287,24 @@ export function colorRuleOf(garments: readonly Garment[]): ColorRule {
   return repeated ? 'monocromo' : pickRule(colorful).rule;
 }
 
-/** Explica por qué combinan las prendas de un look: la regla de color de los dominantes y los detalles que se repiten. */
+/** A qué combinación del diccionario se parece el look, para mostrarla. */
+function wadaDe(garments: readonly Garment[]): WadaMatch | null {
+  const coincidencia = coincidenciaWada(garments);
+  if (!coincidencia) return null;
+  const { numero, colores, prendas } = coincidencia;
+  const quienes = prendas.length === 3 ? 'Tus colores' : capitalize(prendas.map(conSuArticulo).join(' y '));
+  const texto = `${quienes} se parecen a la combinación ${numero} del diccionario de Sanzo Wada, un artista y diseñador de vestuario japonés de los años 30.`;
+  return { numero, colores, texto };
+}
+
+/** Explica por qué combinan las prendas de un look: la regla de color de los dominantes, los detalles que se repiten y el diccionario de Wada. */
 export function explainOutfit(garments: readonly Garment[]): OutfitExplanation {
   const colors = readColors(garments);
   const { dominants, neutrals, colorful, repeated } = colors;
   const echoes = detailEchoes(garments);
   const description = `${shortIdea(colors)}${echoes.length > 0 ? ', con detalles que se repiten' : ''}`;
   const light = dominants.length > 0 ? contrastText(dominants) : null;
+  const wada = wadaDe(garments);
   if (repeated) {
     return {
       rule: 'monocromo',
@@ -276,6 +313,7 @@ export function explainOutfit(garments: readonly Garment[]): OutfitExplanation {
       echoes,
       contrastText: light,
       description,
+      wada,
     };
   }
   const { rule, distance } = pickRule(colorful);
@@ -286,5 +324,6 @@ export function explainOutfit(garments: readonly Garment[]): OutfitExplanation {
     echoes,
     contrastText: light,
     description,
+    wada,
   };
 }

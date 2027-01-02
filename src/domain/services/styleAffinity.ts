@@ -1,6 +1,6 @@
 import type { Garment } from '../entities/Garment';
 import type { StyleReference, StyleSlot } from '../entities/StyleReference';
-import { garmentFitsSlot } from './garmentFitsSlot';
+import { garmentFitsSlot, withoutExcludedCuts } from './garmentFitsSlot';
 
 /** Lo que resta `principalScore` cuando el mejor estilo de la prenda es otro. */
 const OTHER_HOME_PENALTY = 3;
@@ -35,7 +35,7 @@ function normalize(text: string): string {
   return text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 }
 
-/** Ajuste propio del estilo: penaliza un estampado tolerado y suma lo técnico, lo liso y los colores sobrios. */
+/** Ajuste propio del estilo: penaliza un estampado tolerado y suma lo técnico, lo liso, los colores sobrios y los cortes propios. */
 function styleAdjustment(garment: Garment, reference: StyleReference): number {
   let adjustment = garment.estampado !== undefined && reference.estampados?.[garment.estampado] === 'penaliza' ? -ESTAMPADO_PENALTY : 0;
   const boost = reference.affinityBoost;
@@ -50,6 +50,7 @@ function styleAdjustment(garment: Garment, reference: StyleReference): number {
   }
   if (garment.estampado !== undefined) adjustment += boost.estampado?.[garment.estampado] ?? 0;
   if (boost.colors?.names.includes(garment.colorName)) adjustment += boost.colors.bonus;
+  if (boost.cuts && garment.corte !== undefined && boost.cuts.names.includes(garment.corte)) adjustment += boost.cuts.bonus;
   return adjustment;
 }
 
@@ -65,14 +66,15 @@ export function affinity(garment: Garment, reference: StyleReference): number | 
 /**
  * El estilo donde mejor encaja la prenda. null si no entra en ninguno o si hay empate en el primer lugar.
  * Usa la base sin los ajustes propios de cada estilo: así sumar afinidad en Techwear no le cambia el estilo de casa
- * a una prenda ni, por la penalización de "otro estilo de casa", el orden de los demás estilos.
+ * a una prenda ni, por la penalización de "otro estilo de casa", el orden de los demás estilos. Por lo mismo no mira los cortes
+ * excluidos: una remera cropped queda afuera de Y2K sin subir en Streetwear.
  */
 export function homeStyle(garment: Garment, references: readonly StyleReference[]): StyleReference | null {
   let best: StyleReference | null = null;
   let bestScore = -Infinity;
   let tied = false;
   for (const reference of references) {
-    const score = baseAffinity(garment, reference);
+    const score = baseAffinity(garment, withoutExcludedCuts(reference));
     if (score === null) continue;
     if (score > bestScore) {
       best = reference;

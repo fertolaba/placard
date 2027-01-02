@@ -15,10 +15,9 @@ import { garmentsForReferente } from '../../domain/services/referenteFit';
 import { sugerirAccesorios } from '../../domain/services/sugerirAccesorios';
 import { OutfitExplanationModal } from '../components/OutfitExplanationModal';
 import { BotonDeAccesorios } from '../components/outfits/BotonDeAccesorios';
+import { AIRE_DEL_ENCABEZADO } from '../components/outfits/medidasDelMazo';
 import { OutfitDeck, type DeckDecision } from '../components/outfits/OutfitDeck';
-import { StyleCarousel } from '../components/outfits/StyleCarousel';
-import { StyleDetailCard } from '../components/outfits/StyleDetailCard';
-import { StyleVariantsSection } from '../components/outfits/StyleVariantsSection';
+import { PorEstilo } from '../components/outfits/PorEstilo';
 import { StateMessage } from '../components/StateMessage';
 import { HeaderActions } from '../components/HeaderActions';
 import { Toast } from '../components/Toast';
@@ -31,6 +30,7 @@ import { useStyleMatches } from '../hooks/useStyleMatches';
 import { UNDO_MS, type DeckUndo } from '../outfits/deckFeedback';
 import { ALREADY_SAVED_MESSAGE, SAVE_ERROR_MESSAGE, saveDeckDecision } from '../outfits/deckSave';
 import { useOutfitsTheme } from '../outfits/outfitsTheme';
+import { enEseOrden, ordenDeEstilos } from '../outfits/porEstilo';
 import { styleCoverage } from '../outfits/styleVariants';
 import { deckFeedback } from '../state/deckFeedback';
 import { toggleSavedOutfit } from '../state/savedOutfits';
@@ -49,7 +49,7 @@ const saveHaptic = () => {
 export function OutfitsScreen() {
   const insets = useSafeAreaInsets();
   const aire = useWindowDimensions().height < PANTALLA_BAJA ? 4 : 8;
-  const { tokens, transition } = useOutfitsTheme();
+  const { tokens, transition, reducedMotion } = useOutfitsTheme();
   const { outfits, preferences, status, reload } = useOutfitSuggestions(DECK_SIZE);
   // `saved` son todos, para saber qué ya estaba guardado; `savedCount` son los que se ven en Guardados.
   // GetStyleMatches asigna una sola prenda por pieza; las variantes necesitan todas las del placard (`garments`).
@@ -90,6 +90,31 @@ export function OutfitsScreen() {
   const scrollRef = useRef<ScrollViewInstance>(null);
   const stylesY = useRef<number | null>(null);
   const pendingScroll = useRef(false);
+  const scrollY = useRef(0);
+  const bajando = useRef(false); // va camino a la sección: si en el medio se corre, hay que volver a apuntarle
+  /** Deja el encabezado de "Por estilo" justo debajo de la barra de estado. */
+  const irALaSeccion = useCallback(
+    (animado: boolean) => {
+      if (stylesY.current === null) return;
+      bajando.current = animado && !reducedMotion;
+      scrollRef.current?.scrollTo({ y: stylesY.current - insets.top, animated: bajando.current });
+    },
+    [insets.top, reducedMotion],
+  );
+  const llego = useCallback(() => {
+    bajando.current = false;
+  }, []);
+  /** Si cambia el alto de lo de arriba (con la prenda nueva aparece el mazo), lo que se está mirando de la sección no se mueve. */
+  const acompanarLaSeccion = useCallback(
+    (antes: number, ahora: number) => {
+      if (bajando.current) irALaSeccion(true);
+      else if (scrollY.current >= antes - insets.top - 1) scrollRef.current?.scrollTo({ y: scrollY.current + ahora - antes, animated: false });
+    },
+    [insets.top, irALaSeccion],
+  );
+  // Al volver de cargar una prenda se piden las ideas de nuevo: mientras tanto el mazo deja su lugar, y lo que se mira abajo no se corre.
+  const finDelTitulo = useRef(0);
+  const [altoDelMazo, setAltoDelMazo] = useState<number | undefined>(undefined);
 
   // "Armar un look inspirado": mientras siga elegido ese estilo, sus variantes usan solo prendas que van con el
   // referente (formalidad y estampado, ver referenteFit). Elegir otro estilo vuelve a usar todo el placard.
@@ -123,15 +148,37 @@ export function OutfitsScreen() {
       ),
     [matches, garments, inspiredReferente, inspiredBy],
   );
-  const currentStyle = coverages.find((coverage) => coverage.reference.id === selectedStyleId) ?? coverages[0];
-  const sectionStatus = stylesStatus === 'error' || garmentsStatus === 'error' ? 'error' : stylesStatus === 'ready' && garmentsStatus === 'ready' ? 'ready' : 'loading';
+  // Mientras se vuelven a leer los estilos siguen los de antes, así la sección no se va y vuelve.
+  const hayEstilos = stylesStatus === 'ready' || matches.length > 0;
+  const sectionStatus = stylesStatus === 'error' || garmentsStatus === 'error' ? 'error' : hayEstilos && garmentsStatus === 'ready' ? 'ready' : 'loading';
+
+  // El orden de los estilos se decide al abrir la pestaña y al volver a ella, nunca mientras se la mira. El primero queda a la vista hasta
+  // que se toque otro, aunque después cambie el orden. Va aparte de `selectedStyleId`, que dice si eligieron uno.
+  const [orden, setOrden] = useState<readonly StyleId[]>([]);
+  const [porDefecto, setPorDefecto] = useState<StyleId | null>(null);
+  const [faltaOrdenar, setFaltaOrdenar] = useState(true);
+  const [estabaEnfocada, setEstabaEnfocada] = useState(isFocused);
+  if (isFocused !== estabaEnfocada) {
+    setEstabaEnfocada(isFocused);
+    if (isFocused) setFaltaOrdenar(true);
+  }
+  // Las prendas y los estilos se leen aparte: si llegaron primero los estilos, falta la prenda recién cargada y el orden sería el viejo.
+  const prendasAlDia = matches.every(({ matched }) => matched.every(({ garment }) => garments.some(({ id }) => id === garment.id)));
+  if (faltaOrdenar && sectionStatus === 'ready' && stylesStatus === 'ready' && prendasAlDia && coverages.length > 0) {
+    const nuevo = ordenDeEstilos(coverages);
+    setFaltaOrdenar(false);
+    setOrden(nuevo);
+    if (porDefecto === null) setPorDefecto(nuevo[0]);
+  }
+  const ordenadas = useMemo(() => enEseOrden(coverages, orden), [coverages, orden]);
+  const currentStyle = ordenadas.find((coverage) => coverage.reference.id === (selectedStyleId ?? porDefecto)) ?? ordenadas[0];
 
   useEffect(() => {
     if (!requestedStyleId) return;
     if (stylesY.current === null) pendingScroll.current = true;
-    else scrollRef.current?.scrollTo({ y: stylesY.current, animated: true });
+    else irALaSeccion(true);
     router.setParams({ estilo: undefined, referente: undefined }); // así el mismo estilo se puede volver a pedir más tarde
-  }, [requestedStyleId, router]);
+  }, [requestedStyleId, router, irALaSeccion]);
 
   // Los avisos comparten un solo lugar, arriba, y nunca se superponen: abajo taparían los botones del mazo.
   // - El de "Deshacer" (4 s) tiene prioridad: aparece cuando la carta descartada terminó de salir.
@@ -204,15 +251,20 @@ export function OutfitsScreen() {
     reload();
   }, [reload]);
 
+  // Los guardados van por referencia: si no, cada corazón volvería a dibujar toda la grilla.
+  const guardadosAhora = useRef(saved);
+  useEffect(() => {
+    guardadosAhora.current = saved;
+  }, [saved]);
   const toggleVariant = useCallback(
     (outfit: SavedOutfit) => {
-      if (!savedIds.has(outfit.id)) {
-        if (propioConEstasPrendas(saved, outfit.garmentIds)) return setNotice(ALREADY_SAVED_MESSAGE);
+      if (!guardadosAhora.current.some(({ id }) => id === outfit.id)) {
+        if (propioConEstasPrendas(guardadosAhora.current, outfit.garmentIds)) return setNotice(ALREADY_SAVED_MESSAGE);
         saveHaptic();
       }
       void toggleSavedOutfit(outfit).then(reportSave);
     },
-    [saved, savedIds, reportSave],
+    [reportSave],
   );
 
   const ideaNumber = Math.min(deckIndex + 1, outfits.length);
@@ -220,8 +272,23 @@ export function OutfitsScreen() {
   return (
     <GestureHandlerRootView style={styles.root}>
       <Animated.View style={[styles.root, { backgroundColor: tokens.body }, transition]}>
-        <ScrollView ref={scrollRef} contentContainerStyle={[styles.content, { paddingTop: insets.top + aire }]}>
-          <View style={[styles.header, { paddingBottom: aire }]}>
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={[styles.content, { paddingTop: insets.top + aire }]}
+          scrollEventThrottle={16}
+          onScroll={({ nativeEvent }) => {
+            scrollY.current = nativeEvent.contentOffset.y;
+          }}
+          onScrollBeginDrag={llego}
+          onScrollToTop={llego}
+          onMomentumScrollEnd={llego}
+        >
+          <View
+            style={[styles.header, { paddingBottom: aire }]}
+            onLayout={({ nativeEvent: { layout } }) => {
+              finDelTitulo.current = layout.y + layout.height;
+            }}
+          >
             <View style={styles.headerText}>
               <Animated.Text style={[styles.title, { color: tokens.text }, transition]} maxFontSizeMultiplier={1.3} accessibilityRole="header">
                 Outfits
@@ -230,7 +297,11 @@ export function OutfitsScreen() {
             <HeaderActions />
           </View>
 
-          {status === 'loading' && <ActivityIndicator style={styles.loader} color={tokens.accent} />}
+          {status === 'loading' && (
+            <View style={{ height: altoDelMazo }}>
+              <ActivityIndicator style={styles.loader} color={tokens.accent} />
+            </View>
+          )}
           {status === 'error' && (
             <StateMessage
               title="No pudimos armar tus outfits"
@@ -295,40 +366,36 @@ export function OutfitsScreen() {
           )}
           {sectionStatus === 'ready' && currentStyle && (
             <View
+              style={styles.porEstilo}
               onLayout={(event) => {
-                stylesY.current = event.nativeEvent.layout.y;
-                // Mientras cargan los outfits de arriba, esta sección todavía se va a mover.
-                if (pendingScroll.current && status !== 'loading') {
-                  pendingScroll.current = false;
-                  scrollRef.current?.scrollTo({ y: stylesY.current, animated: true });
-                }
+                const { y } = event.nativeEvent.layout;
+                const antes = stylesY.current;
+                stylesY.current = y;
+                if (antes !== null && antes !== y && !pendingScroll.current) acompanarLaSeccion(antes, y);
+                if (status === 'loading') return; // mientras cargan los outfits de arriba, esta sección todavía se va a mover
+                setAltoDelMazo(y - AIRE_DEL_ENCABEZADO - finDelTitulo.current);
+                if (!pendingScroll.current) return;
+                pendingScroll.current = false;
+                irALaSeccion(true);
               }}
             >
-              <Animated.View style={[styles.divider, { backgroundColor: tokens.line }, transition]} />
-              <View style={styles.sectionHeader}>
-                <Animated.Text style={[styles.accentLabel, { color: tokens.accent }, transition]}>Por estilo</Animated.Text>
-                <Animated.Text style={[styles.sectionTitle, { color: tokens.text }, transition]} accessibilityRole="header">
-                  ¿Cómo querés vestirte hoy?
-                </Animated.Text>
-                <Animated.Text style={[styles.sectionSubtitle, { color: tokens.sub }, transition]}>
-                  Elegí un estilo y mirá qué piezas ya tenés.
-                </Animated.Text>
-              </View>
-              <StyleCarousel coverages={coverages} selectedId={currentStyle.reference.id} onSelect={selectStyle} />
-              <StyleDetailCard coverage={currentStyle} />
-              {/* Esperan a lo aprendido: si no, las que empatan cambiarían de lugar mientras se miran. */}
-              {preferences && (
-                <StyleVariantsSection
-                  key={currentStyle.reference.id}
-                  coverage={currentStyle}
-                  preferences={preferences}
-                  savedIds={savedIds}
-                  onToggleSave={toggleVariant}
-                />
-              )}
+              <PorEstilo
+                coverages={ordenadas}
+                coverage={currentStyle}
+                preferences={preferences}
+                placard={garments}
+                guardados={savedIds}
+                conAccesorios={hayAccesorios ? mostrarAccesorios : null}
+                onCambiarAccesorios={setMostrarAccesorios}
+                onElegir={selectStyle}
+                onGuardar={toggleVariant}
+                onIrALaSeccion={irALaSeccion}
+              />
             </View>
           )}
         </ScrollView>
+        {/* Al deslizar, nada pasa por debajo de la hora. */}
+        <Animated.View style={[styles.franja, { height: insets.top, backgroundColor: tokens.body }, transition]} />
         {undo ? (
           <Toast
             key={undo.eventId}
@@ -356,8 +423,6 @@ const styles = StyleSheet.create({
   accentLabel: { fontSize: 15, fontWeight: '600' },
   deckLabel: { flex: 1, flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   ideaCount: { fontSize: 13 },
-  divider: { height: 1, marginHorizontal: 20, marginTop: 28 },
-  sectionHeader: { paddingHorizontal: 20, paddingTop: 22, paddingBottom: 6, gap: 4 },
-  sectionTitle: { fontSize: 22, fontWeight: '700' },
-  sectionSubtitle: { fontSize: 15 },
+  porEstilo: { marginTop: AIRE_DEL_ENCABEZADO },
+  franja: { position: 'absolute', top: 0, left: 0, right: 0, pointerEvents: 'none' },
 });

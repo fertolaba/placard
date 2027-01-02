@@ -28,13 +28,15 @@ Proyecto personal de Fernando: placard de ropa digital. Expo SDK 58, React Nativ
   - `src/domain/services/outfitCoherence.ts` (`evaluateOutfitCoherence`, `garmentFormality`, `stylesOf`)
   - `src/domain/services/colorHarmony.ts` (`scoreOutfit`), `src/domain/services/outfitPalette.ts`, `src/domain/services/tone.ts`
   - `src/domain/services/bottomHem.ts` (relación botamanga del pantalón × calzado)
-  - `src/domain/services/outfitExplanation.ts` (explicación y `echoBonus`)
+  - `src/domain/services/outfitExplanation.ts` (explicación, `colorMatch` y `echoBonus`)
+  - Diccionario de Sanzo Wada: `src/domain/services/wada.ts` (`coincidenciaWada`; suma dentro de `colorMatch`), datos en `wadaColores.ts` y distancia en `ciede2000.ts`
   - Mazo por color: `src/domain/usecases/SuggestOutfits.ts` → `src/presentation/hooks/useOutfitSuggestions.ts` → `src/presentation/components/outfits/OutfitDeck.tsx`
-- Siluetas por estilo: `src/presentation/components/outfits/GarmentSilhouettes.tsx` + formas en `src/presentation/outfits/silhouetteShapes.ts`.
+- "Por estilo" en Outfits: lógica pura en `src/presentation/outfits/porEstilo.ts`, papel y etiquetas de cada estilo en `src/presentation/outfits/estilosVisuales.ts`, sección en `src/presentation/components/outfits/PorEstilo.tsx` y medidas en `medidasDePorEstilo.ts` (misma carpeta).
+- Siluetas (prenda sin foto): `src/presentation/components/outfits/GarmentSilhouettes.tsx` + formas en `src/presentation/outfits/silhouetteShapes.ts`.
 - Tema / colores día-noche:
   - Tokens: `src/core/theme/palettes.ts` (`DAY_TOKENS`, `NIGHT_TOKENS`), `src/core/theme/seasonThemes.ts`
   - Providers y estilos: `src/presentation/theme/` (`ThemeProvider.tsx`, `SeasonThemeProvider.tsx`, `makeStyles.ts`; test guardián `noLegacyColors.test.ts`)
-  - Outfits: `src/presentation/outfits/outfitsTheme.ts`, `src/presentation/outfits/styleGradients.ts`; carta del mazo: `src/presentation/components/outfits/CaraDeLaCarta.tsx`, `composicionDeLaCarta.ts` y `medidasDelMazo.ts` (misma carpeta)
+  - Outfits: `src/presentation/outfits/outfitsTheme.ts`; carta del mazo: `src/presentation/components/outfits/CaraDeLaCarta.tsx`, `composicionDeLaCarta.ts` y `medidasDelMazo.ts` (misma carpeta)
 - Cliente de Gemini / detección de prendas:
   - `src/data/ai/detectGarmentCategory.ts` (prompt, schema, reintentos, modelo de respaldo, `GeminiApiError`)
   - `src/data/ai/createGeminiCategoryDetector.ts`, `src/data/ai/createCategoryDetector(.native).ts`

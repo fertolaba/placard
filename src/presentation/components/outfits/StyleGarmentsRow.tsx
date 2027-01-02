@@ -1,9 +1,7 @@
 import { Image } from 'expo-image';
 import { memo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import type { BodyZone, Garment, ZonaDeLook } from '../../../domain/entities/Garment';
-import type { StyleId } from '../../../domain/entities/StyleReference';
-import { useOutfitsTheme } from '../../outfits/outfitsTheme';
+import type { BodyZone, Garment } from '../../../domain/entities/Garment';
 import { Silhouette, zoneDimensions } from './GarmentSilhouettes';
 
 /** El recorte es el único camino que guarda un PNG a propósito: lo demás se trata como foto con fondo. */
@@ -13,18 +11,16 @@ interface ZoneProps {
   zone: BodyZone;
   garment: Garment | null;
   size: number;
-  styleId?: StyleId | null; // elige la silueta punteada de la prenda faltante
   dashColor?: string; // para el contorno sobre fondos claros
 }
 
-export const ZoneGarment = memo(function ZoneGarment({ zone, garment, size, styleId, dashColor }: ZoneProps) {
+/** La foto de una prenda en el lugar de su zona o, si falta, la silueta punteada. La usa el resumen del placard en Perfil. */
+export const ZoneGarment = memo(function ZoneGarment({ zone, garment, size, dashColor }: ZoneProps) {
   // Se guarda la dirección que falló, no un sí o no: si la prenda cambia de foto, se vuelve a intentar sola.
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const uri = garment?.imageUri ?? null;
 
-  if (!garment || uri === null || uri === failedUri) return (
-      <Silhouette zone={zone} color={null} size={size} styleId={styleId} dashColor={dashColor} />
-    );
+  if (!garment || uri === null || uri === failedUri) return <Silhouette zone={zone} color={null} size={size} dashColor={dashColor} />;
 
   const dimensions = zoneDimensions(zone, size);
   const image = (
@@ -45,35 +41,7 @@ export const ZoneGarment = memo(function ZoneGarment({ zone, garment, size, styl
   return <View style={[styles.card, dimensions]}>{image}</View>;
 });
 
-interface Props {
-  garments: Record<ZonaDeLook, Garment | null>; // null = no hay prenda de ese tipo: va solo el contorno punteado
-  size?: number;
-  styleId?: StyleId | null; // el estilo en el que se muestra el look; sin él, siluetas genéricas
-}
-
-/**
- * Fotos de las prendas de un look, apoyadas sobre la misma línea que las siluetas a las que reemplazan.
- * Va sobre la superficie lisa de fotos del tema: el punteado de las faltantes es el mismo de los bordes punteados (sub2).
- */
-export const StyleGarmentsRow = memo(function StyleGarmentsRow({ garments, size = 1, styleId }: Props) {
-  const { tokens } = useOutfitsTheme();
-  const dashColor = tokens.sub2;
-  return (
-    <View
-      style={[styles.row, { gap: 6 * size }]}
-      pointerEvents="none"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-    >
-      <ZoneGarment zone="torso" garment={garments.torso} size={size} styleId={styleId} dashColor={dashColor} />
-      <ZoneGarment zone="piernas" garment={garments.piernas} size={size} styleId={styleId} dashColor={dashColor} />
-      <ZoneGarment zone="pies" garment={garments.pies} size={size} styleId={styleId} dashColor={dashColor} />
-    </View>
-  );
-});
-
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center' },
   card: {
     borderRadius: 10,
     backgroundColor: 'rgba(255,255,255,0.92)',

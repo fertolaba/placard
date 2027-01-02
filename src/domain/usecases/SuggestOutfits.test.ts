@@ -9,6 +9,7 @@ import { MAX_IDEAS_PER_PAIR } from '../services/outfitDeck';
 import { colorMatch } from '../services/outfitExplanation';
 import { OFF_RULE_MAX_MATCH } from '../services/outfitPalette';
 import { buildPreferences, feedbackFromOutfit, learnedPoints } from '../services/outfitPreferences';
+import { coincidenciaWada } from '../services/wada';
 import {
   azar,
   bermudaDeJean,
@@ -116,6 +117,17 @@ describe('el color que se repite arriba y en los pies', () => {
     const conVivos = { ...bermudaDeJean, secondaryColors: [{ ...colorNamed('Blanco')!, zona: 'detalle' as const }] };
     expect((await suggest([roja, conVivos, lisas, rojas])).map((outfit) => idsOf(outfit)[2])).toEqual(['z-rojas', 'z-lisas']);
   });
+});
+
+it('verde agua + camel + rojo se parecen a una combinación de Wada, pero chocan: el mazo no los propone', async () => {
+  const look = [
+    garment('agua', 'Remera verde agua', 'arriba', ['Verde agua'], { corte: 'regular' }),
+    garment('camel', 'Pantalón camel', 'abajo', ['Camel'], { corte: 'straight' }),
+    zapatillas('z-lisas', 'Zapatillas rojas', ['Rojo']),
+  ] as const;
+  expect(coincidenciaWada(look)?.numero).toBe(263);
+  expect(rateOutfit(...look).conflict).not.toBeNull();
+  expect((await suggest([...look])).map(idsOf)).toEqual([['agua', 'camel']]); // sale el par, sin calzado
 });
 
 describe('el match cuenta el color que se repite', () => {

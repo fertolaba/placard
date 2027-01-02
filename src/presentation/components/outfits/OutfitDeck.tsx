@@ -51,7 +51,7 @@ import { useOutfitsTheme } from '../../outfits/outfitsTheme';
 import { pausarFondos } from '../../state/fondosDeFotos';
 import { PressableScale } from '../PressableScale';
 import { CaraDeLaCarta } from './CaraDeLaCarta';
-import { BORDES, medidasDelMazo, PASO_DE_BORDE, type MedidasDelMazo } from './medidasDelMazo';
+import { BORDES, lugarDelEncabezado, medidasDelMazo, PASO_DE_BORDE, type MedidasDelMazo } from './medidasDelMazo';
 
 export type DeckDecision = 'save' | 'skip';
 
@@ -63,7 +63,7 @@ const PANTALLA_BAJA = 700; // un iPhone SE: los aires se achican para que la car
 const MAIN_BUTTON = 68; // el corazón, el más alto de la fila de botones
 const SIDE_BUTTON = 54;
 const TAB_BAR_CLEARANCE = 8;
-const DECK_TOP_ESTIMATE = 8 + 44 + 8 + 44; // aire + encabezado + fila "Por color", hasta que se mide de verdad
+const ENCABEZADO_Y_FILA = 44 + 44; // el título de la pantalla y la fila "Por color", sin sus aires
 const MAX_ROTATION = 18; // la rotación sigue a x también al salir: la carta se va con la inclinación que traía
 const ROTATION_X = 310; // a esta distancia llega a MAX_ROTATION
 // Umbral, velocidades y salida: ver outfits/deckPhysics (todo en unidades de la carta: ver MedidasDelMazo.gesto).
@@ -543,18 +543,19 @@ export function OutfitDeck({
     topRef.current?.fly(direction);
   }, []);
 
-  // En pantallas bajas (375×667) la carta se achica entera, para que el mazo y los botones se vean sin scrollear.
+  // La carta se achica entera hasta que el mazo, los botones y el encabezado de "Por estilo" se vean sin scrollear.
   const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight(); // ya incluye el área segura de abajo
   const [measuredTop, setMeasuredTop] = useState<number | null>(null);
   // El mazo está en el contenido del scroll, que arranca en el borde de arriba de la pantalla: su y es la del window.
   const onDeckLayout = useCallback((event: LayoutChangeEvent) => setMeasuredTop(event.nativeEvent.layout.y), []);
-  const deckTop = measuredTop ?? insets.top + DECK_TOP_ESTIMATE;
   const baja = windowHeight < PANTALLA_BAJA;
+  const deckTop = measuredTop ?? insets.top + ENCABEZADO_Y_FILA + (baja ? 4 : 8) * 2; // hasta que se mide de verdad
   const gapTop = baja ? 4 : 10;
   const gapActions = baja ? 10 : 14;
-  const available = windowHeight - tabBarHeight - TAB_BAR_CLEARANCE - MAIN_BUTTON - gapActions - gapTop - deckTop;
+  const libre = windowHeight - tabBarHeight - TAB_BAR_CLEARANCE - MAIN_BUTTON - gapActions - gapTop - deckTop;
+  const available = libre - lugarDelEncabezado(libre, fontScale); // abajo asoma "Por estilo"
   const medidas = useMemo(() => medidasDelMazo(windowWidth, available, fontScale), [windowWidth, available, fontScale]);
 
   if (!top) {

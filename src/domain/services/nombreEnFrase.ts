@@ -1,7 +1,7 @@
 import { CATEGORY_ZONE, esCategoriaDeRopa, type ZonaDeLook, type Garment, type GarmentCategory } from '../entities/Garment';
 import type { LugarDeLook } from '../entities/PrendaDeFoto';
 import { enPalabras } from './nombreCoincide';
-import { concordanciaDe } from './nombreDePrenda';
+import { articuloDe, concordanciaDe, enMinuscula } from './nombreDePrenda';
 import { tipoDeGarment } from './tipoDePrenda';
 
 export const LUGAR_DE_ZONA = { torso: 'arriba', piernas: 'abajo', pies: 'calzado' } as const satisfies Record<ZonaDeLook, LugarDeLook & GarmentCategory>;
@@ -40,4 +40,28 @@ export function vaConTus(garment: Garment): boolean {
   const primera = primeraPalabra(garment);
   if (garment.category === 'calzado' && !esTipoDePrenda(primera, garment)) return true;
   return !esMarca(primera) && concordanciaDe(garment.name, tipoDeGarment(garment)).plural;
+}
+
+/** Como va en el medio de una frase: "remera verde", pero "Nike Dunk". Uno escrito todo en mayúsculas queda como está. */
+export const enMedioDeFrase = (garment: Garment, nombre = garment.name.trim()): string =>
+  empiezaPorLoQueEs(garment) && !/^\p{Lu}{2}/u.test(nombre) ? enMinuscula(nombre) : nombre;
+
+/** Lo que la persona ya le puso adelante al nombre: "Mis Samba", "La de siempre". null = nada. */
+export function loDeAdelante(name: string): { palabra: string; esArticulo: boolean; resto: string } | null {
+  const [primera, ...otras] = name.trim().split(/\s+/);
+  const esArticulo = /^(el|la|los|las)$/i.test(primera);
+  if (otras.length === 0 || (!esArticulo && !/^mis?$/i.test(primera))) return null;
+  return { palabra: primera.toLowerCase(), esArticulo, resto: otras.join(' ') };
+}
+
+/** "la remera verde", "las Nike Dunk", "los mocasines". */
+export function conSuArticulo(garment: Garment): string {
+  const adelante = loDeAdelante(garment.name);
+  if (adelante?.esArticulo) return `${adelante.palabra} ${adelante.resto}`;
+  if (adelante) return conSuArticulo({ ...garment, name: adelante.resto });
+  // Una marca no dice si es femenina: lo dice el tipo ("el Nike negro" si es un buzo).
+  const tipo = tipoDeGarment(garment);
+  const mandaElTipo = esMarca(primeraPalabra(garment)) || (tipo !== null && !empiezaPorLoQueEs(garment));
+  const { femenino } = concordanciaDe(mandaElTipo ? '' : garment.name, tipo);
+  return `${articuloDe({ femenino, plural: vaConTus(garment) })} ${enMedioDeFrase(garment)}`;
 }

@@ -22,8 +22,7 @@ export interface ThemeTokens {
   avatarBorder: string;
   danger: string;
   switchOff: string;
-  // Fondos lisos detrás de la ropa: reemplazan a los degradés por look o por estilo.
-  photoSurface: string; // zona de fotos de las tarjetas de estilo: cálida, apenas distinta de card
+  // Fondos lisos detrás de la ropa.
   photoCell: string; // cada celda del collage de Guardados: el fondo claro de las tarjetas de Pilchapp (card de día)
   photoCellDash: string; // punteado de la silueta de una prenda sin foto sobre photoCell
   // El mazo de Outfits. De noche los bordes son más oscuros que la carta, y de día más tostados.
@@ -34,10 +33,17 @@ export interface ThemeTokens {
   lienzo: string; // casi blanco: en Android 9 o menos las fotos no se funden, y el rectángulo blanco apenas se nota
   lienzoTexto: string;
   lienzoSub: string; // "Sin calzado", el candado abierto y los punteados
+  lienzoPrimarySuave: string; // el rojo muy suave del corazón ya guardado, en las cartas de estilo
   lienzoLinea: string; // bordes suaves: no llega a 3:1, no alcanza para algo que haya que ver
 }
 
-const LIENZO = { lienzo: '#FFFBF6', lienzoTexto: '#2B1810', lienzoSub: '#6E5446', lienzoLinea: '#DDC4AA' } as const;
+const LIENZO = {
+  lienzo: '#FFFBF6',
+  lienzoTexto: '#2B1810',
+  lienzoSub: '#6E5446',
+  lienzoPrimarySuave: '#F9E1DB',
+  lienzoLinea: '#DDC4AA',
+} as const;
 
 export const NIGHT_TOKENS: ThemeTokens = {
   body: '#1A1210',
@@ -59,7 +65,6 @@ export const NIGHT_TOKENS: ThemeTokens = {
   avatarBorder: '#F0CFA3',
   danger: '#F2705F',
   switchOff: '#4A352B',
-  photoSurface: '#382820', // apenas más clara que card
   photoCell: '#FFFFFF', // claro también de noche: la foto se ve como en Pilchapp de día
   photoCellDash: '#7A6455',
   mazoBorde1: '#5A4236',
@@ -88,7 +93,6 @@ export const DAY_TOKENS: ThemeTokens = {
   avatarBorder: '#C8432B',
   danger: '#B3261E',
   switchOff: '#D9C6B2',
-  photoSurface: '#F7EDE1', // card ya es blanco: un crema apenas más cálido, para que la zona de fotos se distinga
   photoCell: '#FFFFFF', // = card
   photoCellDash: '#7A6455', // = sub2
   mazoBorde1: '#EBD9C4',

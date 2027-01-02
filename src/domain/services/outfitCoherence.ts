@@ -2,7 +2,7 @@ import { FORMALITY_OF, type Formality } from '../entities/Formality';
 import type { Garment } from '../entities/Garment';
 import type { StyleId, StyleReference } from '../entities/StyleReference';
 import { hemShoeFit } from './bottomHem';
-import { garmentFitsSlot } from './garmentFitsSlot';
+import { garmentFitsSlot, withoutExcludedCuts } from './garmentFitsSlot';
 import { STYLE_REFERENCES } from './styleCatalog';
 
 /**
@@ -91,11 +91,12 @@ function shoeKind(shoe: Garment): ShoeKind {
 
 /**
  * Estilos en los que entra la prenda, con las mismas reglas que las pantallas de estilos.
- * El tono se ignora: el color ya se puntúa aparte y no tiene que contar dos veces.
+ * El tono se ignora: el color ya se puntúa aparte y no tiene que contar dos veces. Los cortes excluidos también: son de las
+ * pantallas de estilos y no cambian el match de "Por color".
  */
 export function stylesOf(garment: Garment, references: readonly StyleReference[] = STYLE_REFERENCES): StyleReference[] {
   return references.filter((reference) =>
-    reference.slots.some((slot) => garmentFitsSlot(reference, { ...slot, tone: 'cualquiera' }, garment)),
+    reference.slots.some((slot) => garmentFitsSlot(withoutExcludedCuts(reference), { ...slot, tone: 'cualquiera' }, garment)),
   );
 }
 

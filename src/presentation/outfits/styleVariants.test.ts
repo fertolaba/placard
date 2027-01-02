@@ -5,8 +5,9 @@ import type { GarmentRepository } from '../../domain/repositories/GarmentReposit
 import { colorMatch } from '../../domain/services/outfitExplanation';
 import { buildPreferences, feedbackFromOutfit, learnedPoints, likesDePropios, NO_PREFERENCES } from '../../domain/services/outfitPreferences';
 import { homeStyle } from '../../domain/services/styleAffinity';
+import { coincidenciaWada } from '../../domain/services/wada';
 import { azar, placares } from '../../domain/testing/catorcePrendas';
-import { SuggestOutfits } from '../../domain/usecases/SuggestOutfits';
+import { finalMatch, rateOutfit, SuggestOutfits } from '../../domain/usecases/SuggestOutfits';
 import { buildStyleVariants, styleCoverage, zoneGarments } from './styleVariants';
 
 function garment(id: string, category: GarmentCategory, colorHex: string, sporty = false, extra: Partial<Garment> = {}): Garment {
@@ -55,7 +56,6 @@ describe('styleCoverage', () => {
   it('cuenta un hueco cuando falta un tipo', () => {
     const coverage = styleCoverage(streetwear, [WARDROBE[0], WARDROBE[1], WARDROBE[4]]);
     expect(coverage.missingZones).toEqual(['pies']);
-    expect(coverage.coveredCount).toBe(2);
     expect(coverage.combinations).toBe(2);
     expect(coverage.complete).toBe(false);
   });
@@ -200,6 +200,27 @@ describe('buildStyleVariants', () => {
     const variants = buildStyleVariants(styleCoverage(blokecore, wardrobe));
     expect(variants.map((variant) => variant.shoe?.id)).toEqual(['zapas-azules', 'zapas-negras']);
     for (const { top, bottom, shoe, matchPercent } of variants) expect(matchPercent).toBe(colorMatch([top!, bottom!, shoe!]));
+  });
+
+  it('los puntos del diccionario de Wada son los mismos que en el mazo', () => {
+    // Negro + bordó + gris claro (de a tres), y rosa + rojo con las zapatillas claras (de a dos).
+    const ropa = [
+      garment('negra', 'arriba', '#26262B'),
+      garment('rosa', 'arriba', '#E3A1B5'),
+      garment('bordo', 'abajo', '#7A2E3A'),
+      garment('rojo', 'abajo', '#C0392B'),
+      garment('claras', 'calzado', '#F2F2F2'),
+      garment('gris-claro', 'calzado', '#C7C7CC'),
+    ];
+    const variants = buildStyleVariants(styleCoverage(streetwear, ropa));
+    const puntos = new Set<number>();
+    for (const { top, bottom, shoe, matchPercent } of variants) {
+      const { coherence, garments, palette } = rateOutfit(top!, bottom!, shoe);
+      puntos.add(coincidenciaWada(garments)?.puntos ?? 0);
+      // Sin lo que el mazo suma aparte (el color repetido) ni su tope, el match sale de este mismo puntaje de color.
+      if (!palette.repeated && !palette.offRule) expect(rateOutfit(top!, bottom!, shoe).matchPercent).toBe(finalMatch(matchPercent, coherence.score));
+    }
+    expect([...puntos].sort()).toEqual([0, 2, 3]);
   });
 
   it('usa huecos cuando falta un tipo y no arma nada sin prendas', () => {

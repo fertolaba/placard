@@ -442,7 +442,13 @@ const STYLE_REFERENCES = [
         name: 'Y2K',
         description: 'Baggy, remeras oversize y colores vivos con aire retro de los 2000',
         palette: ['#E59BC4', '#9CC6E8', '#C9CCD1'],
+        // Solo ropa holgada. "top" no está en la lista: un top corto con un pantalón ancho sí es Y2K.
+        excludedCuts: { arriba: ['cropped', 'ajustado', 'slim', 'skinny'], abajo: ['slim', 'skinny'] },
+        // "cropped" solo le suma a un top: una remera cropped ya no entra. Estos cortes también los usan "Por color" y el estilo de casa.
         preferredCuts: ['baggy', 'oversize', 'flared', 'cropped'],
+        // Boxy y wide leg son de Streetwear: el plus es lo que suma un corte preferido (2) más lo que resta ser de otro estilo (3),
+        // así quedan a la par de oversize y baggy. Van acá para no mover "Por color" ni el orden de Streetwear.
+        affinityBoost: { cuts: { names: ['boxy', 'wide leg'], bonus: 5 } },
         excludesClassic: true,
         slots: [
             { label: 'top de color', categories: ['top', 'arriba'], tone: 'color' },

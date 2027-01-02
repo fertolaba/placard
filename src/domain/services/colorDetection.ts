@@ -1,6 +1,6 @@
 import { GARMENT_COLORS, type GarmentColor } from './garmentColors';
 
-type Lab = readonly [number, number, number];
+export type Lab = readonly [number, number, number];
 type Rgb = readonly [number, number, number];
 
 function srgbToLinear(channel: number): number {

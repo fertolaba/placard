@@ -28,6 +28,8 @@ export interface StyleAffinityBoost {
   estampado?: Partial<Record<Estampado, number>>;
   /** Colores sobrios del estilo: un plus leve, sin dejar afuera a los demás. */
   colors?: { names: readonly string[]; bonus: number };
+  /** Cortes que también son protagonistas del estilo, aunque el estilo de casa de la prenda sea otro. */
+  cuts?: { names: readonly string[]; bonus: number };
 }
 
 export const STYLE_IDS = ['streetwear', 'old-money', 'y2k', 'techwear', 'blokecore'] as const;
@@ -45,6 +47,7 @@ export interface StyleReference {
   allowsSporty?: boolean; // sin esto, las prendas con `sporty` (camisetas de fútbol) no se usan en ninguna pieza del estilo
   excludesClassic?: boolean; // true = las prendas con `classic` no se usan en ninguna pieza del estilo
   maxSecondaryColors?: number; // las prendas con más colores de detalle que este número no se usan en el estilo
+  excludedCuts?: Partial<Record<GarmentCategory, readonly string[]>>; // por categoría: una prenda con ese corte no entra; sin corte guardado pasa
   preferredCuts?: readonly string[]; // cortes típicos del estilo: no deciden si una prenda entra, solo cuál es la protagonista
   estampados?: Partial<Record<Estampado, EstampadoTolerance>>; // una prenda sin estampado guardado es neutra (no se excluye)
   affinityBoost?: StyleAffinityBoost;

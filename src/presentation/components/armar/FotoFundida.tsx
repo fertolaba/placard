@@ -30,10 +30,11 @@ interface FotoProps {
   alto: number;
   dejarLaAnterior: boolean;
   recortarAire: boolean;
+  papel: string | undefined;
   onFallo: () => void;
 }
 
-function Foto({ foto, uri, orientacion, ancho, alto, dejarLaAnterior, recortarAire, onFallo }: FotoProps) {
+function Foto({ foto, uri, orientacion, ancho, alto, dejarLaAnterior, recortarAire, papel, onFallo }: FotoProps) {
   const { tokens, reducedMotion } = useOutfitsTheme();
   const fondo = useFondoDePrenda(foto);
   const clave = foto.photoRef ?? foto.id;
@@ -59,13 +60,13 @@ function Foto({ foto, uri, orientacion, ancho, alto, dejarLaAnterior, recortarAi
 
   const redondeada = !claro && fondo?.tipo !== 'transparente';
   return (
-    // La mezcla necesita el color del lienzo en su padre inmediato: así da igual la opacidad de la fila. El overflow de `recorte`
+    // La mezcla necesita el color del papel en su padre inmediato: así da igual la opacidad de la fila. El overflow de `recorte`
     // también evita que React Native saque a la foto de adentro de esta vista.
     <View
       style={[
         styles.recorte,
         { width, height },
-        claro && { backgroundColor: tokens.lienzo },
+        claro && { backgroundColor: papel ?? tokens.lienzo },
         redondeada && { borderRadius: Math.min(RADIO, Math.min(ancho, alto) / LADO_SOBRE_RADIO) },
       ]}
     >
@@ -149,10 +150,22 @@ interface Props extends SiluetaProps {
   orientacion?: Orientacion;
   /** Con fondo claro, agranda la foto hasta que la prenda llene el cuadro. Mientras se mide se ve entera. */
   recortarAire?: boolean;
+  /** El color que tiene detrás: con él se funde. Por defecto, el del lienzo. */
+  papel?: string;
 }
 
-/** Una foto entera y sin estirar, fundida con el lienzo claro que tiene detrás. Si no hay foto o no carga, la silueta. */
-export function FotoFundida({ foto, zona, colorHex, ancho, alto, dejarLaAnterior = false, orientacion = SIN_CAMBIOS, recortarAire = false }: Props) {
+/** Una foto entera y sin estirar, fundida con el papel claro que tiene detrás. Si no hay foto o no carga, la silueta. */
+export function FotoFundida({
+  foto,
+  zona,
+  colorHex,
+  ancho,
+  alto,
+  dejarLaAnterior = false,
+  orientacion = SIN_CAMBIOS,
+  recortarAire = false,
+  papel,
+}: Props) {
   // Se guarda la dirección que falló, no un sí o no: si la prenda cambia de foto, se vuelve a intentar sola.
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const uri = foto?.imageUri ?? null;
@@ -165,6 +178,7 @@ export function FotoFundida({ foto, zona, colorHex, ancho, alto, dejarLaAnterior
       alto={alto}
       dejarLaAnterior={dejarLaAnterior}
       recortarAire={recortarAire}
+      papel={papel}
       onFallo={() => setFailedUri(uri)}
     />
   ) : (
