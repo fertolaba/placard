@@ -34,7 +34,7 @@ Proyecto personal de Fernando: placard de ropa digital. Expo SDK 58, React Nativ
 - Tema / colores día-noche:
   - Tokens: `src/core/theme/palettes.ts` (`DAY_TOKENS`, `NIGHT_TOKENS`), `src/core/theme/seasonThemes.ts`
   - Providers y estilos: `src/presentation/theme/` (`ThemeProvider.tsx`, `SeasonThemeProvider.tsx`, `makeStyles.ts`; test guardián `noLegacyColors.test.ts`)
-  - Outfits: `src/presentation/outfits/outfitsTheme.ts`, `src/presentation/outfits/styleGradients.ts`, `src/presentation/outfits/deckAppearance.ts`
+  - Outfits: `src/presentation/outfits/outfitsTheme.ts`, `src/presentation/outfits/styleGradients.ts`; carta del mazo: `src/presentation/components/outfits/CaraDeLaCarta.tsx`, `composicionDeLaCarta.ts` y `medidasDelMazo.ts` (misma carpeta)
 - Cliente de Gemini / detección de prendas:
   - `src/data/ai/detectGarmentCategory.ts` (prompt, schema, reintentos, modelo de respaldo, `GeminiApiError`)
   - `src/data/ai/createGeminiCategoryDetector.ts`, `src/data/ai/createCategoryDetector(.native).ts`

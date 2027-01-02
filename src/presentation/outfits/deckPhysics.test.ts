@@ -6,17 +6,18 @@ import {
   REARM_GAP,
   SWIPE_DISTANCE,
   SWIPE_VELOCITY,
+  UNCOVERED_AT,
+  coverOpacity,
   crossedOutward,
   dragFront,
   dragProgress,
+  edgeOpacity,
   exitDuration,
   frontMove,
   indicatorOpacity,
   releaseDirection,
   returnVelocity,
   stackOf,
-  stackOpacity,
-  stackPlacement,
   thresholdZone,
   type Side,
 } from './deckPhysics';
@@ -139,13 +140,20 @@ describe('indicación y carta de atrás', () => {
     expect(stackOf(4, 5)).toBe(0); // ya decidida: el frente pasó al siguiente
   });
 
-  it('la carta que espera queda detrás de la última visible y aparece con un fundido', () => {
-    expect(stackPlacement(3, 3)).toBe(2);
-    expect(stackPlacement(1.5, 3)).toBe(1.5);
-    expect(stackOpacity(3, 3)).toBe(0);
-    expect(stackOpacity(2.5, 3)).toBeCloseTo(0.5);
-    expect(stackOpacity(2, 3)).toBe(1);
-    expect(stackOpacity(0, 3)).toBe(1);
+  it('la de atrás espera tapada, y antes del umbral ya se ve la idea', () => {
+    expect(coverOpacity(1)).toBe(1);
+    expect(coverOpacity(UNCOVERED_AT)).toBe(0);
+    expect(coverOpacity(stackOf(5, dragFront(4, SWIPE_DISTANCE / 2)))).toBe(0);
+    expect(coverOpacity(0)).toBe(0);
+  });
+
+  it('hay un borde por cada idea que queda, hasta dos, y el que sobra se va mientras sube la siguiente', () => {
+    const bordes = (total: number, front: number) => [1, 2].map((place) => edgeOpacity(place, total, front));
+    expect(bordes(30, 0)).toEqual([1, 1]);
+    expect(bordes(3, 0)).toEqual([1, 1]);
+    expect(bordes(3, 0.5)).toEqual([1, 0.5]);
+    expect(bordes(3, 1)).toEqual([1, 0]);
+    expect(bordes(3, 2)).toEqual([0, 0]);
   });
 });
 

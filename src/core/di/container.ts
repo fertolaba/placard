@@ -2,6 +2,7 @@ import { ApiGarmentRepository } from '../../data/repositories/ApiGarmentReposito
 import { InMemoryGarmentRepository } from '../../data/repositories/InMemoryGarmentRepository';
 import { createSqliteGarmentRepository } from '../../data/repositories/createSqliteGarmentRepository';
 import { AsyncStorageFotosSinDetalleRepository } from '../../data/repositories/AsyncStorageFotosSinDetalleRepository';
+import { AsyncStorageGestoDelMazoRepository } from '../../data/repositories/AsyncStorageGestoDelMazoRepository';
 import { AsyncStorageProfileRepository } from '../../data/repositories/AsyncStorageProfileRepository';
 import { AsyncStorageRecientesRepository } from '../../data/repositories/AsyncStorageRecientesRepository';
 import { AsyncStorageReferenteRepository } from '../../data/repositories/AsyncStorageReferenteRepository';
@@ -74,6 +75,7 @@ import { OcultarLook } from '../../domain/usecases/OcultarLook';
 import { GetProfile } from '../../domain/usecases/GetProfile';
 import { GetReferentes } from '../../domain/usecases/GetReferentes';
 import { GetReferentesGuardados } from '../../domain/usecases/GetReferentesGuardados';
+import { GestoDelMazo } from '../../domain/usecases/GestoDelMazo';
 import { GetAccesoriosEnOutfits } from '../../domain/usecases/GetAccesoriosEnOutfits';
 import { GetSeasonPreference } from '../../domain/usecases/GetSeasonPreference';
 import { GetSession } from '../../domain/usecases/GetSession';
@@ -304,6 +306,7 @@ export const container = {
   setSeasonPreference: new SetSeasonPreference(seasonPreferenceRepository),
   getAccesoriosEnOutfits: new GetAccesoriosEnOutfits(accesoriosEnOutfitsRepository),
   setAccesoriosEnOutfits: new SetAccesoriosEnOutfits(accesoriosEnOutfitsRepository),
+  gestoDelMazo: new GestoDelMazo(new AsyncStorageGestoDelMazoRepository()),
   authConfigured: supabase !== null,
   signUp: new SignUp(authRepository),
   signIn: new SignIn(authRepository),

@@ -2,6 +2,10 @@ import { readdirSync, readFileSync, statSync } from 'fs';
 import { join, relative } from 'path';
 import { contrastRatio } from '../../core/utils/color';
 import { darkPalette, lightPalette, type Palette } from '../../core/theme/palettes';
+import { PAPER } from '../outfits/outfitsTheme';
+
+jest.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
+jest.mock('./ThemeProvider', () => ({ useTheme: () => ({ scheme: 'light' }) }));
 
 const ROOT = join(__dirname, '..', '..', '..');
 const SCANNED = [join(ROOT, 'src', 'presentation'), join(ROOT, 'src', 'app')];
@@ -61,6 +65,7 @@ const PAIRS: readonly [keyof Palette, keyof Palette][] = [
   ['successText', 'successSoft'], // "Casi igual", en Recreá este look
   ['chipFg', 'soft'], // "Parecida"
   ['lienzoTexto', 'lienzo'], // "Armá tu outfit"
+  ['lienzo', 'lienzoTexto'], // "Otra idea", al arrastrar la carta del mazo
   ['lienzoSub', 'lienzo'], // "Sin calzado", y también el candado abierto y los punteados
 ];
 
@@ -69,7 +74,7 @@ const GRAPHIC_PAIRS: readonly [keyof Palette, keyof Palette][] = [
   ['sub2', 'photoSurface'], // punteado de las prendas faltantes en las tarjetas de estilo y de variantes
   ['photoCellDash', 'photoCell'], // punteado de las prendas sin foto en el collage de Guardados
   ['primary', 'background'], // el borde de la prenda elegida, en la hoja para cambiarla, y el de la miniatura elegida
-  ['primary', 'card'], // borde terracota de la carta del mazo al arrastrar para guardar, sobre el fondo del mazo
+  ['primary', 'tabBar'], // el globito de Guardados
   ['primary', 'lienzo'], // el candado de una fila fijada, en "Armá tu outfit"; el borde de la miniatura elegida y "La mejor"
 ];
 
@@ -97,6 +102,10 @@ describe('el lienzo de "Armá tu outfit"', () => {
     const lienzo = (Object.keys(lightPalette) as (keyof Palette)[]).filter((token) => token.startsWith('lienzo'));
     expect(lienzo).toContain('lienzo');
     for (const token of lienzo) expect([token, darkPalette[token]]).toEqual([token, lightPalette[token]]);
+  });
+
+  it('los textos de la carta del mazo se leen encima', () => {
+    for (const color of [PAPER.text, PAPER.sub]) expect(contrastRatio(color, lightPalette.lienzo)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('es casi blanco: donde las fotos no se pueden fundir, su fondo blanco apenas se nota', () => {

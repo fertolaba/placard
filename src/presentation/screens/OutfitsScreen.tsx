@@ -1,8 +1,7 @@
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,15 +14,16 @@ import { guardadoConEstasPrendas, propioConEstasPrendas } from '../../domain/ser
 import { garmentsForReferente } from '../../domain/services/referenteFit';
 import { sugerirAccesorios } from '../../domain/services/sugerirAccesorios';
 import { OutfitExplanationModal } from '../components/OutfitExplanationModal';
+import { BotonDeAccesorios } from '../components/outfits/BotonDeAccesorios';
 import { OutfitDeck, type DeckDecision } from '../components/outfits/OutfitDeck';
 import { StyleCarousel } from '../components/outfits/StyleCarousel';
 import { StyleDetailCard } from '../components/outfits/StyleDetailCard';
 import { StyleVariantsSection } from '../components/outfits/StyleVariantsSection';
-import { PillSwitch } from '../components/profile/PillSwitch';
 import { StateMessage } from '../components/StateMessage';
 import { HeaderActions } from '../components/HeaderActions';
 import { Toast } from '../components/Toast';
 import { useAccesoriosEnOutfits } from '../hooks/useAccesoriosEnOutfits';
+import { useEnsenarGesto } from '../hooks/useEnsenarGesto';
 import { useGuardadosVivos } from '../hooks/useGuardadosVivos';
 import { useReferente } from '../hooks/useReferente';
 import { useOutfitSuggestions } from '../hooks/useOutfitSuggestions';
@@ -38,6 +38,7 @@ import { toggleSavedOutfit } from '../state/savedOutfits';
 const MAX_CONTENT_WIDTH = 480;
 const DECK_SIZE = 30; // el estado vacío invita a sumar prendas: el mazo no se puede cortar mucho antes de agotar las ideas
 
+const PANTALLA_BAJA = 700; // un iPhone SE: el encabezado le deja lugar a la carta
 const NOTICE_MS = 4000;
 const SIN_ACCESORIOS: ReadonlyMap<string, readonly Garment[]> = new Map();
 
@@ -47,9 +48,10 @@ const saveHaptic = () => {
 
 export function OutfitsScreen() {
   const insets = useSafeAreaInsets();
+  const aire = useWindowDimensions().height < PANTALLA_BAJA ? 4 : 8;
   const { tokens, transition } = useOutfitsTheme();
   const { outfits, preferences, status, reload } = useOutfitSuggestions(DECK_SIZE);
-  // `saved` son todos, para saber qué ya estaba guardado; el número del corazón es el de los que se ven en Guardados.
+  // `saved` son todos, para saber qué ya estaba guardado; `savedCount` son los que se ven en Guardados.
   // GetStyleMatches asigna una sola prenda por pieza; las variantes necesitan todas las del placard (`garments`).
   const { saved, total: savedCount, garments, status: garmentsStatus, reload: reloadGarments } = useGuardadosVivos();
   const savedIds = useMemo(() => new Set(saved.map((outfit) => outfit.id)), [saved]);
@@ -60,7 +62,7 @@ export function OutfitsScreen() {
   const hayAccesorios = useMemo(() => garments.some((garment) => lugarDeAccesorio(garment) !== null), [garments]);
   const accesorios = useMemo(() => {
     if (!mostrarAccesorios || !hayAccesorios) return SIN_ACCESORIOS;
-    // Se dibujan a los costados del calzado: una idea sin calzado no los muestra, así que tampoco los guarda ni los nombra.
+    // Solo a las ideas con calzado: lo que se ve en la carta es lo que se guarda y se nombra.
     const conCalzado = outfits.filter((outfit) => outfit.garments.some(({ category }) => CATEGORY_ZONE[category] === 'pies'));
     const sugeridos = sugerirAccesorios(conCalzado.map((outfit) => outfit.garments), garments);
     return new Map(conCalzado.map((outfit, index) => [outfit.id, sugeridos[index]]));
@@ -107,6 +109,10 @@ export function OutfitsScreen() {
     [inspiredBy],
   );
 
+  // La primera vez, la carta se mueve sola para enseñar el gesto: solo si se la está mirando.
+  const isFocused = useIsFocused();
+  const [ensenar, yaSabeElGesto] = useEnsenarGesto(isFocused && deckIndex === 0 && explained === null && selectedStyleId === null);
+
   const coverages = useMemo(
     () =>
       matches.map((match) =>
@@ -126,7 +132,6 @@ export function OutfitsScreen() {
     else scrollRef.current?.scrollTo({ y: stylesY.current, animated: true });
     router.setParams({ estilo: undefined, referente: undefined }); // así el mismo estilo se puede volver a pedir más tarde
   }, [requestedStyleId, router]);
-
 
   // Los avisos comparten un solo lugar, arriba, y nunca se superponen: abajo taparían los botones del mazo.
   // - El de "Deshacer" (4 s) tiene prioridad: aparece cuando la carta descartada terminó de salir.
@@ -215,14 +220,11 @@ export function OutfitsScreen() {
   return (
     <GestureHandlerRootView style={styles.root}>
       <Animated.View style={[styles.root, { backgroundColor: tokens.body }, transition]}>
-        <ScrollView ref={scrollRef} contentContainerStyle={[styles.content, { paddingTop: insets.top + 8 }]}>
-          <View style={styles.header}>
+        <ScrollView ref={scrollRef} contentContainerStyle={[styles.content, { paddingTop: insets.top + aire }]}>
+          <View style={[styles.header, { paddingBottom: aire }]}>
             <View style={styles.headerText}>
-              <Animated.Text style={[styles.title, { color: tokens.text }, transition]} accessibilityRole="header">
+              <Animated.Text style={[styles.title, { color: tokens.text }, transition]} maxFontSizeMultiplier={1.3} accessibilityRole="header">
                 Outfits
-              </Animated.Text>
-              <Animated.Text style={[styles.subtitle, { color: tokens.sub }, transition]}>
-                Ideas para combinar tu ropa
               </Animated.Text>
             </View>
             <HeaderActions />
@@ -249,35 +251,19 @@ export function OutfitsScreen() {
             <>
               <View style={styles.deckLabelRow}>
                 <View style={styles.deckLabel}>
-                  <Animated.Text style={[styles.accentLabel, { color: tokens.accent }, transition]}>Por color</Animated.Text>
-                  <Animated.Text style={[styles.ideaCount, { color: tokens.sub }, transition]}>
-                    Idea {ideaNumber} de {outfits.length}
+                  <Animated.Text style={[styles.accentLabel, { color: tokens.accent }, transition]} maxFontSizeMultiplier={1.3}>
+                    Por color
+                  </Animated.Text>
+                  <Animated.Text
+                    style={[styles.ideaCount, { color: tokens.sub }, transition]}
+                    maxFontSizeMultiplier={1.3}
+                    accessibilityLabel={`Idea ${ideaNumber} de ${outfits.length}`}
+                  >
+                    {ideaNumber} de {outfits.length}
                   </Animated.Text>
                 </View>
-                {/* Espera al placard: aparece con su número, sin mover lo que tiene a los costados. */}
-                {savedCount === null ? null : (
-                  <View
-                    style={styles.saved}
-                    accessible
-                    accessibilityLabel={`${savedCount} ${savedCount === 1 ? 'outfit guardado' : 'outfits guardados'}`}
-                  >
-                    <Ionicons name="heart" size={14} color={tokens.primary} />
-                    <Animated.Text style={[styles.savedCount, { color: tokens.primary }, transition]}>{savedCount}</Animated.Text>
-                  </View>
-                )}
                 {hayAccesorios && mostrarAccesorios !== null ? (
-                  <View style={styles.accesorios}>
-                    {/* VoiceOver lo lee en el interruptor. */}
-                    <Animated.Text
-                      style={[styles.ideaCount, { color: tokens.sub }, transition]}
-                      maxFontSizeMultiplier={1.3}
-                      accessibilityElementsHidden
-                      importantForAccessibility="no"
-                    >
-                      Accesorios
-                    </Animated.Text>
-                    <PillSwitch value={mostrarAccesorios} label="Accesorios en las ideas" onChange={setMostrarAccesorios} />
-                  </View>
+                  <BotonDeAccesorios prendido={mostrarAccesorios} onCambiar={setMostrarAccesorios} />
                 ) : null}
               </View>
               <OutfitDeck
@@ -289,6 +275,8 @@ export function OutfitsScreen() {
                 onAdvance={advance}
                 onExplain={setExplained}
                 onRestart={restart}
+                ensenar={ensenar}
+                onEnsenado={yaSabeElGesto}
               />
             </>
           )}
@@ -360,18 +348,14 @@ export function OutfitsScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   content: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center', paddingBottom: 32 + 72, overflow: 'hidden' }, // 72: lugar para el botón flotante
-  header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, paddingHorizontal: 20, paddingBottom: 14 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 20 },
   headerText: { flex: 1 },
   title: { fontSize: 34, fontWeight: '700' },
-  subtitle: { fontSize: 16 },
   loader: { marginTop: 40 },
-  deckLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20 },
+  deckLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 20 }, // el alto del botón, esté o no
   accentLabel: { fontSize: 15, fontWeight: '600' },
-  deckLabel: { flex: 1 },
-  saved: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  savedCount: { fontSize: 13, fontWeight: '700' },
+  deckLabel: { flex: 1, flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   ideaCount: { fontSize: 13 },
-  accesorios: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   divider: { height: 1, marginHorizontal: 20, marginTop: 28 },
   sectionHeader: { paddingHorizontal: 20, paddingTop: 22, paddingBottom: 6, gap: 4 },
   sectionTitle: { fontSize: 22, fontWeight: '700' },

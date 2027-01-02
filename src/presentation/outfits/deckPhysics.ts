@@ -2,9 +2,9 @@
  * Física del mazo "Por color": funciones puras marcadas como worklet, así corren en el hilo nativo dentro del gesto
  * y se pueden testear en Jest.
  *
- * Unidades: todas las distancias van en unidades de la carta (las medidas de diseño, antes de que el stage se escale
+ * Unidades: todas las distancias van en unidades de la carta (las medidas de diseño, antes de achicarla
  * en pantallas bajas) y las velocidades en unidades de la carta por segundo. El gesto divide translationX y velocityX
- * por la escala del stage antes de llamar acá: así el umbral que se ve (corazón y borde llenos), el que vibra y el que
+ * por `MedidasDelMazo.gesto` antes de llamar acá: así el umbral que se ve (la etiqueta llena), el que vibra y el que
  * decide al soltar son el mismo punto de la carta en cualquier pantalla.
  */
 
@@ -93,7 +93,7 @@ export function dragProgress(x: number): number {
   return clamp01(Math.abs(x) / SWIPE_DISTANCE);
 }
 
-/** Opacidad de la indicación de un lado (corazón y borde a la derecha, "Otra idea" a la izquierda): llena en el umbral. */
+/** Opacidad de la etiqueta de un lado ("Guardar" a la derecha, "Otra idea" a la izquierda): llena en el umbral. */
 export function indicatorOpacity(x: number, direction: Direction): number {
   'worklet';
   return clamp01((x * direction) / SWIPE_DISTANCE);
@@ -114,16 +114,22 @@ export function stackOf(cardIndex: number, front: number): number {
   return Math.max(0, cardIndex - front);
 }
 
-/** Lugar donde se dibuja: las cartas que esperan atrás de la última visible quedan justo debajo de ella. */
-export function stackPlacement(stack: number, visibleCards: number): number {
+/** Desde qué lugar se empieza a ver la idea de atrás: a la mitad del arrastre hasta el umbral ya está a la vista. */
+export const UNCOVERED_AT = 0.75;
+
+/** La tapa lisa de la carta de atrás: entera en su lugar de espera, y se va apenas empieza a subir. */
+export function coverOpacity(stack: number): number {
   'worklet';
-  return Math.min(stack, visibleCards - 1);
+  return clamp01((stack - UNCOVERED_AT) / (1 - UNCOVERED_AT));
 }
 
-/** La carta que espera fuera de la pila aparece (o se va) con un fundido mientras toma (o deja) el último lugar. */
-export function stackOpacity(stack: number, visibleCards: number): number {
+/**
+ * Los bordes lisos de atrás están quietos en su lugar (1 o 2): la carta que sube deja ver el de abajo, igual a ella. Uno se va
+ * cuando ya no queda ninguna idea para ese lugar.
+ */
+export function edgeOpacity(place: number, total: number, front: number): number {
   'worklet';
-  return clamp01(visibleCards - stack);
+  return clamp01(total - front - place);
 }
 
 export type FrontMove = 'keep' | 'animate' | 'snap';

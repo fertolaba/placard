@@ -4,7 +4,7 @@ import { finalMatch, SuggestOutfits } from '../usecases/SuggestOutfits';
 import { hexToHsl, scoreOutfit } from './colorHarmony';
 import { evaluateOutfitCoherence } from './outfitCoherence';
 import { colorMatch, echoBonus, explainOutfit } from './outfitExplanation';
-import { evaluatePalette, isFashionNeutral, OFF_RULE_MAX_MATCH, paletteDots, repeatedColor } from './outfitPalette';
+import { evaluatePalette, isFashionNeutral, OFF_RULE_MAX_MATCH, paletteDots, pesosDePaleta, repeatedColor } from './outfitPalette';
 import type { GarmentColor } from './garmentColors';
 
 // Los colores de la lista que usa la IA (GARMENT_COLORS).
@@ -315,5 +315,28 @@ describe('paletteDots', () => {
 
   it('sin secundarios vivos, un punto por prenda como hoy', () => {
     expect(paletteDots([remeraBlanca, jean, zapatillaBlanca])).toHaveLength(3);
+  });
+});
+
+describe('pesosDePaleta', () => {
+  it('el principal pesa más que una zona grande, y esta más que un detalle; todo suma 1', () => {
+    const remera = garment('r', 'Remera', 'arriba', NEGRO, [{ ...ROJO, zona: 'grande' }, { ...AMARILLO, zona: 'detalle' }]);
+    const pesos = pesosDePaleta([remera]);
+    expect(pesos.map(({ name, parte }) => [name, parte])).toEqual([['Negro', 0.6], ['Rojo', 0.3], ['Amarillo', 0.1]]);
+  });
+
+  it('un color que se repite suma lo de cada prenda y sale una sola vez', () => {
+    const pesos = pesosDePaleta([
+      garment('r', 'Remera', 'arriba', BLANCO),
+      garment('p', 'Pantalón', 'abajo', NEGRO),
+      garment('z', 'Zapatillas', 'calzado', { ...NEGRO, hex: '#111111' }),
+    ]);
+    expect(pesos.map(({ name, hex }) => [name, hex])).toEqual([['Negro', NEGRO.hex], ['Blanco', BLANCO.hex]]);
+    expect(pesos[0].parte).toBeCloseTo(2 / 3);
+    expect(pesos.reduce((suma, { parte }) => suma + parte, 0)).toBeCloseTo(1);
+  });
+
+  it('un look de un solo color ocupa toda la línea', () => {
+    expect(pesosDePaleta([garment('r', 'Remera', 'arriba', NEGRO), garment('p', 'Pantalón', 'abajo', NEGRO)])).toEqual([{ ...NEGRO, parte: 1 }]);
   });
 });

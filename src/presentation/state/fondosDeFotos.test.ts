@@ -1,17 +1,18 @@
 import type { Garment } from '../../domain/entities/Garment';
 import type { FondoDeFoto } from '../../domain/services/FondoDeFoto';
-import { fondoDeFoto, pedirFondo } from './fondosDeFotos';
+import { fondoDeFoto, pausarFondos, pedirFondo } from './fondosDeFotos';
 
 const mockVistas: string[] = [];
 jest.mock('../../core/di/container', () => ({
   container: {
     detectorDeFondo: {
       recordado: async ({ photoRef }: { photoRef: string }): Promise<FondoDeFoto | null> =>
-        photoRef.startsWith('de-ayer') ? { tipo: 'transparente' } : null,
+        photoRef.startsWith('de-ayer') ? { tipo: 'transparente' } : photoRef.startsWith('sin-medir') ? { tipo: 'claro', luz: 1 } : null,
       detectar: async ({ photoRef }: { photoRef: string }): Promise<FondoDeFoto | null> => {
         mockVistas.push(photoRef);
         if (photoRef.startsWith('rota')) throw new Error('no se lee');
-        return { tipo: 'otro' };
+        if (photoRef === 'sin-medir-rota.jpg') return null;
+        return photoRef.startsWith('sin-medir') ? { tipo: 'claro', luz: 1, prenda: null } : { tipo: 'otro' };
       },
     },
   },
@@ -71,4 +72,31 @@ it('una que no se puede leer no traba a las demás ni se reintenta', async () =>
   pedirFondo(prenda(null), jest.fn());
   await pasan(1000);
   expect(mockVistas).toHaveLength(2);
+});
+
+it('la de antes de medir la prenda se ve enseguida y se mira de nuevo una vez, aunque no se pueda', async () => {
+  for (const [ref, despues] of [
+    ['sin-medir.jpg', { tipo: 'claro', luz: 1, prenda: null }],
+    ['sin-medir-rota.jpg', { tipo: 'claro', luz: 1 }],
+  ] as const) {
+    const baja = pedirFondo(prenda(ref), jest.fn());
+    await pasan(0);
+    expect(fondoDeFoto(prenda(ref))).toEqual({ tipo: 'claro', luz: 1 });
+    await pasan(1000);
+    expect(fondoDeFoto(prenda(ref))).toEqual(despues);
+    baja();
+    pedirFondo(prenda(ref), jest.fn());
+    await pasan(1000);
+    expect(mockVistas.filter((una) => una === ref)).toHaveLength(1);
+  }
+});
+
+it('en pausa no mira ninguna, y después sigue', async () => {
+  pausarFondos(true);
+  pedirFondo(prenda('6.jpg'), jest.fn());
+  await pasan(2000);
+  expect(mockVistas).toEqual([]);
+  pausarFondos(false);
+  await pasan(1000);
+  expect(mockVistas).toEqual(['6.jpg']);
 });

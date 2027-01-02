@@ -23,9 +23,13 @@ export interface ThemeTokens {
   danger: string;
   switchOff: string;
   // Fondos lisos detrás de la ropa: reemplazan a los degradés por look o por estilo.
-  photoSurface: string; // zona de fotos de la carta del mazo y de las tarjetas de estilo: cálida, apenas distinta de card
+  photoSurface: string; // zona de fotos de las tarjetas de estilo: cálida, apenas distinta de card
   photoCell: string; // cada celda del collage de Guardados: el fondo claro de las tarjetas de Pilchapp (card de día)
   photoCellDash: string; // punteado de la silueta de una prenda sin foto sobre photoCell
+  // El mazo de Outfits. De noche los bordes son más oscuros que la carta, y de día más tostados.
+  mazoBorde1: string; // el de la carta siguiente
+  mazoBorde2: string; // el de más atrás
+  cartaSombra: string; // boxShadow de la carta
   // "Armá tu outfit": el lienzo es claro en los dos modos, así que lo que va encima tampoco cambia.
   lienzo: string; // casi blanco: en Android 9 o menos las fotos no se funden, y el rectángulo blanco apenas se nota
   lienzoTexto: string;
@@ -58,6 +62,9 @@ export const NIGHT_TOKENS: ThemeTokens = {
   photoSurface: '#382820', // apenas más clara que card
   photoCell: '#FFFFFF', // claro también de noche: la foto se ve como en Pilchapp de día
   photoCellDash: '#7A6455',
+  mazoBorde1: '#5A4236',
+  mazoBorde2: '#3D2B24',
+  cartaSombra: '0px 12px 28px rgba(0,0,0,0.45)',
   ...LIENZO,
 };
 
@@ -84,6 +91,9 @@ export const DAY_TOKENS: ThemeTokens = {
   photoSurface: '#F7EDE1', // card ya es blanco: un crema apenas más cálido, para que la zona de fotos se distinga
   photoCell: '#FFFFFF', // = card
   photoCellDash: '#7A6455', // = sub2
+  mazoBorde1: '#EBD9C4',
+  mazoBorde2: '#DDC4AA',
+  cartaSombra: '0px 10px 24px rgba(43,24,16,0.12)',
   ...LIENZO,
 };
 

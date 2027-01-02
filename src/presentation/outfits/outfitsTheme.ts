@@ -6,13 +6,12 @@ import { useTheme } from '../theme/ThemeProvider';
 /** Los tokens de Outfits son los de toda la app: viven en core/theme/palettes. */
 export type OutfitsTokens = ThemeTokens;
 
-/** La carta del mazo y las variantes mantienen estos colores en los dos modos. */
+/** Las variantes y los textos de la carta del mazo mantienen estos colores en los dos modos. */
 export const PAPER = {
   background: '#FFF6EC',
   text: '#2B1810',
   sub: '#6E5446',
   matchText: '#1E6B3A',
-  matchFill: '#DDF3DF',
   heart: '#C8432B',
 } as const;
 

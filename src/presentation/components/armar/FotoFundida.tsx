@@ -1,19 +1,23 @@
 import { Image } from 'expo-image';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, type ViewStyle } from 'react-native';
+import Animated from 'react-native-reanimated';
 import type { BodyZone } from '../../../domain/entities/Garment';
 import type { FotoDePrenda } from '../../../domain/services/FondoDeFoto';
 import { SIN_CAMBIOS, type Orientacion } from '../../../domain/services/orientacion';
 import { useFondoDePrenda } from '../../hooks/useFondoDePrenda';
 import { useOutfitsTheme } from '../../outfits/outfitsTheme';
 import { Silhouette, zoneDimensions } from '../outfits/GarmentSilhouettes';
-import { encajarFoto } from './encajarFoto';
+import { encajarFoto, encajarPrenda } from './encajarFoto';
 
 const RADIO = 16;
 /** En un cuadro muy chico (las miniaturas) las esquinas se achican, o la foto quedaría como una píldora. */
 const LADO_SOBRE_RADIO = 3.5;
 /** La silueta deja aire alrededor, como la prenda en su foto. */
 const PARTE_SILUETA = 0.8;
+/** Al recortar el aire la foto se agranda: se pide con más puntos desde el principio, para que no se vea borrosa ni se vuelva a cargar. */
+const NITIDEZ_AL_RECORTAR = 2;
+const ACERCARSE = { transitionProperty: 'transform', transitionDuration: 250, transitionTimingFunction: 'ease-out' } as const;
 
 /** Ancho ÷ alto de las fotos ya vistas: cuando una vuelve a la pantalla, sale recortada desde el primer cuadro. */
 const proporciones = new Map<string, number>();
@@ -25,19 +29,34 @@ interface FotoProps {
   ancho: number;
   alto: number;
   dejarLaAnterior: boolean;
+  recortarAire: boolean;
   onFallo: () => void;
 }
 
-function Foto({ foto, uri, orientacion, ancho, alto, dejarLaAnterior, onFallo }: FotoProps) {
+function Foto({ foto, uri, orientacion, ancho, alto, dejarLaAnterior, recortarAire, onFallo }: FotoProps) {
   const { tokens, reducedMotion } = useOutfitsTheme();
   const fondo = useFondoDePrenda(foto);
   const clave = foto.photoRef ?? foto.id;
   const [medida, setMedida] = useState<{ clave: string; proporcion: number } | null>(null);
   const proporcion = medida?.clave === clave ? medida.proporcion : proporciones.get(clave);
 
-  const { width, height, transform } = encajarFoto(ancho, alto, proporcion, orientacion);
-
   const claro = fondo?.tipo === 'claro';
+  const entera = encajarFoto(ancho, alto, proporcion, orientacion);
+  let { width, height } = entera;
+  let transform: ViewStyle['transform'] = entera.transform;
+  const nitidez = recortarAire ? NITIDEZ_AL_RECORTAR : 1;
+  if (recortarAire) {
+    const [{ scale }, rotar, espejar] = entera.transform as [{ scale: number }, { rotate: string }, { scaleX: number }];
+    const prenda =
+      claro && fondo.prenda && proporcion !== undefined
+        ? encajarPrenda(ancho, alto, proporcion, orientacion, fondo.prenda)
+        : { translateX: 0, translateY: 0, scale };
+    transform = [{ translateX: prenda.translateX }, { translateY: prenda.translateY }, { scale: prenda.scale / nitidez }, rotar, espejar];
+    // Recorta el cuadro y no la prenda: lo que la medida no haya visto se sigue viendo mientras haya lugar.
+    if (claro) [width, height] = [ancho, alto];
+  }
+  const Vista = recortarAire ? Animated.View : View;
+
   const redondeada = !claro && fondo?.tipo !== 'transparente';
   return (
     // La mezcla necesita el color del lienzo en su padre inmediato: así da igual la opacidad de la fila. El overflow de `recorte`
@@ -61,9 +80,19 @@ function Foto({ foto, uri, orientacion, ancho, alto, dejarLaAnterior, onFallo }:
       >
         {/* Siempre del mismo tamaño: lo que cambia al saber la proporción es el recorte, y la foto no se mueve ni se vuelve a cargar. Se
             transforma esta vista y no la imagen, que se mide por su marco y girada se vería mal. */}
-        <View
+        <Vista
           collapsable={false}
-          style={[styles.foto, { width: ancho, height: alto, left: (width - ancho) / 2, top: (height - alto) / 2, transform }]}
+          style={[
+            styles.foto,
+            {
+              width: ancho * nitidez,
+              height: alto * nitidez,
+              left: (width - ancho * nitidez) / 2,
+              top: (height - alto * nitidez) / 2,
+              transform,
+            },
+            recortarAire && !reducedMotion && ACERCARSE,
+          ]}
         >
           <Image
             // En la nube la dirección firmada cambia a diario: con la referencia, la caché sigue sirviendo.
@@ -82,7 +111,7 @@ function Foto({ foto, uri, orientacion, ancho, alto, dejarLaAnterior, onFallo }:
             }}
             onError={onFallo}
           />
-        </View>
+        </Vista>
       </View>
     </View>
   );
@@ -118,10 +147,12 @@ interface Props extends SiluetaProps {
   dejarLaAnterior?: boolean;
   /** Cómo se ve respecto de su archivo; sin valor, tal cual. */
   orientacion?: Orientacion;
+  /** Con fondo claro, agranda la foto hasta que la prenda llene el cuadro. Mientras se mide se ve entera. */
+  recortarAire?: boolean;
 }
 
 /** Una foto entera y sin estirar, fundida con el lienzo claro que tiene detrás. Si no hay foto o no carga, la silueta. */
-export function FotoFundida({ foto, zona, colorHex, ancho, alto, dejarLaAnterior = false, orientacion = SIN_CAMBIOS }: Props) {
+export function FotoFundida({ foto, zona, colorHex, ancho, alto, dejarLaAnterior = false, orientacion = SIN_CAMBIOS, recortarAire = false }: Props) {
   // Se guarda la dirección que falló, no un sí o no: si la prenda cambia de foto, se vuelve a intentar sola.
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const uri = foto?.imageUri ?? null;
@@ -133,6 +164,7 @@ export function FotoFundida({ foto, zona, colorHex, ancho, alto, dejarLaAnterior
       ancho={ancho}
       alto={alto}
       dejarLaAnterior={dejarLaAnterior}
+      recortarAire={recortarAire}
       onFallo={() => setFailedUri(uri)}
     />
   ) : (

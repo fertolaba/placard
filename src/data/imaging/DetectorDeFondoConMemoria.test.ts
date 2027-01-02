@@ -8,7 +8,8 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 }));
 
 const foto = (photoRef: string | null, imageUri: string | null = 'https://firmada') => ({ id: 'g', photoRef, imageUri });
-const CLARO: FondoDeFoto = { tipo: 'claro', luz: 0.93 };
+const CLARO: FondoDeFoto = { tipo: 'claro', luz: 0.93, prenda: null };
+const MEDIDO: FondoDeFoto = { tipo: 'claro', luz: 1, prenda: { x: 0.1, y: 0.2, ancho: 0.5, alto: 0.6 } };
 
 describe('DetectorDeFondoConMemoria', () => {
   let cuenta = 'ana';
@@ -40,14 +41,31 @@ describe('DetectorDeFondoConMemoria', () => {
     expect(detectar).not.toHaveBeenCalled();
   });
 
-  it('recuerda los tres fondos', async () => {
-    const fondos: FondoDeFoto[] = [CLARO, { tipo: 'transparente' }, { tipo: 'otro' }];
+  it('recuerda los tres fondos y dónde está la prenda', async () => {
+    const fondos: FondoDeFoto[] = [CLARO, MEDIDO, { tipo: 'transparente' }, { tipo: 'otro' }];
     for (const [i, fondo] of fondos.entries()) {
       detectar.mockResolvedValueOnce(fondo);
       await nuevo().detectar(foto(`${i}.jpg`));
       expect(await nuevo().detectar(foto(`${i}.jpg`))).toEqual(fondo);
     }
-    expect(detectar).toHaveBeenCalledTimes(3);
+    expect(detectar).toHaveBeenCalledTimes(4);
+  });
+
+  it('lo guardado antes de medir la prenda sirve enseguida, y se vuelve a mirar una sola vez', async () => {
+    mockGuardado.set('placard.fondosDeFotos.ana', '{"a.jpg":0.93,"b.jpg":"o","c.jpg":"t"}');
+    expect(await nuevo().recordado(foto('a.jpg'))).toEqual({ tipo: 'claro', luz: 0.93 });
+    for (const otra of ['b.jpg', 'c.jpg']) await nuevo().detectar(foto(otra));
+    expect(detectar).not.toHaveBeenCalled();
+    detectar.mockResolvedValueOnce(MEDIDO);
+    expect(await nuevo().detectar(foto('a.jpg'))).toEqual(MEDIDO);
+    expect(await nuevo().detectar(foto('a.jpg'))).toEqual(MEDIDO);
+    expect(detectar).toHaveBeenCalledTimes(1);
+  });
+
+  it('si no se pudo medir, sigue valiendo lo que se sabía', async () => {
+    mockGuardado.set('placard.fondosDeFotos.ana', '{"a.jpg":0.93}');
+    detectar.mockResolvedValueOnce(null);
+    expect(await nuevo().detectar(foto('a.jpg'))).toEqual({ tipo: 'claro', luz: 0.93 });
   });
 
   it('lo que no se pudo leer no se guarda, y una prenda sin foto no se mira', async () => {
@@ -65,7 +83,7 @@ describe('DetectorDeFondoConMemoria', () => {
     expect(await detector.recordado(local)).toBeNull();
     expect(mockGuardado.size).toBe(0);
     await detector.detectar(foto('a.jpg'));
-    expect([...mockGuardado.values()]).toEqual(['{"a.jpg":0.93}']);
+    expect([...mockGuardado.values()]).toEqual(['{"a.jpg":[0.93]}']);
   });
 
   it('cada cuenta tiene lo suyo, y algo dañado no rompe', async () => {

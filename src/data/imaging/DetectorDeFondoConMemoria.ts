@@ -1,16 +1,31 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { CurrentUserId } from '../../domain/repositories/AuthRepository';
-import type { DetectorDeFondo, FondoDeFoto, FotoDePrenda } from '../../domain/services/FondoDeFoto';
+import { faltaMedir, type DetectorDeFondo, type FondoDeFoto, type FotoDePrenda } from '../../domain/services/FondoDeFoto';
 
-/** Como se guarda cada foto: 't' transparente, 'o' otro, o la luz de un fondo claro. */
-type Guardado = 't' | 'o' | number;
+/** Como se guarda cada foto: 't' transparente, 'o' otro, o la luz de un fondo claro. Con la prenda ya medida, la luz y su rectángulo (x, y, ancho, alto),
+ * o la luz sola si la medida no fue confiable. */
+type Guardado = 't' | 'o' | number | number[];
 
-const aGuardar = (fondo: FondoDeFoto): Guardado => (fondo.tipo === 'claro' ? fondo.luz : fondo.tipo === 'transparente' ? 't' : 'o');
+const redondear = (parte: number) => Math.round(parte * 1e4) / 1e4;
+
+function aGuardar(fondo: FondoDeFoto): Guardado {
+  if (fondo.tipo !== 'claro') return fondo.tipo === 'transparente' ? 't' : 'o';
+  const { luz, prenda } = fondo;
+  if (prenda === undefined) return luz;
+  return prenda === null ? [luz] : [luz, ...[prenda.x, prenda.y, prenda.ancho, prenda.alto].map(redondear)];
+}
+
+const esLuz = (valor: unknown): valor is number => typeof valor === 'number' && valor > 0 && valor <= 1;
 
 function desdeGuardado(valor: unknown): FondoDeFoto | null {
   if (valor === 't') return { tipo: 'transparente' };
   if (valor === 'o') return { tipo: 'otro' };
-  return typeof valor === 'number' && valor > 0 && valor <= 1 ? { tipo: 'claro', luz: valor } : null;
+  if (esLuz(valor)) return { tipo: 'claro', luz: valor };
+  if (!Array.isArray(valor) || !esLuz(valor[0])) return null;
+  const [luz, x, y, ancho, alto] = valor as number[];
+  if (valor.length === 1) return { tipo: 'claro', luz, prenda: null };
+  const sirve = valor.length === 5 && esLuz(ancho) && esLuz(alto) && x >= 0 && y >= 0 && x + ancho < 1.001 && y + alto < 1.001;
+  return sirve ? { tipo: 'claro', luz, prenda: { x, y, ancho, alto } } : { tipo: 'claro', luz };
 }
 
 function parseFondos(raw: string | null): Map<string, FondoDeFoto> {
@@ -53,9 +68,9 @@ export class DetectorDeFondoConMemoria implements DetectorDeFondo {
     if (photoRef === null) return imageUri === null ? null : this.detector.detectar(foto);
     const { clave, fondos } = await this.fondos();
     const conocido = fondos.get(photoRef);
-    if (conocido) return conocido;
+    if (conocido && !faltaMedir(conocido)) return conocido;
     const fondo = await this.detector.detectar(foto);
-    if (!fondo) return null;
+    if (!fondo) return conocido ?? null;
     fondos.set(photoRef, fondo);
     const guardados = Object.fromEntries([...fondos].map(([cada, valor]) => [cada, aGuardar(valor)]));
     // Si no se puede escribir, a lo sumo se vuelve a mirar la próxima vez.

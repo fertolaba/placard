@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import { View, type ColorValue } from 'react-native';
 import { FloatingThemeToggle } from '../../presentation/components/FloatingThemeToggle';
+import { useGloboDeGuardados } from '../../presentation/hooks/useGloboDeGuardados';
 import { useSeasonTheme } from '../../presentation/theme/SeasonThemeProvider';
 import { useTheme } from '../../presentation/theme/ThemeProvider';
 
@@ -16,6 +17,7 @@ const tabIcon = (name: IconName) =>
 export default function TabsLayout() {
   const { colors } = useTheme();
   const { theme } = useSeasonTheme();
+  const globo = useGloboDeGuardados();
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <Tabs
@@ -56,6 +58,7 @@ export default function TabsLayout() {
           name="guardados"
           options={{
             title: 'Guardados',
+            ...globo,
             tabBarIcon: tabIcon('bookmark-outline'),
           }}
         />

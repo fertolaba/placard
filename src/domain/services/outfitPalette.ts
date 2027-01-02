@@ -224,6 +224,30 @@ export function paletteDots(garments: readonly Garment[]): GarmentColor[] {
   ]);
 }
 
+/** Cuánto pesa un color en el look según dónde está. */
+const PESO = { principal: 6, grande: 3, detalle: 1 } as const;
+
+export interface ColorConPeso extends GarmentColor {
+  parte: number; // de 0 a 1: todas suman 1
+}
+
+/** Todos los colores del look, del que más pesa al que menos. Uno que se repite en varias prendas suma lo de cada una. */
+export function pesosDePaleta(garments: readonly Garment[]): ColorConPeso[] {
+  const pesos = new Map<string, { color: GarmentColor; peso: number }>();
+  const sumar = ({ name, hex }: GarmentColor, peso: number) => {
+    const clave = name.toLowerCase();
+    const anterior = pesos.get(clave);
+    pesos.set(clave, { color: anterior?.color ?? { name, hex }, peso: (anterior?.peso ?? 0) + peso });
+  };
+  for (const { colorName, colorHex } of garments) sumar({ name: colorName, hex: colorHex }, PESO.principal);
+  for (const garment of garments) {
+    for (const color of garment.secondaryColors) sumar(color, isLargeZone(garment, color) ? PESO.grande : PESO.detalle);
+  }
+  const todos = [...pesos.values()];
+  const total = todos.reduce((suma, { peso }) => suma + peso, 0);
+  return todos.sort((a, b) => b.peso - a.peso).map(({ color, peso }) => ({ ...color, parte: peso / total }));
+}
+
 /** Los colores con los que se califica la armonía: los principales más los secundarios vivos, y si cada uno es neutro. */
 export function paletteColors(garments: readonly Garment[]): LookColor[] {
   return garments.flatMap((garment) => {
